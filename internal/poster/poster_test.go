@@ -3,6 +3,7 @@ package poster
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -336,6 +337,17 @@ func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
 		"base64 form": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		},
+		"hex lower": func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
+		"hex upper": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = strings.ToUpper(hex.EncodeToString([]byte(tok)))
+		},
+		"percent lower":      func(f *findings.Finding, _ *findings.Report) { f.Verification = percentEncode(tok, false) },
+		"percent upper":      func(f *findings.Finding, _ *findings.Report) { f.Verification = percentEncode(tok, true) },
+		"spaces":             func(f *findings.Finding, _ *findings.Report) { f.Verification = "tok: " + spread(tok, " ") },
+		"hyphens":            func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "-") },
+		"dots":               func(_ *findings.Finding, r *findings.Report) { r.Summary = []string{spread(tok, ".")} },
+		"underscores":        func(_ *findings.Finding, r *findings.Report) { r.NotChecked = []string{spread(tok, "_")} },
+		"control characters": func(f *findings.Finding, _ *findings.Report) { f.Contract = spread(tok, "\x00") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, rep := finding("P1", "leak"), report()

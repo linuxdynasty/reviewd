@@ -1,0 +1,128 @@
+package poster
+
+import (
+	"encoding/base64"
+	"encoding/hex"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/linuxdynasty/reviewd/internal/findings"
+)
+
+// leakNeedles holds every form of the known secrets that the guard refuses.
+type leakNeedles struct {
+	// direct are byte-for-byte forms: the secret itself, its base64 form as git
+	// sends it, hex in both cases, and percent-encoding in both cases.
+	direct []string
+	// squashed are the same forms with separators removed. They are matched
+	// against engine text with its separators removed too, which catches a secret
+	// spread out with spaces, hyphens, dots, underscores, or control characters
+	// (reviewd drops control characters before posting, so a secret split by them
+	// would be posted whole).
+	squashed []string
+}
+
+// newLeakNeedles builds the needle forms for secrets once. It returns nil when
+// there is nothing to look for.
+func newLeakNeedles(secrets []string) *leakNeedles {
+	direct, squashed := map[string]bool{}, map[string]bool{}
+	n := &leakNeedles{}
+	for _, s := range secrets {
+		if s == "" {
+			continue
+		}
+		hexLower := hex.EncodeToString([]byte(s))
+		for _, f := range []string{
+			s,
+			base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+			hexLower,
+			strings.ToUpper(hexLower),
+			percentEncodeAll([]byte(s), false),
+			percentEncodeAll([]byte(s), true),
+			url.QueryEscape(s),
+			url.PathEscape(s),
+		} {
+			if !direct[f] {
+				direct[f] = true
+				n.direct = append(n.direct, f)
+			}
+			if q := squash(f); q != "" && !squashed[q] {
+				squashed[q] = true
+				n.squashed = append(n.squashed, q)
+			}
+		}
+	}
+	if len(n.direct) == 0 {
+		return nil
+	}
+	return n
+}
+
+// percentEncodeAll encodes every byte as %XX, which is what an encoder that
+// does not special-case unreserved characters produces.
+func percentEncodeAll(raw []byte, upper bool) string {
+	digits := "0123456789abcdef"
+	if upper {
+		digits = "0123456789ABCDEF"
+	}
+	var b strings.Builder
+	b.Grow(len(raw) * 3)
+	for _, c := range raw {
+		b.WriteByte('%')
+		b.WriteByte(digits[c>>4])
+		b.WriteByte(digits[c&0x0f])
+	}
+	return b.String()
+}
+
+// squash removes the characters an engine could put between a secret's
+// characters: whitespace, hyphens, dots, underscores, and control characters.
+func squash(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == '.' || r == '_' || unicode.IsSpace(r) || dropControl(r) < 0 {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// in reports whether text contains any needle form.
+func (n *leakNeedles) in(text string) bool {
+	for _, d := range n.direct {
+		if strings.Contains(text, d) {
+			return true
+		}
+	}
+	sq := squash(text)
+	for _, d := range n.squashed {
+		if strings.Contains(sq, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// leaksAny reports whether any engine-provided text contains a secret in any of
+// the forms in leakNeedles. It does nothing when there are no secrets.
+func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool {
+	needles := newLeakNeedles(secrets)
+	if needles == nil {
+		return false
+	}
+	texts := append([]string{rep.Verdict, rep.ProofTier}, rep.Summary...)
+	texts = append(texts, rep.NotChecked...)
+	all := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
+	for _, r := range chk.Rejected {
+		all = append(all, r.Finding)
+	}
+	for _, f := range all {
+		texts = append(texts, f.Class, f.Title, f.File, f.Quote, f.Contract, f.Verification, f.Fix)
+	}
+	for _, t := range texts {
+		if needles.in(t) {
+			return true
+		}
+	}
+	return false
+}

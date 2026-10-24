@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
@@ -55,8 +54,16 @@ func dropControl(r rune) rune {
 // secretShapes match strings that look like credentials. They are redacted from
 // anything posted: a reviewer that reads a hard-coded key should say where it
 // is, not repeat it in public.
-var secretShapes = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
-	`-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
+//
+// A private key is redacted as a whole PEM block, from the BEGIN line through
+// the END line: matching only the header would post the base64 body. The first
+// alternative takes a terminated block (non-greedy, so two blocks in one value
+// stay two matches). The second takes an unterminated one from BEGIN to the end
+// of that text value, because a missing END line must not leak the body.
+var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----|` +
+	`-----BEGIN [A-Z ]*PRIVATE KEY-----.*|` +
+	`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
+	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
 
 func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
 
@@ -93,77 +100,4 @@ func renderFinding(f findings.Finding, withLocation bool) string {
 		fmt.Fprintf(&b, "\n\nFix: %s", clean(f.Fix))
 	}
 	return b.String()
-}
-
-// renderBody builds the review body. loose are findings that have no inline
-// comment: those outside the diff, plus inline ones when GitHub refused the
-// line numbers.
-func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Checked) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "**%s**\n", clean(rep.Verdict))
-	// Every review states all four counts, zeros included: a missing line would
-	// read as "not counted" and not as "none found".
-	n := chk.Counts()
-	fmt.Fprintf(&b, "\n**P0** %d · **P1** %d · **P2** %d · **P3** %d\n", n.P0, n.P1, n.P2, n.P3)
-	if rep.ProofTier != "" {
-		fmt.Fprintf(&b, "\nProof tier: %s\n", clean(rep.ProofTier))
-	}
-	if len(rep.Summary) > 0 {
-		b.WriteString("\n")
-		for _, s := range rep.Summary {
-			fmt.Fprintf(&b, "- %s\n", clean(s))
-		}
-	}
-	var graded, minor []findings.Finding
-	for _, f := range loose {
-		if f.Severity == "P3" {
-			minor = append(minor, f)
-		} else {
-			graded = append(graded, f)
-		}
-	}
-	if len(graded) > 0 {
-		b.WriteString("\n### Findings without an inline comment\n")
-		for _, f := range graded {
-			b.WriteString("\n" + renderFinding(f, true) + "\n")
-		}
-	}
-	if len(minor) > 0 {
-		b.WriteString("\n### P3 (does not block)\n")
-		for _, f := range minor {
-			b.WriteString("\n" + renderFinding(f, true) + "\n")
-		}
-	}
-	if len(rep.NotChecked) > 0 {
-		b.WriteString("\n### NOT_CHECKED (could not do)\n\n")
-		for _, s := range rep.NotChecked {
-			fmt.Fprintf(&b, "- %s\n", clean(s))
-		}
-	}
-	if n := len(chk.Rejected); n > 0 {
-		noun, verb := "finding was", "its"
-		if n > 1 {
-			noun, verb = "findings were", "their"
-		}
-		fmt.Fprintf(&b, "\n_%d %s dropped because %s evidence did not check out._", n, noun, verb)
-		if chk.RejectedBlocking() > 0 {
-			b.WriteString(" _One or more claimed P0 or P1, so treat this review as not an all-clear._")
-		}
-		b.WriteString("\n")
-	}
-	return capBody(b.String())
-}
-
-// capBody truncates s to MaxBodyChars bytes on a rune boundary.
-func capBody(s string) string {
-	const note = "\n\n_(truncated)_"
-	limit := MaxBodyChars - markerReserve
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit - len(note)
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + note
 }

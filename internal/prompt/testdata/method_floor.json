@@ -12,7 +12,7 @@
   "core/50-passes.md#Pass 2: Performance and data shape": 96,
   "core/50-passes.md#Pass 3: Reliability, concurrency, security, and workflow hygiene": 204,
   "core/50-passes.md#Pass 4: Hostile read": 10,
-  "core/60-hostile.md#Pass 4: the hostile read": 362,
+  "core/60-hostile.md#Pass 4: the hostile read": 394,
   "core/70-failure-classes.md#Failure classes to rule in or out": 265,
   "core/75-surfaces.md#Correctness of data and results": 105,
   "core/75-surfaces.md#Performance and storage shape": 175,
@@ -27,9 +27,9 @@
   "core/85-severity.md#Severity and the merge bar": 0,
   "core/85-severity.md#Sweeping claims about text": 73,
   "core/85-severity.md#When a P2 blocks": 171,
-  "daemon/00-posture.md#Role and posture": 335,
-  "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 164,
+  "daemon/00-posture.md#Role and posture": 360,
+  "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 206,
   "daemon/20-packet.md#Bind the packet": 166,
   "daemon/80-findings.md#Findings: evidence or nothing": 268,
-  "daemon/90-output.md#Output": 151
+  "daemon/90-output.md#Output": 195
 }

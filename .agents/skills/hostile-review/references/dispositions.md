@@ -11,7 +11,8 @@ and escalate it. `fixed` is the default. Deferral is the exception, allowed only
 when the fix needs a design decision the owner must make, would change unrelated
 behavior and needs its own proof, or is blocked on access. Deferral needs an
 actual tracking item and the owner's agreement; a sentence in the PR body does
-not track anything. A P3 may not be deferred to an issue. A deferred P2 names its severity category
+not track anything. A P3 may not be deferred to an issue. An advisory P2 (one that fails both merge-bar tests) is a deferred P2 here: it
+needs the tracking item and the owner's agreement like any other. A deferred P2 names its severity category
 beside the finding, so the owner can check the grade against the text, and a
 fix-induced P2 may be deferred the same way. A blocking finding that survives
 two rounds is raised to the owner once; it is not argued again.
@@ -22,13 +23,14 @@ severity, and the call between P1 and P2 is the one that decides whether the
 change can go. A finding the owner re-grades upward is fixed; do not argue the
 grade again.
 
-**Recording a P3 safely.** A P3 never blocks and never gets an issue. On a live
-pull request, record the P3 list once the verdict is final as a single pull
-request comment, not as an inline review thread, because an open thread can block
-the merge. If a P3 is already an inline thread, resolve it with a note such as
-"P3, no action". Do not edit the pull request description only to fix a P3,
-because an edit to the description can invalidate a verdict that was already
-reviewed against it.
+**Recording a P3 safely.** A P3 never blocks and never gets an issue. The
+reviewer does not post anything: it ends the verdict with the P3 list written to
+be posted as one pull request comment, and the author or coordinator posts it. It
+is one comment and not an inline review thread, because an open thread can block
+the merge. If a P3 is already an inline thread, tell the author to resolve it with
+a note such as "P3, no action". Do not suggest editing the pull request
+description only to fix a P3, because an edit to the description can invalidate a
+verdict that was already reviewed against it.
 
 ## Stating readiness
 

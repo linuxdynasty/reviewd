@@ -66,6 +66,15 @@ On a headless Linux host also run `loginctl enable-linger $USER` once.
 | `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent. `--repo DIR` (an existing repository: `.agents/skills`, `.agents/agents`), or `--skills-dir` / `--agents-dir` (default `~/.claude/skills` and `~/.claude/agents`), `--no-agent`, `--force`, `--dry-run`. |
 
 Exit codes: `0` success, `1` the work failed, `2` bad usage or configuration.
+A flag that takes a value must be given one: an empty value, or a value that
+starts with a dash, is a usage error, and so is a stray word after the flags.
+
+`install-skill` never deletes a file it did not generate, never follows or
+replaces a symlink, and checks everything before it changes anything.
+`--dry-run` prints what would be written and changes nothing. Without `--force`
+it refuses a skill, a file inside it, or an agent that carries no `reviewd`
+marker. With `--force` it replaces only the files it ships, and still refuses a
+symlink or a directory in the way.
 Every command takes `--config`; the default is `$REVIEWD_CONFIG`, then
 `~/.config/reviewd/config.toml`.
 
@@ -84,10 +93,12 @@ the final review before a PR in a fresh context with the `hostile-reviewer` agen
 The method text lives in `internal/prompt/modules/core` and is copied verbatim
 into the skill, so the daemon and the skill cannot drift. Tests fail if a section
 of the method is deleted or gutted, if a severity or a "must" or "never" changes,
-if a pinned rule is reworded, or if the wording of any method file changes at all
-(a content hash). The hash is a tripwire for review: it makes every edit to the
-method a visible diff in `testdata`, and it cannot tell a weakening from a
-clarification, so a person still has to read that diff. Changing the method on
+if a pinned rule is reworded, or if the wording of any method file changes (a content hash). The hash is a
+tripwire for review: it makes an edit to the method a visible diff in `testdata`,
+and it cannot tell a weakening from a clarification, so a person still has to
+read that diff. It ignores letter case, emphasis and code ticks, and it covers
+the Markdown files only; the few sentences that live in Go source are guarded by
+tests that pin their meaning. Changing the method on
 purpose means re-recording with
 `go test ./internal/prompt ./internal/skill -update-method-floor` and
 regenerating this repository's copy with `reviewd install-skill --repo .`.

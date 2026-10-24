@@ -23,8 +23,8 @@ one, take the first row that matches:
 | 1 | No clean prior verdict for the old head (none, blocked, or for a different SHA or branch) | Full review. |
 | 2 | An open finding, with or without conflicts | Full review. |
 | 3 | The rebase added a commit, and every other commit is unchanged or a conflict resolution you read | Review the added commit against the whole diff, plus every conflict resolution. |
-| 4 | Conflicts, no open finding | Re-review each conflict resolution against the new base. |
-| 5 | No conflicts, no open finding, but a commit changed, was added, dropped, reordered, or reworded, or the cumulative patch id changed | Full review. |
+| 4 | Conflicts, no open finding, and every other commit is `=` in the range-diff | Re-review each conflict resolution against the new base. |
+| 5 | No open finding, but a commit changed, was dropped, reordered, or reworded beyond its conflict resolutions, or the cumulative patch id changed (with or without conflicts) | Full review. |
 | 6 | No conflicts, no open finding, every commit identical, cumulative patch id equal | No new review; record why, and run the project's checks on the new head first. |
 
 **A clean prior verdict** is a verdict for the old head with P0=0, P1=0, and no
@@ -54,7 +54,14 @@ in building and testing the merged tree, so run the project's build and tests on
 the rebased head.
 
 A scoped review claims only the scope it read (the resolution hunks or the added
-commit) and names what it did not review. It never claims the old commits.
+commit) and names what it did not review. It never claims the old commits. It
+must read every range-diff entry that is not `=` (`!`, `>`, `<`), including
+dropped commits and message changes; review how each resolution interacts with
+the new base commits; re-read the title and description claims; and rerun the
+proof the rebase can affect. Record the old and new base and head SHAs, the
+range-diff, the patch id before and after, where each source of open findings
+was checked, the reversion scan result, and the proof commands with exit codes.
+A row 6 waiver records the same fields.
 
 ## Before you push
 

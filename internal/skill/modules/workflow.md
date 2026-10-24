@@ -53,8 +53,10 @@ much to re-review.
 
 ## Rules that never bend
 
-These are the same rules [project rules](references/project-rules.md) says no
-project can override, stated here as they apply while you work.
+This is the short form you apply while you work. The authority, with the
+complete list of what no project rule can override, is
+[project rules](references/project-rules.md); where the two differ, that file
+wins.
 
 - **Evidence or nothing.** A finding has a severity, a confidence, a class, a
   `file:line`, the quoted code, the contract it violates, how you verified it,
@@ -69,10 +71,12 @@ project can override, stated here as they apply while you work.
   and prefer no network). If you cannot do that, do not run it: list it as
   NOT_CHECKED with the reason, because an unrun check is better than a stolen
   credential.
-- **Read-only until the verdict.** Do not edit files, stage, record commits,
-  rebase, push, resolve threads, or change pull request state while forming the
-  verdict. Mutation experiments go in a scratch copy, never the working tree.
-  Fixes happen after the verdict, and then the review repeats on the new head.
+- **Read-only, before and after the verdict.** Do not edit files, stage, record
+  commits, rebase, push, post comments, resolve threads, or change pull request
+  state. You return the verdict; the author or coordinator posts anything and
+  resolves threads. Mutation experiments go in a scratch copy, never the working
+  tree. Fixes happen after the verdict, and then the review repeats on the new
+  head.
 - **Independence.** A review by the context that wrote the change is a
   self-review; name that and its limit. Prefer a fresh context for the final
   review (the `hostile-reviewer` agent). Author-side review does not replace an

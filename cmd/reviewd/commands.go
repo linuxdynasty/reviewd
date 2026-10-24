@@ -30,7 +30,7 @@ func runValidate(ctx context.Context, args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	cfg, ok := e.loadConfig(*cfgPath)
@@ -50,7 +50,7 @@ func runStatus(args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	cfg, ok := e.loadConfig(*cfgPath)
@@ -76,7 +76,7 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	if *pr < 0 {
@@ -157,7 +157,7 @@ func runDaemon(ctx context.Context, args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	cfg, ok := e.loadConfig(*cfgPath)
@@ -221,7 +221,7 @@ func runMigrate(ctx context.Context, args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	if *from == "" || !validRepo(*repo) {
@@ -269,7 +269,7 @@ func runService(ctx context.Context, args []string, e environment, install bool)
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	cfg, path, ok := e.loadConfigPath(*cfgPath)
@@ -328,7 +328,7 @@ func runInstallSkill(args []string, e environment) int {
 	if fs.Parse(args) != nil {
 		return 2
 	}
-	if stray(fs, e) {
+	if badArgs(fs, e) {
 		return 2
 	}
 	if *repo != "" && (*skillsDir != "" || *agentsDir != "") {
@@ -396,10 +396,36 @@ func expandHome(p, home string) (string, error) {
 	return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
 }
 
-// stray reports a non-flag word left after parsing. Flag parsing stops at the
-// first such word, so anything after it, such as a --dry-run, would be silently
-// ignored and the command would do the real thing.
-func stray(fs *flag.FlagSet, e environment) bool {
+// badArgs reports a command line that parsed but cannot mean what it says, and
+// prints why. It catches two things the flag package lets through:
+//
+//   - A non-flag word left after parsing. Parsing stops at the first one, so
+//     anything after it, such as a --dry-run, would be silently ignored and the
+//     command would do the real thing.
+//   - A string flag whose value is empty or starts with a dash. A value flag
+//     takes whatever comes next, so `--skills-dir --dry-run` swallowed the dry
+//     run, and an empty value, such as a blank shell variable, reads as "not
+//     given" and widens the command to its default scope.
+func badArgs(fs *flag.FlagSet, e environment) bool {
+	var bad string
+	fs.Visit(func(f *flag.Flag) {
+		g, ok := f.Value.(flag.Getter)
+		if !ok || bad != "" {
+			return
+		}
+		v, isString := g.Get().(string)
+		switch {
+		case !isString:
+		case v == "":
+			bad = fmt.Sprintf("--%s was given an empty value (an unset shell variable?)", f.Name)
+		case strings.HasPrefix(v, "-"):
+			bad = fmt.Sprintf("--%s takes a value but was followed by %q; did you mean to give it a value?", f.Name, v)
+		}
+	})
+	if bad != "" {
+		fmt.Fprintf(e.stderr, "reviewd: %s\n", bad)
+		return true
+	}
 	if fs.NArg() == 0 {
 		return false
 	}

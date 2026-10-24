@@ -169,3 +169,44 @@ func TestRepoConflictWithSkillsDirIsRejectedOnItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestAFlagThatTakesAValueCannotSwallowTheNextFlag(t *testing.T) {
+	// Go's flag package hands a value flag whatever comes next, so
+	// `--skills-dir --dry-run` used to install into a directory named
+	// "--dry-run" and write the agent for real.
+	home := t.TempDir()
+	for _, args := range [][]string{
+		{"install-skill", "--skills-dir", "--dry-run"},
+		{"install-skill", "--agents-dir", "--no-agent", "--dry-run"},
+		{"install-skill", "--repo", "--dry-run"},
+	} {
+		r := runCmd(t, testEnv{home: home}, args...)
+		if r.code != 2 || !strings.Contains(r.err, "--") {
+			t.Errorf("%v: %+v, want exit 2 naming the swallowed flag", args, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Error("something was installed although every form was a usage error")
+	}
+}
+
+func TestAnEmptyFlagValueIsAUsageErrorNotNotGiven(t *testing.T) {
+	// A blank shell variable (--repo "$R") must not widen a repo install to a
+	// machine-wide one, or a single-repo review to every configured target.
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	for _, args := range [][]string{
+		{"install-skill", "--repo", ""},
+		{"install-skill", "--skills-dir", ""},
+		{"install-skill", "--agents-dir", ""},
+		{"once", "--repo", ""},
+		{"once", "--org", ""},
+		{"once", "--engine", ""},
+		{"validate", "--config", ""},
+	} {
+		r := runCmd(t, testEnv{home: home}, args...)
+		if r.code != 2 || !strings.Contains(r.err, "empty") {
+			t.Errorf("%v: %+v, want exit 2 saying the value is empty", args, r)
+		}
+	}
+}

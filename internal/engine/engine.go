@@ -124,7 +124,9 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	cmd.Env = engineEnv()
 	cmd.Dir = req.Workspace
 	// Run in its own process group and kill the whole group on cancel, so a
-	// shell the model started cannot outlive a timed-out review.
+	// shell the model started cannot outlive a timed-out review. This reaches
+	// processes in that group only: one that calls setsid starts its own group
+	// and survives (a known limit, see the README).
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
@@ -135,8 +137,8 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	err = cmd.Run()
-	// Whatever the model's shell started must not outlive the review, however
-	// it ended. The group is already gone after a normal exit; this is a no-op then.
+	// Kill what is still in the engine's process group, however the run ended.
+	// The group is already gone after a normal exit; this is a no-op then.
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}

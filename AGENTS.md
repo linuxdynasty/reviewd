@@ -30,8 +30,22 @@ native service (launchd on macOS, systemd on Linux) driven by a TOML config.
   packet, validates the engine's JSON findings, then posts. A finding with no
   `file:line`, quoted code, or verification note is rejected, not posted.
 - **Unknown config keys are an error.** A typo must not silently widen scope.
+- **Repository rules come from the base commit.** `AGENTS.md`, `.agents/` and the
+  like are copied from the base into the workspace root; the pull request's
+  checkout sits in `repo/` and is data. Never point the engine's trusted
+  workspace at a directory the pull request wrote.
+- **Engine output is untrusted.** Parse it strictly, validate every finding
+  against the checkout, and defuse mentions, images, and HTML before posting.
+- **The engine's environment is an allowlist.** Do not pass it `GH_TOKEN` or any
+  other credential.
+- **Reviews post as `COMMENT` only.** reviewd never approves or requests changes.
+- **Tests that start long processes need timeouts.** Run `go test` with
+  `-timeout`, and prefer a fake engine script over the real one.
 
 ## Verification
+
+Mutation-check new behavior: break the code in a scratch copy and confirm a test
+fails. A mutant that survives is a missing test or dead code.
 
 ```sh
 env -u GOROOT go vet ./...

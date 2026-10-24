@@ -69,14 +69,17 @@ type Echo struct{ Report []byte }
 // Review returns the canned report.
 func (e Echo) Review(context.Context, Request) ([]byte, error) { return e.Report, nil }
 
-// Muse runs the Muse CLI headless in read-only mode.
+// Muse runs the Muse CLI headless with its file-write tool disabled and its
+// shell sandboxed. The shell can still write the workspace and /tmp.
 type Muse struct {
 	// Bin is the muse executable. Empty means "muse" from PATH.
 	Bin string
 }
 
-// Review runs `muse exec` and returns its stdout. The workspace is read-only
-// and Muse's shell sandbox stays on. The workspace is trusted, so Muse loads its
+// Review runs `muse exec` and returns its stdout. The model's file-write tool is
+// disabled, Muse's shell sandbox stays on, and the shell's network is
+// restricted. The shell can still write the workspace and /tmp, so nothing the
+// engine leaves in the workspace is trusted afterwards. The workspace is trusted, so Muse loads its
 // rules and skills, only if the caller says everything at its root came from
 // the base branch (Request.TrustWorkspace); the pull request's own files sit in
 // a subdirectory and are read as data.

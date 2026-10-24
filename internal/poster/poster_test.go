@@ -337,7 +337,18 @@ func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
 		"base64 form": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		},
-		"hex lower": func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
+		"base64 of the bare token": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.StdEncoding.EncodeToString([]byte(tok))
+		},
+		"base64 without padding": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.RawStdEncoding.EncodeToString([]byte(tok))
+		},
+		"base64url": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.URLEncoding.EncodeToString([]byte("x-access-token:" + tok))
+		},
+		"zero-width spaces": func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u200b") },
+		"soft hyphens":      func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\u00ad") },
+		"hex lower":         func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
 		"hex upper": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = strings.ToUpper(hex.EncodeToString([]byte(tok)))
 		},

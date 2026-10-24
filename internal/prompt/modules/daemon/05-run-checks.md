@@ -14,7 +14,8 @@ for this review with `mktemp -d` under `/tmp`, and repeat that path in each
 command (for example `GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=$D/gomod`
 for Go, `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`,
 `XDG_CACHE_HOME=$D/cache`, `PYTHONDONTWRITEBYTECODE=1`). Make any mutation of the
-production code in a copy under `/tmp`, never in `repo/`.
+production code in a copy under `/tmp`, never in `repo/`. Remove that directory
+(`rm -rf "$D"`) when you are done: build caches left behind fill the disk.
 
 Try each check before you decide you cannot do it. Report in `not_checked` only
 what you attempted and could not do: the check, the exact error or missing

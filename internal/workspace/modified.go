@@ -6,7 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// modifiedTimeout bounds the status call that reports what the engine changed.
+const modifiedTimeout = 30 * time.Second
 
 // worktreeGitDir returns the administrative directory git keeps for the linked
 // worktree at repoDir, by reading the "gitdir:" pointer in repoDir/.git. Call it
@@ -32,7 +36,14 @@ func worktreeGitDir(repoDir string) (string, error) {
 // operator about: honest tooling does it (gofmt -w, go generate, a lockfile
 // update) and so does a hostile pull request. Files git ignores are not listed.
 func (c *Checkout) Modified(ctx context.Context) ([]string, error) {
-	out, err := c.m.run(ctx, c.gitDir, "--work-tree="+c.RepoDir, "status", "--porcelain", "-z")
+	// The sandboxed shell can write anywhere in the working tree, so git must
+	// not look inside a nested repository it plants at a gitlink: status would
+	// run that repository's own configuration (a filter.*.clean command) as the
+	// daemon user, outside the sandbox. A gitlink is ignored, and the call is
+	// bounded so a pathological tree cannot hang the review.
+	ctx, cancel := context.WithTimeout(ctx, modifiedTimeout)
+	defer cancel()
+	out, err := c.m.run(ctx, c.gitDir, "--work-tree="+c.RepoDir, "status", "--porcelain", "-z", "--ignore-submodules=all")
 	if err != nil {
 		return nil, err
 	}

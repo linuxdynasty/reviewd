@@ -60,8 +60,8 @@ func dropControl(r rune) rune {
 // alternative takes a terminated block (non-greedy, so two blocks in one value
 // stay two matches). The second takes an unterminated one from BEGIN to the end
 // of that text value, because a missing END line must not leak the body.
-var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----|` +
-	`-----BEGIN [A-Z ]*PRIVATE KEY-----.*|` +
+var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----|` +
+	`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*|` +
 	`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
 	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
 

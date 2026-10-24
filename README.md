@@ -25,7 +25,8 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
    rules, evidence rules, output contract) and the repository's own rules from
    the **base branch**. The same method is what the `hostile-review` skill
    teaches (see below).
-4. It runs the engine (Muse by default) read-only, with its answer shaped by a
+4. It runs the engine (Muse by default) with its file-write tool off and its shell
+   sandboxed (the shell can still write the workspace and `/tmp`), with its answer shaped by a
    JSON schema.
 5. It validates every finding. One is posted only if it is complete, its path is
    inside the checkout, and its quoted code is really near the cited line in the

@@ -30,7 +30,7 @@ func postedText(c *fakeClient) string {
 }
 
 func TestAPrivateKeyBlockIsRedactedThroughItsEndMarker(t *testing.T) {
-	for _, label := range []string{"PRIVATE KEY", "OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY"} {
+	for _, label := range []string{"PRIVATE KEY", "OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "PGP PRIVATE KEY BLOCK"} {
 		t.Run(label, func(t *testing.T) {
 			rep := report()
 			rep.NotChecked = []string{"go test printed " + pemBlock(label) + " and then stopped"}

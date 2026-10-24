@@ -10,7 +10,10 @@ import (
 // engine's sandboxed shell can write the workspace, so pull-request code can
 // leave a directory with mode 000 or a file with the immutable flag behind; a
 // plain os.RemoveAll then fails and the workspace would stay on disk. The tree
-// is made removable first, on a best-effort basis, and then removed.
+// is made removable first, on a best-effort basis, and then removed. It does not
+// cover everything: an ACL that denies delete, or a tree nested deeper than the
+// path limit, can still make removal fail. The caller reports that failure, and
+// Sweep moves such a directory aside so it cannot stop the daemon from starting.
 func removeTree(path string) error {
 	makeRemovable(path)
 	return os.RemoveAll(path)

@@ -36,6 +36,13 @@ func newLeakNeedles(secrets []string) *leakNeedles {
 		for _, f := range []string{
 			s,
 			base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+			base64.RawStdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+			base64.URLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+			base64.RawURLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+			base64.StdEncoding.EncodeToString([]byte(s)),
+			base64.RawStdEncoding.EncodeToString([]byte(s)),
+			base64.URLEncoding.EncodeToString([]byte(s)),
+			base64.RawURLEncoding.EncodeToString([]byte(s)),
 			hexLower,
 			strings.ToUpper(hexLower),
 			percentEncodeAll([]byte(s), false),
@@ -80,7 +87,9 @@ func percentEncodeAll(raw []byte, upper bool) string {
 // characters: whitespace, hyphens, dots, underscores, and control characters.
 func squash(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '-' || r == '.' || r == '_' || unicode.IsSpace(r) || dropControl(r) < 0 {
+		// Format characters (zero-width space, soft hyphen, joiners) and every
+		// kind of space are invisible between a secret's characters.
+		if r == '-' || r == '.' || r == '_' || unicode.IsSpace(r) || unicode.In(r, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp) || dropControl(r) < 0 {
 			return -1
 		}
 		return r

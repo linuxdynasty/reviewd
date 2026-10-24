@@ -132,3 +132,57 @@ func TestModifiedIgnoresARewrittenGitPointer(t *testing.T) {
 		t.Errorf("Modified() = %q, want only a.go: following a repointed .git would also list the untouched b.go", got)
 	}
 }
+
+// TestModifiedNeverRunsAConfiguredCommandFromARepositoryTheEngineCanWrite pins
+// the way out of the sandbox the fifth review found: a pull request that holds a
+// gitlink lets sandboxed code plant a repository at that path, and a git status
+// that looks inside it runs that repository's filter.*.clean command as the
+// daemon user, outside the sandbox.
+func TestModifiedNeverRunsAConfiguredCommandFromARepositoryTheEngineCanWrite(t *testing.T) {
+	r := newRemote(t)
+	inner := filepath.Join(r.dir, "subm")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, inner, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(inner, "f"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, inner, "add", "-A")
+	git(t, inner, "commit", "-q", "-m", "c")
+	sha := r.commit("7", map[string]string{"a.go": "x\n"})
+	co, err := newManager(t, r).Checkout(context.Background(), "o/r", 7, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(co.Close)
+
+	// What the engine's shell can do: put a repository where the gitlink is,
+	// with a clean filter that runs a command, and a file that needs the filter.
+	marker := filepath.Join(t.TempDir(), "ran")
+	planted := filepath.Join(co.RepoDir, "subm")
+	git(t, planted, "init", "-q", "-b", "main")
+	git(t, planted, "config", "filter.x.clean", "touch "+marker+"; cat")
+	if err := os.WriteFile(filepath.Join(planted, ".gitattributes"), []byte("f filter=x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(planted, "f"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, planted, "add", "-A")
+	git(t, planted, "commit", "-q", "-m", "p")
+	if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	// Same length as before, so status has to hash the file again.
+	if err := os.WriteFile(filepath.Join(planted, "f"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := co.Modified(context.Background()); err != nil {
+		t.Fatalf("Modified() error = %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("Modified() ran a command that the sandboxed code planted in a nested repository, outside the sandbox")
+	}
+}

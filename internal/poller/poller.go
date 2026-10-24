@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +62,10 @@ type Reviewer interface {
 	Review(ctx context.Context, job Job) (Result, error)
 }
 
+// DefaultMaxAttempts is how many times a head is tried before the poller gives
+// up on it until it changes.
+const DefaultMaxAttempts = 3
+
 // Poller polls repositories and dispatches reviews.
 type Poller struct {
 	Lister   PRLister
@@ -69,8 +75,17 @@ type Poller struct {
 	SkipDrafts bool
 	// MaxConcurrent caps how many reviews run at once. Zero or less means 1.
 	MaxConcurrent int
+	// MaxAttempts is how many failed reviews of one head are tolerated before
+	// the poller stops retrying it, so a head the engine can never review does
+	// not cost a full engine run every cycle. Zero means DefaultMaxAttempts.
+	// The count lives in memory: a restart gives every head a fresh start.
+	// Rate limits do not count.
+	MaxAttempts int
 	// Log receives one line per decision. Nil uses slog.Default.
 	Log *slog.Logger
+
+	mu       sync.Mutex
+	failures map[string]int
 }
 
 // Stats summarizes one polling cycle for the operator.
@@ -80,6 +95,8 @@ type Stats struct {
 	Reviewed        int
 	AlreadyReviewed int
 	Drafts          int
+	// GivenUp counts heads skipped because they failed MaxAttempts times.
+	GivenUp int
 	// Failed counts reviews that did not complete and will be retried.
 	Failed int
 	// RepoErrors counts repositories whose PR list could not be fetched.
@@ -102,8 +119,9 @@ func (p *Poller) log() *slog.Logger {
 // cycle is the shared state of one polling cycle. Dispatch is serial but
 // reviews run on worker goroutines, so every Stats update goes through mu.
 type cycle struct {
-	mu sync.Mutex
-	st Stats
+	mu   sync.Mutex
+	st   Stats
+	seen map[string]bool
 }
 
 func (c *cycle) update(f func(*Stats)) {
@@ -131,7 +149,7 @@ func (p *Poller) limit() int {
 // PollOnce runs one cycle over repos and returns what happened. It returns
 // only after every review it started has finished, so cycles never overlap.
 func (p *Poller) PollOnce(ctx context.Context, repos []targets.Resolved) Stats {
-	var c cycle
+	c := cycle{seen: map[string]bool{}}
 	start := time.Now()
 	slots := make(chan struct{}, p.limit())
 	var wg sync.WaitGroup
@@ -156,9 +174,12 @@ func (p *Poller) PollOnce(ctx context.Context, repos []targets.Resolved) Stats {
 	}
 	wg.Wait()
 	st := c.st
+	if st.RepoErrors == 0 && st.Backoff == 0 && ctx.Err() == nil {
+		p.forgetUnseen(c.seen)
+	}
 	p.log().Info("poll cycle finished",
 		"repos", st.Repos, "prs_seen", st.PRsSeen, "reviewed", st.Reviewed,
-		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts, "failed", st.Failed,
+		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts, "failed", st.Failed, "given_up", st.GivenUp,
 		"repo_errors", st.RepoErrors, "record_errors", st.RecordErrors,
 		"max_concurrent", p.limit(), "backoff", st.Backoff.String(),
 		"duration", time.Since(start).Round(time.Millisecond).String())
@@ -182,6 +203,13 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	}
 	if done {
 		c.update(func(s *Stats) { s.AlreadyReviewed++ })
+		return
+	}
+	key := headKey(r.FullName, pr)
+	c.update(func(*Stats) { c.seen[key] = true })
+	if n := p.failureCount(key); n >= p.maxAttempts() {
+		c.update(func(s *Stats) { s.GivenUp++ })
+		p.log().Warn("giving up on this head until it changes", "repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA, "failed_attempts", n)
 		return
 	}
 	repush, err := p.Store.HasPriorReview(ctx, r.FullName, pr.Number)
@@ -222,7 +250,9 @@ func (p *Poller) review(ctx context.Context, job Job, c *cycle) {
 	if err != nil {
 		c.update(func(s *Stats) { s.Failed++ })
 		log.Error("review failed; not recorded, will retry", "error", err, "duration", time.Since(began).Round(time.Millisecond).String())
-		p.noteRateLimit(c, err)
+		if !p.noteRateLimit(c, err) {
+			p.noteFailure(headKey(job.Repo, pr))
+		}
 		return
 	}
 	err = p.Store.Record(ctx, ledger.Entry{
@@ -251,14 +281,57 @@ func (p *Poller) safeReview(ctx context.Context, job Job) (res Result, err error
 	return p.Reviewer.Review(ctx, job)
 }
 
-func (p *Poller) noteRateLimit(c *cycle, err error) {
+// noteRateLimit records a backoff if err is a rate limit and reports whether
+// it was one.
+func (p *Poller) noteRateLimit(c *cycle, err error) bool {
 	var rl *github.RateLimitError
-	if errors.As(err, &rl) {
-		c.update(func(s *Stats) {
-			if rl.RetryAfter > s.Backoff {
-				s.Backoff = rl.RetryAfter
-			}
-		})
+	if !errors.As(err, &rl) {
+		return false
+	}
+	c.update(func(s *Stats) {
+		if rl.RetryAfter > s.Backoff {
+			s.Backoff = rl.RetryAfter
+		}
+	})
+	return true
+}
+
+func headKey(repo string, pr github.PullRequest) string {
+	return strings.ToLower(repo) + "#" + strconv.Itoa(pr.Number) + "@" + pr.HeadSHA
+}
+
+func (p *Poller) maxAttempts() int {
+	if p.MaxAttempts < 1 {
+		return DefaultMaxAttempts
+	}
+	return p.MaxAttempts
+}
+
+func (p *Poller) failureCount(key string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.failures[key]
+}
+
+func (p *Poller) noteFailure(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.failures == nil {
+		p.failures = map[string]int{}
+	}
+	p.failures[key]++
+}
+
+// forgetUnseen drops failure counts for heads that are no longer waiting for a
+// review (reviewed, closed, or replaced by a new push), which bounds the map. It is only called after a cycle that listed every
+// repository, so an outage cannot erase the memory.
+func (p *Poller) forgetUnseen(seen map[string]bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k := range p.failures {
+		if !seen[k] {
+			delete(p.failures, k)
+		}
 	}
 }
 

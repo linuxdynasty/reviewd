@@ -18,7 +18,7 @@
   "core/85-severity.md|p2": 13,
   "core/85-severity.md|p3": 6,
   "core/85-severity.md|ready": 1,
-  "daemon/00-posture.md|never": 2,
+  "daemon/00-posture.md|never": 4,
   "daemon/80-findings.md|blocks": 2,
   "daemon/80-findings.md|never": 2,
   "daemon/80-findings.md|p0": 2,

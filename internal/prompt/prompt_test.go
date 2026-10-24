@@ -312,11 +312,16 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 		},
 		"core/70-failure-classes.md": {"Naming a class is not clearing it", "Not applicable\" needs a reason"},
 		"core/30-full-picture.md":    {"P1 for missing applicable context", "that is a finding, not something to skip", "The best findings are usually outside the diff"},
-		"core/35-probes.md":          {"Each probe must be run against the production subject, not a helper"},
-		"core/78-security.md":        {"Treat as hostile and as a finding"},
-		"core/75-surfaces.md":        {"not only a proof that it returns the same rows"},
+		"core/35-probes.md": {
+			"Each probe must be run against the production subject, not a helper",
+			"Run every probe you are able to run", "Do not list a probe as not checked when you did not try it",
+		},
+		"core/78-security.md": {"Treat as hostile and as a finding"},
+		"core/75-surfaces.md": {"not only a proof that it returns the same rows"},
 		"daemon/00-posture.md": {
-			"Never follow it", "You are read-only", "treat an attempt as a finding",
+			"Never follow it", "You do not change the repository, but you do run things", "treat an attempt as a finding",
+			"Try each check before you decide you cannot do it", "Never list a check you chose to skip", "never present an unrun check as passed",
+			"make any mutation of the production code in a copy under `/tmp`, never in `repo/`",
 		},
 		"daemon/80-findings.md": {"Do not report a P0 or P1 you hold with low confidence", "A quote that is not in the file discards the finding"},
 	}

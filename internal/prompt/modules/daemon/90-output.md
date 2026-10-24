@@ -10,8 +10,9 @@ format.
 - `proof_tier`: the tier you chose and why, in one line.
 - `summary`: two to four short bullets. Group passes that found nothing into one
   bullet instead of listing each.
-- `not_checked`: each claim you could not verify and the proof it would need.
-  Empty only if you checked everything the change claims.
+- `not_checked`: each check you attempted and could not do, what stopped it, and
+  what you did instead. Empty when you ran or verified everything the change
+  claims.
 - `findings`: as described above. An empty list is correct when the change is
   sound.
 

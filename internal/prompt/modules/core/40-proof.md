@@ -79,4 +79,6 @@ a scratch copy (never the working tree), run the test, and record whether it
 failed. A test that survives the mutation does not guard that behavior. A
 mutant that survives usually means a missing assertion, an assertion on the
 wrong value, or dead code. Report the mutations you tried and their results.
-Where you cannot run code, state the mutation you would try as NOT_CHECKED.
+Where you could not run code, do the part you can by tracing which assertion
+the mutation would break, and list the mutation as NOT_CHECKED with what stopped
+you.

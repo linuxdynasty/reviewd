@@ -4,7 +4,10 @@
 
 Apply every probe whose surface the change touches. Each probe must be run
 against the production subject, not a helper. If a probe applies and you cannot
-run it, say so in the report as NOT_CHECKED and name what would run it.
+run it, say so in the report as NOT_CHECKED, name what stopped you (the exact
+error or the missing capability), and say what you checked in its place. Run every
+probe you are able to run. Do not list a probe as not checked when you did not
+try it.
 
 | Surface | Required probe |
 | --- | --- |

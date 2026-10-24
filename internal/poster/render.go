@@ -135,7 +135,7 @@ func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Chec
 		}
 	}
 	if len(rep.NotChecked) > 0 {
-		b.WriteString("\n### NOT_CHECKED\n\n")
+		b.WriteString("\n### NOT_CHECKED (could not do)\n\n")
 		for _, s := range rep.NotChecked {
 			fmt.Fprintf(&b, "- %s\n", clean(s))
 		}

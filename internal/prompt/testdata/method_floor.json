@@ -1,10 +1,10 @@
 {
   "core/30-full-picture.md#The full picture, before judging anything": 365,
-  "core/35-probes.md#Adversarial probes": 464,
+  "core/35-probes.md#Adversarial probes": 494,
   "core/40-proof.md#A new or tightened gate needs a seeded violation": 84,
   "core/40-proof.md#Choose exactly one tier": 299,
   "core/40-proof.md#Proof tiers, and what counts as evidence": 0,
-  "core/40-proof.md#The mutation challenge": 80,
+  "core/40-proof.md#The mutation challenge": 94,
   "core/40-proof.md#What counts as evidence": 266,
   "core/50-passes.md#Five passes": 21,
   "core/50-passes.md#Pass 0: Scope, ownership, and diff integrity": 187,
@@ -27,9 +27,9 @@
   "core/85-severity.md#Severity and the merge bar": 0,
   "core/85-severity.md#Sweeping claims about text": 73,
   "core/85-severity.md#When a P2 blocks": 171,
-  "daemon/00-posture.md#Role and posture": 245,
+  "daemon/00-posture.md#Role and posture": 335,
   "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 164,
   "daemon/20-packet.md#Bind the packet": 166,
   "daemon/80-findings.md#Findings: evidence or nothing": 268,
-  "daemon/90-output.md#Output": 147
+  "daemon/90-output.md#Output": 151
 }

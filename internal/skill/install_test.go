@@ -267,3 +267,73 @@ func TestDryRunStillRefusesAHandWrittenSkill(t *testing.T) {
 		t.Error("a dry run reported it would overwrite a hand-written skill, then a real run refuses: the preview lied")
 	}
 }
+
+func TestInstallLeavesSiblingSkillsAlone(t *testing.T) {
+	skills := t.TempDir()
+	other := filepath.Join(skills, "someone-elses-skill", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("not mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // a fresh install and a reinstall
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile(other); err != nil || string(b) != "not mine" {
+		t.Errorf("another skill in the skills directory was touched: %q, %v", b, err)
+	}
+}
+
+func TestOnlyAWholeMarkerLineMakesAFileGenerated(t *testing.T) {
+	skills := t.TempDir()
+	dir := filepath.Join(skills, Name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A hand-written skill that merely quotes the marker, for example in notes
+	// about how the generated one works, is still hand-written.
+	quoting := "---\nname: hostile-review\n---\nMy notes: the generated copy begins with `" + Marker + "` and I keep my own.\n"
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(quoting), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err == nil {
+		t.Error("a file that only quotes the marker was treated as generated and overwritten")
+	}
+}
+
+func TestTheMarkerMakesSenseInAUserLevelInstall(t *testing.T) {
+	if strings.Contains(Marker, "internal/") {
+		t.Errorf("the marker points at repository paths that mean nothing outside the reviewd source tree: %s", Marker)
+	}
+	if !strings.Contains(Marker, "reviewd install-skill") {
+		t.Errorf("the marker does not say how to regenerate the file: %s", Marker)
+	}
+}
+
+func TestAnInstallMadeWithAnEarlierMarkerIsStillUpgradedInPlace(t *testing.T) {
+	skills := t.TempDir()
+	dir := filepath.Join(skills, Name)
+	if err := os.MkdirAll(filepath.Join(dir, "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := "---\nname: hostile-review\ndescription: x\n---\n\n" + legacyMarkers[0] + "\n\nold body\n"
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "references", "retired.md")
+	if err := os.WriteFile(stale, []byte(legacyMarkers[0]+"\nold"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("upgrading an earlier install error = %v: a user who installed before the marker changed would be locked out", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "SKILL.md")); !HasMarker(string(b)) || strings.Contains(string(b), "old body") {
+		t.Error("the earlier install was not replaced")
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Error("a file generated under the earlier marker and no longer shipped was left behind")
+	}
+}

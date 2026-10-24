@@ -199,20 +199,31 @@ func TestFilesAreDeterministic(t *testing.T) {
 
 func TestRepositoryCopyMatchesTheGeneratedSkill(t *testing.T) {
 	// The repository dogfoods its own skill. If the sources change and the copy
-	// does not, this fails: run `reviewd install-skill --skills-dir .agents/skills`.
+	// does not, this fails: run `reviewd install-skill --repo .`.
 	root := filepath.Join("..", "..", ".agents", "skills", Name)
 	for name, want := range Files() {
 		got, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
-			t.Fatalf("repository copy is missing %s: %v (run reviewd install-skill --skills-dir .agents/skills)", name, err)
+			t.Fatalf("repository copy is missing %s: %v (run reviewd install-skill --repo .)", name, err)
 		}
 		if string(got) != want {
-			t.Errorf("%s in the repository is out of date; run reviewd install-skill --skills-dir .agents/skills", name)
+			t.Errorf("%s in the repository is out of date; run reviewd install-skill --repo .", name)
 		}
 	}
+	// No stale file may sit beside the generated ones either.
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		if _, ok := Files()[filepath.ToSlash(rel)]; !ok {
+			t.Errorf("the repository copy has %s, which the generator no longer produces; remove it", rel)
+		}
+		return nil
+	})
 	agent, err := os.ReadFile(filepath.Join("..", "..", ".agents", "agents", AgentName+".md"))
 	if err != nil || string(agent) != Agent() {
-		t.Errorf("the repository's agent definition is missing or out of date (%v)", err)
+		t.Errorf("the repository's agent definition is missing or out of date (%v); run reviewd install-skill --repo .", err)
 	}
 }
 

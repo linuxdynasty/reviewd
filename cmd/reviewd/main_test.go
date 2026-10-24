@@ -471,3 +471,61 @@ func TestInstallSkillFlagsAndRefusals(t *testing.T) {
 		t.Errorf("--force: %+v", r)
 	}
 }
+
+func TestInstallSkillWithoutAHomeDirectoryIsAUsageErrorNotAWriteIntoTheCurrentDirectory(t *testing.T) {
+	cwd := t.TempDir()
+	old, _ := os.Getwd()
+	if err := os.Chdir(cwd); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+	r := runCmd(t, testEnv{home: ""}, "install-skill")
+	if r.code != 2 || !strings.Contains(r.err, "home directory") {
+		t.Errorf("install-skill with no home: %+v, want exit 2 naming the home directory", r)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, ".claude")); err == nil {
+		t.Error("it wrote a .claude tree into the current directory")
+	}
+	// The agent directory also defaults to the home directory, so an explicit
+	// skills directory alone is not enough unless the agent is skipped.
+	if r := runCmd(t, testEnv{home: ""}, "install-skill", "--skills-dir", filepath.Join(t.TempDir(), "s")); r.code != 2 || !strings.Contains(r.err, "agents") {
+		t.Errorf("install-skill --skills-dir only, no home: %+v, want exit 2 about the agents directory", r)
+	}
+	// Explicit directories need no home.
+	dir := t.TempDir()
+	if r := runCmd(t, testEnv{home: ""}, "install-skill", "--skills-dir", filepath.Join(dir, "s"), "--no-agent"); r.code != 0 {
+		t.Errorf("explicit --skills-dir without a home: %+v", r)
+	}
+}
+
+func TestInstallSkillRepoMustBeAnExistingDirectory(t *testing.T) {
+	home := t.TempDir()
+	missing := filepath.Join(home, "typo-repo")
+	if r := runCmd(t, testEnv{home: home}, "install-skill", "--repo", missing); r.code != 2 || !strings.Contains(r.err, "--repo") {
+		t.Errorf("--repo of a missing directory: %+v, want exit 2", r)
+	}
+	if _, err := os.Stat(missing); err == nil {
+		t.Error("a typo in --repo created a directory tree")
+	}
+	file := filepath.Join(home, "afile")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := runCmd(t, testEnv{home: home}, "install-skill", "--repo", file); r.code != 2 {
+		t.Errorf("--repo of a file: %+v, want exit 2", r)
+	}
+}
+
+func TestInstallSkillExpandsTildeInDirectoryFlags(t *testing.T) {
+	home := t.TempDir()
+	if r := runCmd(t, testEnv{home: home}, "install-skill", "--skills-dir", "~/my-skills", "--no-agent"); r.code != 0 {
+		t.Fatalf("install-skill --skills-dir ~/my-skills: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(home, "my-skills", "hostile-review", "SKILL.md")); err != nil {
+		t.Errorf("~ was not expanded to the home directory: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join("~")); err == nil {
+		os.RemoveAll("~")
+		t.Error("a literal directory named ~ was created in the current directory")
+	}
+}

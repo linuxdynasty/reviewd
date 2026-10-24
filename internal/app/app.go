@@ -117,7 +117,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if o.DryRun != nil {
 		wsRoot = filepath.Join(stateDir, "dry-run")
 	}
-	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL}
+	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL, Log: o.Log}
 	engines := func(name string) (engine.Engine, error) {
 		bin := ""
 		if name == "muse" {

@@ -47,6 +47,10 @@ type Checkout interface {
 	// repo/ subdirectory and the packet goes in packet/.
 	WorkspaceDir() string
 	findings.Source
+	// Modified lists the paths in the checkout that differ from the reviewed
+	// commit. Findings are validated against the commit, so this is a signal for
+	// the operator, not an input to validation.
+	Modified(ctx context.Context) ([]string, error)
 	ReadBase(ctx context.Context, baseSHA string, paths []string) (map[string]string, error)
 	// ExtractBase copies paths from the base commit into the workspace root and
 	// returns those that existed there.
@@ -171,6 +175,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if err != nil {
 		return poller.Result{}, err
 	}
+	r.warnIfModified(ctx, co, job.Repo, pr.Number)
 	rep, err := findings.Parse(raw)
 	if err != nil {
 		return poller.Result{}, err
@@ -197,6 +202,30 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
 	}
 	return poller.Result{ReviewID: strconv.FormatInt(res.ReviewID, 10), P0: res.Counts.P0, P1: res.Counts.P1, P2: res.Counts.P2}, nil
+}
+
+// maxLoggedPaths caps how many changed paths one warning names.
+const maxLoggedPaths = 20
+
+// warnIfModified logs when the engine, or a tool it ran, changed the checkout.
+// It never fails the review: findings are validated against the reviewed commit
+// and not the working tree, and honest tooling (gofmt -w, go generate, a
+// lockfile update) rewrites files.
+func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string, pr int) {
+	paths, err := co.Modified(ctx)
+	if err != nil {
+		r.log().Warn("could not check whether the engine changed the checkout", "repo", repo, "pr", pr, "error", err)
+		return
+	}
+	if len(paths) == 0 {
+		return
+	}
+	shown := paths
+	if len(shown) > maxLoggedPaths {
+		shown = shown[:maxLoggedPaths]
+	}
+	r.log().Warn("the engine changed the checkout; findings were still validated against the reviewed commit",
+		"repo", repo, "pr", pr, "changed", len(paths), "paths", strings.Join(shown, ", "))
 }
 
 // alreadyPosted finds a review by self carrying this head's marker. The marker

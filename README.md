@@ -28,7 +28,9 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
 4. It runs the engine (Muse by default) read-only, with its answer shaped by a
    JSON schema.
 5. It validates every finding. One is posted only if it is complete, its path is
-   inside the checkout, and its quoted code is really near the cited line.
+   inside the checkout, and its quoted code is really near the cited line in the
+   reviewed commit (read from git, not from the working tree the engine can write;
+   a changed working tree is logged as a warning).
    Findings that fail are dropped, and a dropped P0 or P1 withholds the all-clear.
 6. It posts one `COMMENT` review (never an approval or a request for changes), and
    adds a thumbs-up when nothing blocking was found.
@@ -123,7 +125,7 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   request's code sits one level down, in `repo/`, and is read as data. A pull
   request stacked on another branch gets no repository rules, and its review says so.
 - **Engine output is untrusted.** It is parsed strictly and every finding is checked
-  against the checkout. Before posting, control characters, `@mentions`, images,
+  against the reviewed commit. Before posting, control characters, `@mentions`, images,
   links, numeric entities, suggestion blocks and HTML tag openers are defused and
   secret-shaped strings are redacted. A review that contains the GitHub token (or
   its base64 form) is refused outright and not posted.

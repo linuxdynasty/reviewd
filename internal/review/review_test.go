@@ -73,6 +73,9 @@ type fakeCheckout struct {
 	extract    []string
 	extractErr error
 	extracted  *extractCall
+	// modified and modifiedErr are what Modified reports.
+	modified    []string
+	modifiedErr error
 }
 
 type extractCall struct {
@@ -95,6 +98,9 @@ func (c *fakeCheckout) ExtractBase(_ context.Context, sha string, paths []string
 	c.extracted.calls++
 	return c.extract, c.extractErr
 }
+func (c *fakeCheckout) Modified(context.Context) ([]string, error) {
+	return c.modified, c.modifiedErr
+}
 func (c *fakeCheckout) Close() { *c.closed++ }
 
 type fakeWorkspaces struct {
@@ -107,6 +113,9 @@ type fakeWorkspaces struct {
 	extract    []string
 	extractErr error
 	extracted  extractCall
+	// modified and modifiedErr are what each checkout's Modified reports.
+	modified    []string
+	modifiedErr error
 }
 
 func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) (Checkout, error) {
@@ -119,6 +128,7 @@ func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) 
 	}
 	return &fakeCheckout{dir: dir, closed: &w.closed, base: w.base, baseAsked: &w.baseAsked,
 		extract: w.extract, extractErr: w.extractErr, extracted: &w.extracted,
+		modified: w.modified, modifiedErr: w.modifiedErr,
 		files: map[string][]string{"a.go": {"package a", "var added = 2", "var also = 3"}}}, nil
 }
 

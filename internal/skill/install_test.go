@@ -114,3 +114,106 @@ func TestInstalledFilesAreReadableAndNotExecutable(t *testing.T) {
 		t.Errorf("SKILL.md mode = %v, %v, want 0644", info.Mode().Perm(), err)
 	}
 }
+
+func TestInstallNeverDeletesFilesItDidNotGenerate(t *testing.T) {
+	t.Run("a directory with user files and no SKILL.md", func(t *testing.T) {
+		skills := t.TempDir()
+		dir := filepath.Join(skills, Name)
+		mine := filepath.Join(dir, "notes", "mine.md")
+		if err := os.MkdirAll(filepath.Dir(mine), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(mine, []byte("my notes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := Install(Options{SkillsDir: skills}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Fatalf("Install() error = %v, want a refusal naming --force", err)
+		}
+		if _, err := os.Stat(mine); err != nil {
+			t.Errorf("a user file in the target was deleted: %v", err)
+		}
+	})
+
+	t.Run("a user file added beside generated ones survives a reinstall", func(t *testing.T) {
+		skills := t.TempDir()
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		mine := filepath.Join(skills, Name, "references", "my-extra-checks.md")
+		if err := os.WriteFile(mine, []byte("# my own checks\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatalf("reinstall error = %v", err)
+		}
+		if b, err := os.ReadFile(mine); err != nil || string(b) != "# my own checks\n" {
+			t.Errorf("a file the user added next to the generated ones was deleted or changed: %q, %v", b, err)
+		}
+	})
+
+	t.Run("a symlinked target is refused, not replaced", func(t *testing.T) {
+		skills, elsewhere := t.TempDir(), t.TempDir()
+		keep := filepath.Join(elsewhere, "keep.md")
+		if err := os.WriteFile(keep, []byte("keep"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(skills, Name)
+		if err := os.Symlink(elsewhere, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err == nil {
+			t.Error("Install() succeeded through a symlinked target")
+		}
+		if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the user's symlink was replaced: %v", err)
+		}
+		if _, err := os.Stat(keep); err != nil {
+			t.Errorf("the symlink target's contents were touched: %v", err)
+		}
+	})
+
+	t.Run("a failed write leaves the previous install intact", func(t *testing.T) {
+		skills := t.TempDir()
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(filepath.Join(skills, Name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Make the staging area unwritable so the new install cannot complete.
+		if err := os.Chmod(skills, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(skills, 0o755)
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permissions")
+		}
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err == nil {
+			t.Fatal("Install() succeeded in a read-only directory")
+		}
+		os.Chmod(skills, 0o755)
+		after, err := os.ReadFile(filepath.Join(skills, Name, "SKILL.md"))
+		if err != nil || string(after) != string(before) {
+			t.Errorf("the previous install was damaged by a failed one: %v", err)
+		}
+	})
+
+	t.Run("references an older version shipped are still removed", func(t *testing.T) {
+		skills := t.TempDir()
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		stale := filepath.Join(skills, Name, "references", "retired.md")
+		if err := os.WriteFile(stale, []byte(Marker+"\nold"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(stale); !os.IsNotExist(err) {
+			t.Error("a generated file that is no longer shipped was left behind")
+		}
+	})
+}

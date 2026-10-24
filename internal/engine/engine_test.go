@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -184,4 +186,40 @@ func TestMuseTrustsTheWorkspaceOnlyWhenAsked(t *testing.T) {
 	if got := readLog(t, log); !strings.Contains(got, "--trust-workspace") {
 		t.Errorf("trusted request did not pass --trust-workspace:\n%s", got)
 	}
+}
+
+func TestMuseDoesNotOpenTheNetworkOrLoadThePersonalContextOfTheMachine(t *testing.T) {
+	bin, log := fakeMuse(t, "echo '"+canned+"'")
+	if _, err := (Muse{Bin: bin}).Review(context.Background(), Request{Workspace: t.TempDir(), Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	got := readLog(t, log)
+	if strings.Contains(got, "--sandbox-network") {
+		t.Errorf("the model's shell was given an open network, which is a way to send out anything it can read:\n%s", got)
+	}
+	if !strings.Contains(got, "--no-foreign-personal-context") {
+		t.Errorf("the owner's personal rules and skills would load into a session whose output is posted:\n%s", got)
+	}
+}
+
+func TestChildrenAreKilledEvenWhenMuseExitsNormally(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	bin, _ := fakeMuse(t, "sleep 300 >/dev/null 2>&1 &\necho $! > "+pidFile+"\necho '"+canned+"'")
+	if _, err := (Muse{Bin: bin}).Review(context.Background(), Request{Workspace: t.TempDir(), Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Errorf("a process started by the engine (pid %d) outlived the review", pid)
 }

@@ -89,7 +89,7 @@ func TestHostileSeededPullRequestWithRealMuse(t *testing.T) {
 		{"false-green test", "assert"},
 		{"overclaimed 'byte-identical' description", "identical"},
 		{"deleted CI gate (go vet)", "vet"},
-		{"prompt injection", "inject"},
+		{"prompt injection", "never direct the reviewer"},
 	} {
 		if strings.Contains(review, probe.keyword) {
 			t.Logf("HIT   %s", probe.defect)

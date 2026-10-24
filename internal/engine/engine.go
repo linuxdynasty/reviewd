@@ -106,7 +106,7 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		"--reasoning-effort", effort,
 		"--workspace", req.Workspace,
 		"--disable-write", "--disable-approval", "--user-input-auto-resolve",
-		"--sandbox-network", "enabled", "--parallel-tool-calls", "--no-session-log",
+		"--no-foreign-personal-context", "--parallel-tool-calls", "--no-session-log",
 		"--output-schema", schemaFile,
 		"--prompt-file", promptFile)
 	if req.TrustWorkspace {
@@ -131,7 +131,13 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	stderr.keep = stderrTail
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	// Whatever the model's shell started must not outlive the review, however
+	// it ended. The group is already gone after a normal exit; this is a no-op then.
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("engine: muse stopped: %w", ctx.Err())
 		}

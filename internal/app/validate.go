@@ -94,9 +94,9 @@ func Validate(ctx context.Context, cfg *config.Config, o Options) Report {
 	}
 	r.add("state directory", err, stateDir+" is writable")
 
-	token := o.Getenv(cfg.Defaults.TokenEnv)
-	if token == "" {
-		r.add("GitHub token", fmt.Errorf("environment variable %s is not set", cfg.Defaults.TokenEnv), "")
+	token, err := resolveToken(cfg, o)
+	if err != nil {
+		r.add("GitHub token", err, "")
 		return r
 	}
 	client := github.New(o.APIBase, token, nil)

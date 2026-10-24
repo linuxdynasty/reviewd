@@ -194,3 +194,23 @@ func TestLoadRepoSkillsDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 		t.Error("LoadRepoSkills = true after load_repo_skills = false")
 	}
 }
+
+func TestTokenFileIsPathOnlyAndDefaultsEmpty(t *testing.T) {
+	cfg, err := Parse([]byte(minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Defaults.TokenFile != "" {
+		t.Errorf("TokenFile = %q, want empty by default", cfg.Defaults.TokenFile)
+	}
+	cfg, err = Parse([]byte("[defaults]\ntoken_file = \"~/.config/reviewd/token\"\n" + minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.TokenFilePath("/home/u"); got != "/home/u/.config/reviewd/token" {
+		t.Errorf("TokenFilePath() = %q, want ~ expanded", got)
+	}
+	if _, err := Parse([]byte("[defaults]\ntoken_file = \"relative/token\"\n" + minimalOrg)); err == nil || !strings.Contains(err.Error(), "token_file") {
+		t.Errorf("relative token_file: error = %v, want it rejected", err)
+	}
+}

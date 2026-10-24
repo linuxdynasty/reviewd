@@ -81,9 +81,9 @@ type App struct {
 // set, and opens the ledger, but starts no work.
 func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	o = o.withDefaults()
-	token := o.Getenv(cfg.Defaults.TokenEnv)
-	if token == "" {
-		return nil, fmt.Errorf("environment variable %s is not set; it must hold a GitHub token", cfg.Defaults.TokenEnv)
+	token, err := resolveToken(cfg, o)
+	if err != nil {
+		return nil, err
 	}
 	client := github.New(o.APIBase, token, nil)
 	login, err := client.Viewer(ctx)

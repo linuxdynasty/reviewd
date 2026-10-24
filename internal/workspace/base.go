@@ -23,10 +23,7 @@ func (c *Checkout) ReadBase(ctx context.Context, baseSHA string, paths []string)
 	mu := c.m.lock(c.repo)
 	mu.Lock()
 	defer mu.Unlock()
-
-	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
-	if _, err := c.m.run(fctx, c.bare, "fetch", "-q", "--no-tags", "--depth=1", c.url, baseSHA); err != nil {
+	if err := c.fetchBase(ctx, baseSHA); err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
@@ -46,6 +43,15 @@ func (c *Checkout) ReadBase(ctx context.Context, baseSHA string, paths []string)
 		out[p] = body
 	}
 	return out, nil
+}
+
+// fetchBase makes the base commit available in the cache. The caller holds the
+// repository lock.
+func (c *Checkout) fetchBase(ctx context.Context, baseSHA string) error {
+	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	_, err := c.m.run(fctx, c.bare, "fetch", "-q", "--no-tags", "--depth=1", c.url, baseSHA)
+	return err
 }
 
 // relativePath reports whether p is a clean relative slash-separated path.

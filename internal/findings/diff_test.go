@@ -104,3 +104,15 @@ func TestParseDiffSkipsNoNewlineMarkerInsideAHunk(t *testing.T) {
 		t.Errorf("marker line was counted as a line: %v", idx)
 	}
 }
+
+func TestParseDiffUnquotesGitQuotedPaths(t *testing.T) {
+	diff := "diff --git \"a/caf\\303\\251.go\" \"b/caf\\303\\251.go\"\n--- \"a/caf\\303\\251.go\"\n+++ \"b/caf\\303\\251.go\"\n@@ -1 +1,2 @@\n a\n+b\n" +
+		"diff --git \"a/q\\\"uote\\tname.go\" \"b/q\\\"uote\\tname.go\"\n--- a/x\n+++ \"b/q\\\"uote\\tname.go\"\n@@ -1 +1,2 @@\n a\n+b\n"
+	idx := ParseDiff(diff)
+	if !idx.Has("café.go", 2) {
+		t.Errorf("octal-escaped UTF-8 name was not decoded; index keys: %v", idx)
+	}
+	if !idx.Has("q\"uote\tname.go", 2) {
+		t.Errorf("escaped quote and tab were not decoded; index keys: %v", idx)
+	}
+}

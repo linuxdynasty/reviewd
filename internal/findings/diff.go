@@ -82,9 +82,69 @@ func count(s string) int {
 	return n
 }
 
-// newPath extracts the file from a "+++ " header value. A deleted file's
-// header names /dev/null, but its hunks add no new-side lines, so nothing is
-// indexed under it.
+// newPath extracts the file from a "+++ " header value. Git writes a name with
+// special characters (non-ASCII, tab, quote, newline) as a C-style quoted
+// string, which is decoded here so the index is keyed by the real name. A
+// deleted file's header names /dev/null, but its hunks add no new-side lines,
+// so nothing is indexed under it.
 func newPath(v string) string {
-	return strings.TrimPrefix(strings.TrimRight(v, "\t"), "b/")
+	v = strings.TrimRight(v, "\t")
+	if strings.HasPrefix(v, `"`) {
+		if u, ok := gitUnquote(v); ok {
+			v = u
+		}
+	}
+	return strings.TrimPrefix(v, "b/")
+}
+
+// gitUnquote decodes git's C-style quoting: the surrounding quotes, the escapes
+// \a \b \f \n \r \t \v \\ \" and three-digit octal bytes.
+func gitUnquote(q string) (string, bool) {
+	if len(q) < 2 || q[0] != '"' || q[len(q)-1] != '"' {
+		return "", false
+	}
+	in := q[1 : len(q)-1]
+	out := make([]byte, 0, len(in))
+	for i := 0; i < len(in); i++ {
+		c := in[i]
+		if c != '\\' {
+			out = append(out, c)
+			continue
+		}
+		i++
+		if i >= len(in) {
+			return "", false
+		}
+		switch e := in[i]; e {
+		case 'a':
+			out = append(out, '\a')
+		case 'b':
+			out = append(out, '\b')
+		case 'f':
+			out = append(out, '\f')
+		case 'n':
+			out = append(out, '\n')
+		case 'r':
+			out = append(out, '\r')
+		case 't':
+			out = append(out, '\t')
+		case 'v':
+			out = append(out, '\v')
+		case '\\', '"':
+			out = append(out, e)
+		case '0', '1', '2', '3':
+			if i+2 >= len(in) {
+				return "", false
+			}
+			n, err := strconv.ParseUint(in[i:i+3], 8, 8)
+			if err != nil {
+				return "", false
+			}
+			out = append(out, byte(n))
+			i += 2
+		default:
+			return "", false
+		}
+	}
+	return string(out), true
 }

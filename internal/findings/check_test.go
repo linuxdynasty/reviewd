@@ -178,3 +178,24 @@ func TestParseIsStrict(t *testing.T) {
 		t.Error("Parse(oversized) succeeded, want an error")
 	}
 }
+
+func TestCheckRejectsControlCharactersInPathsAndOversizedOrMissingClass(t *testing.T) {
+	for _, p := range []string{"a\n@victim.go", "a\tb.go", "a\x1b[31m.go", "a\u0085b.go"} {
+		f := good()
+		f.File = p
+		got := Check(Report{Findings: []Finding{f}}, ParseDiff(sampleDiff), fakeSource{p: {"var added = 2"}})
+		if len(got.Rejected) != 1 || !strings.Contains(got.Rejected[0].Reason, "file") {
+			t.Errorf("path %q: got %+v, want rejection for the file path", p, got)
+		}
+	}
+	f := good()
+	f.Class = strings.Repeat("c", 101)
+	if got := check(f); len(got.Rejected) != 1 || !strings.Contains(got.Rejected[0].Reason, "class") {
+		t.Errorf("long class: %+v", got)
+	}
+	f = good()
+	f.Class = " "
+	if got := check(f); len(got.Rejected) != 1 || !strings.Contains(got.Rejected[0].Reason, "class") {
+		t.Errorf("blank class: %+v", got)
+	}
+}

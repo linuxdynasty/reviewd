@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -12,6 +13,7 @@ const (
 	// most severe, so a runaway engine cannot flood a review.
 	MaxFindings = 40
 
+	maxClassRunes = 100
 	maxTitleRunes = 200
 	maxFieldRunes = 2000
 	// quoteWindow is how many lines either side of a finding's line the quote
@@ -128,6 +130,7 @@ func invalid(f Finding, src Source) string {
 		name, val string
 		max       int
 	}{
+		{"class", f.Class, maxClassRunes},
 		{"title", f.Title, maxTitleRunes},
 		{"quote", f.Quote, maxFieldRunes},
 		{"contract", f.Contract, maxFieldRunes},
@@ -165,10 +168,12 @@ func invalid(f Finding, src Source) string {
 // squash collapses runs of whitespace so a quote survives reflowing.
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// safePath accepts only clean relative slash-separated paths. A leading slash
+// safePath accepts only clean relative slash-separated paths with no control
+// characters (a newline in a name could break out of the Markdown it is shown in).
+// A leading slash
 // or a doubled one yields an empty segment and is rejected with "..".
 func safePath(p string) bool {
-	if p == "" || strings.ContainsAny(p, "\\\x00") {
+	if p == "" || strings.ContainsAny(p, "\\") || strings.ContainsFunc(p, unicode.IsControl) {
 		return false
 	}
 	for _, part := range strings.Split(p, "/") {

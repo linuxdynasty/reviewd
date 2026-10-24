@@ -100,6 +100,9 @@ func TestParseRejectsBadConfig(t *testing.T) {
 		{"poll too fast", "[defaults]\npoll_seconds = 5\n" + minimalOrg, "poll_seconds"},
 		{"zero concurrent reviews", "[defaults]\nmax_concurrent_reviews = 0\n" + minimalOrg, "max_concurrent_reviews"},
 		{"negative concurrent reviews", "[defaults]\nmax_concurrent_reviews = -2\n" + minimalOrg, "max_concurrent_reviews"},
+		{"zero timeout", "[defaults]\nreview_timeout_minutes = 0\n" + minimalOrg, "review_timeout_minutes"},
+		{"huge timeout", "[defaults]\nreview_timeout_minutes = 241\n" + minimalOrg, "review_timeout_minutes"},
+		{"relative state dir", "[defaults]\nstate_dir = \"state\"\n" + minimalOrg, "state_dir"},
 		{"too many concurrent reviews", "[defaults]\nmax_concurrent_reviews = 17\n" + minimalOrg, "max_concurrent_reviews"},
 		{"duplicate targets", "[[targets]]\norg = \"a\"\n[[targets]]\norg = \"a\"\n", "duplicate"},
 		{"empty engine", "[defaults]\nengine = \"\"\n" + minimalOrg, "engine"},
@@ -142,5 +145,35 @@ model = "model-b"
 	override := cfg.Effective(cfg.Targets[1])
 	if override.Engine != "claude" || override.Model != "model-b" {
 		t.Errorf("overridden = %+v, want claude/model-b", override)
+	}
+}
+
+func TestTimeoutAndStateDirDefaults(t *testing.T) {
+	cfg, err := Parse([]byte(minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Defaults.ReviewTimeoutMinutes != 30 {
+		t.Errorf("ReviewTimeoutMinutes = %d, want 30", cfg.Defaults.ReviewTimeoutMinutes)
+	}
+	if got := cfg.StateDirPath("/home/u"); got != "/home/u/.local/state/reviewd" {
+		t.Errorf("StateDirPath() = %q, want the XDG-style default under home", got)
+	}
+}
+
+func TestStateDirPathExpandsTilde(t *testing.T) {
+	cfg, err := Parse([]byte("[defaults]\nstate_dir = \"~/reviews\"\n" + minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.StateDirPath("/home/u"); got != "/home/u/reviews" {
+		t.Errorf("StateDirPath() = %q, want ~ expanded", got)
+	}
+	abs, err := Parse([]byte("[defaults]\nstate_dir = \"/var/lib/reviewd\"\n" + minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := abs.StateDirPath("/home/u"); got != "/var/lib/reviewd" {
+		t.Errorf("StateDirPath() = %q, want the absolute path unchanged", got)
 	}
 }

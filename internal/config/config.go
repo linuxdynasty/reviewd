@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -24,6 +25,9 @@ const MinPollSeconds = 10
 // review runs an engine process against its own worktree, so the cap keeps a
 // typo from starting dozens of them.
 const MaxConcurrentReviewsLimit = 16
+
+// MaxReviewTimeoutMinutes is the longest allowed engine run.
+const MaxReviewTimeoutMinutes = 240
 
 // Config is the parsed reviewd configuration.
 type Config struct {
@@ -51,7 +55,10 @@ type Defaults struct {
 	// TokenEnv is the name of the environment variable holding the GitHub
 	// token. The token itself never appears in the config file.
 	TokenEnv string `toml:"token_env"`
-	// StateDir holds the ledger, clones, and logs.
+	// ReviewTimeoutMinutes bounds one engine run.
+	ReviewTimeoutMinutes int `toml:"review_timeout_minutes"`
+	// StateDir holds the ledger, clones, and logs. It is absolute or starts
+	// with "~/".
 	StateDir string `toml:"state_dir"`
 }
 
@@ -84,6 +91,8 @@ func defaults() Config {
 		Engine:               "muse",
 		SkipDrafts:           true,
 		TokenEnv:             "GH_TOKEN",
+		ReviewTimeoutMinutes: 30,
+		StateDir:             "~/.local/state/reviewd",
 	}}
 }
 
@@ -137,6 +146,12 @@ func (c *Config) validate() error {
 	if n := c.Defaults.MaxConcurrentReviews; n < 1 || n > MaxConcurrentReviewsLimit {
 		return fmt.Errorf("max_concurrent_reviews = %d, must be between 1 and %d", n, MaxConcurrentReviewsLimit)
 	}
+	if n := c.Defaults.ReviewTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
+		return fmt.Errorf("review_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)
+	}
+	if d := c.Defaults.StateDir; d != "~" && !strings.HasPrefix(d, "~/") && !filepath.IsAbs(d) {
+		return fmt.Errorf("state_dir = %q, must be an absolute path or start with ~/", d)
+	}
 	if strings.TrimSpace(c.Defaults.Engine) == "" {
 		return errors.New("defaults.engine must not be empty")
 	}
@@ -177,4 +192,16 @@ func (t Target) validate() (string, error) {
 		return "", fmt.Errorf("repo %q must be in the form owner/name", t.Repo)
 	}
 	return "repo:" + strings.ToLower(t.Repo), nil
+}
+
+// StateDirPath returns the state directory with a leading "~" expanded to home.
+func (c *Config) StateDirPath(home string) string {
+	d := c.Defaults.StateDir
+	switch {
+	case d == "~":
+		return home
+	case strings.HasPrefix(d, "~/"):
+		return filepath.Join(home, d[2:])
+	}
+	return d
 }

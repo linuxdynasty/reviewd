@@ -7,8 +7,11 @@ claims against the code, and posts inline P0/P1/P2 findings with evidence.
 It can watch one repo, a list of repos, or a whole org. One static binary, one
 TOML file, installed as a launchd or systemd service.
 
-Status: early scaffold. Config parsing and target resolution come first; the
-poller, ledger, engine adapter, and service installer follow.
+Status: early. Built and tested: config parsing, target resolution, the GitHub
+REST client, the SQLite review ledger (with import from the old `reviewed.tsv`),
+and the polling loop. Not built yet: the review packet fetcher, the reviewer
+prompt modules, the Muse engine adapter, the review poster, the `reviewd`
+command, and `install-service`. There is no runnable binary yet.
 
 ## Config
 

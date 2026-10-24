@@ -72,6 +72,7 @@ func (f *fakeLister) ListOpenPRs(_ context.Context, repo string) ([]github.PullR
 
 // fakeReviewer records jobs and can fail or panic per PR number.
 type fakeReviewer struct {
+	mu      sync.Mutex
 	jobs    []Job
 	failPR  map[int]error
 	panicPR map[int]bool
@@ -79,7 +80,9 @@ type fakeReviewer struct {
 }
 
 func (r *fakeReviewer) Review(_ context.Context, j Job) (Result, error) {
+	r.mu.Lock()
 	r.jobs = append(r.jobs, j)
+	r.mu.Unlock()
 	if r.panicPR[j.PR.Number] {
 		panic("engine blew up")
 	}

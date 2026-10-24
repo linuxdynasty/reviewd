@@ -81,6 +81,9 @@ type Poller struct {
 	// The count lives in memory: a restart gives every head a fresh start.
 	// Rate limits do not count.
 	MaxAttempts int
+	// OnCycle, if set, is called with the stats of each cycle that Run
+	// completes. The daemon uses it to write its heartbeat.
+	OnCycle func(Stats)
 	// Log receives one line per decision. Nil uses slog.Default.
 	Log *slog.Logger
 
@@ -360,7 +363,11 @@ func (p *Poller) Run(ctx context.Context, resolve func(context.Context) ([]targe
 			return
 		}
 		wait := interval
-		if st := p.PollOnce(ctx, current); st.Backoff > wait {
+		st := p.PollOnce(ctx, current)
+		if p.OnCycle != nil {
+			p.OnCycle(st)
+		}
+		if st.Backoff > wait {
 			wait = st.Backoff
 		}
 		select {

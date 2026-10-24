@@ -548,3 +548,26 @@ func TestFailureMemoryIsKeptWhenAListingFails(t *testing.T) {
 		t.Errorf("attempts = %d, want 1: an outage must not reset the give-up memory", len(rev.jobs))
 	}
 }
+
+func TestRunReportsEachCycleToOnCycle(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(1, "a")}}}
+	p := newPoller(lister, newStore(), &fakeReviewer{})
+	var got []Stats
+	p.OnCycle = func(st Stats) {
+		got = append(got, st)
+		if len(got) == 2 {
+			cancel()
+		}
+	}
+	resolve := func(context.Context) ([]targets.Resolved, error) { return repos("o/r"), nil }
+	p.Run(ctx, resolve, time.Millisecond, 1)
+
+	if len(got) != 2 {
+		t.Fatalf("OnCycle calls = %d, want 2", len(got))
+	}
+	if got[0].Reviewed != 1 || got[1].AlreadyReviewed != 1 {
+		t.Errorf("cycles = %+v, want the first to review and the second to skip", got)
+	}
+}

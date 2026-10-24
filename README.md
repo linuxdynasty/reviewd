@@ -9,7 +9,7 @@ TOML file, installed as a launchd or systemd service.
 
 Status: early. Built and tested: config parsing, target resolution, the GitHub
 REST client, the SQLite review ledger (with import from the old `reviewed.tsv`),
-and the polling loop. Not built yet: the review packet fetcher, the reviewer
+and the polling loop with a cap on concurrent reviews. Not built yet: the review packet fetcher, the reviewer
 prompt modules, the Muse engine adapter, the review poster, the `reviewd`
 command, and `install-service`. There is no runnable binary yet.
 
@@ -18,6 +18,7 @@ command, and `install-service`. There is no runnable binary yet.
 ```toml
 [defaults]
 poll_seconds = 90
+max_concurrent_reviews = 2   # default 1; allowed 1-16
 engine = "muse"
 github_user = "linuxdynasty"
 

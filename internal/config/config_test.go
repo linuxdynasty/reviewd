@@ -28,6 +28,22 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if d.TokenEnv != "GH_TOKEN" {
 		t.Errorf("TokenEnv = %q, want GH_TOKEN", d.TokenEnv)
 	}
+	if d.MaxConcurrentReviews != 1 {
+		t.Errorf("MaxConcurrentReviews = %d, want 1 (serial unless the operator opts in)", d.MaxConcurrentReviews)
+	}
+}
+
+func TestParseReadsConcurrencyCap(t *testing.T) {
+	cfg, err := Parse([]byte("[defaults]\nmax_concurrent_reviews = 4\n" + minimalOrg))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.Defaults.MaxConcurrentReviews != 4 {
+		t.Errorf("MaxConcurrentReviews = %d, want 4", cfg.Defaults.MaxConcurrentReviews)
+	}
+	if _, err := Parse([]byte("[defaults]\nmax_concurrent_reviews = 16\n" + minimalOrg)); err != nil {
+		t.Errorf("Parse() rejected the maximum allowed cap of %d: %v", MaxConcurrentReviewsLimit, err)
+	}
 }
 
 func TestParseReadsFullConfig(t *testing.T) {
@@ -82,6 +98,9 @@ func TestParseRejectsBadConfig(t *testing.T) {
 		{"repo with extra slash", "[[targets]]\nrepo = \"a/b/c\"\n", "owner/name"},
 		{"exclude on a repo target", "[[targets]]\nrepo = \"a/b\"\nexclude = [\"c\"]\n", "exclude"},
 		{"poll too fast", "[defaults]\npoll_seconds = 5\n" + minimalOrg, "poll_seconds"},
+		{"zero concurrent reviews", "[defaults]\nmax_concurrent_reviews = 0\n" + minimalOrg, "max_concurrent_reviews"},
+		{"negative concurrent reviews", "[defaults]\nmax_concurrent_reviews = -2\n" + minimalOrg, "max_concurrent_reviews"},
+		{"too many concurrent reviews", "[defaults]\nmax_concurrent_reviews = 17\n" + minimalOrg, "max_concurrent_reviews"},
 		{"duplicate targets", "[[targets]]\norg = \"a\"\n[[targets]]\norg = \"a\"\n", "duplicate"},
 		{"empty engine", "[defaults]\nengine = \"\"\n" + minimalOrg, "engine"},
 	}

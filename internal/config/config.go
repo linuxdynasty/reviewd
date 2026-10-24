@@ -20,6 +20,11 @@ import (
 // GitHub API rate limit when many repos are watched.
 const MinPollSeconds = 10
 
+// MaxConcurrentReviewsLimit is the highest allowed review concurrency. Each
+// review runs an engine process against its own worktree, so the cap keeps a
+// typo from starting dozens of them.
+const MaxConcurrentReviewsLimit = 16
+
 // Config is the parsed reviewd configuration.
 type Config struct {
 	Defaults Defaults `toml:"defaults"`
@@ -31,6 +36,9 @@ type Config struct {
 type Defaults struct {
 	// PollSeconds is the pause between polling cycles.
 	PollSeconds int `toml:"poll_seconds"`
+	// MaxConcurrentReviews caps how many reviews run at the same time across
+	// all targets. 1 reviews one pull request at a time.
+	MaxConcurrentReviews int `toml:"max_concurrent_reviews"`
 	// Engine names the reviewer engine adapter, for example "muse".
 	Engine string `toml:"engine"`
 	// Model is the engine-specific model id. Empty means the engine default.
@@ -71,10 +79,11 @@ type Effective struct {
 
 func defaults() Config {
 	return Config{Defaults: Defaults{
-		PollSeconds: 90,
-		Engine:      "muse",
-		SkipDrafts:  true,
-		TokenEnv:    "GH_TOKEN",
+		PollSeconds:          90,
+		MaxConcurrentReviews: 1,
+		Engine:               "muse",
+		SkipDrafts:           true,
+		TokenEnv:             "GH_TOKEN",
 	}}
 }
 
@@ -124,6 +133,9 @@ func (c *Config) Effective(t Target) Effective {
 func (c *Config) validate() error {
 	if c.Defaults.PollSeconds < MinPollSeconds {
 		return fmt.Errorf("poll_seconds = %d, must be at least %d", c.Defaults.PollSeconds, MinPollSeconds)
+	}
+	if n := c.Defaults.MaxConcurrentReviews; n < 1 || n > MaxConcurrentReviewsLimit {
+		return fmt.Errorf("max_concurrent_reviews = %d, must be between 1 and %d", n, MaxConcurrentReviewsLimit)
 	}
 	if strings.TrimSpace(c.Defaults.Engine) == "" {
 		return errors.New("defaults.engine must not be empty")

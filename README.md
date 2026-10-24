@@ -128,7 +128,8 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   against the reviewed commit. Before posting, control characters, `@mentions`, images,
   links, numeric entities, suggestion blocks and HTML tag openers are defused and
   secret-shaped strings are redacted. A review that contains the GitHub token (or
-  its base64 form) is refused outright and not posted.
+  its base64, hex, percent-encoded or separator-split form) is refused outright and not
+  posted. A private-key block is redacted through its END marker.
 - **The model's shell runs with `--sandbox-network restricted`** and does not load
   your personal rules and skills, only the repository's. Muse's default network mode
   is an open proxy: a probe through it reached the internet and a listener on the

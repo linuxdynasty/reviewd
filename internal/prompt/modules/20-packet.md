@@ -1,0 +1,14 @@
+# Step 2: bind the packet
+
+Read everything in `packet/` before forming an opinion.
+
+- Confirm what you are reviewing: base and head commits, target branch, the files
+  changed, and the author's stated purpose and acceptance criteria.
+- Re-measure every figure the description quotes (file counts, line counts,
+  commit ids, test counts) against `pr.md`'s measured totals and the diff. A
+  mismatch is at least a P2 and a P1 if a decision rests on it.
+- Read `checks.md`. A failing or pending check is evidence, not noise. A check
+  that did not run on a changed path is a coverage gap worth naming.
+- Read `prior-reviews.md`. If reviewd or anyone else raised a problem earlier,
+  decide from the code at this commit whether it was really fixed. Do not raise
+  a resolved problem again, and do not accept "fixed" without checking.

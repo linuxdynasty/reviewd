@@ -9,7 +9,10 @@ and escalate it. `fixed` is the default. Deferral is the exception, allowed only
 when the fix needs a design decision the owner must make, would change unrelated
 behavior and needs its own proof, or is blocked on access. Deferral needs an
 actual tracking item and the owner's agreement; a sentence in the PR body does
-not track anything. A P3 may not be deferred to an issue.
+not track anything. A P3 may not be deferred to an issue. A deferred P2 names its severity category
+beside the finding, so the owner can check the grade against the text, and a
+fix-induced P2 may be deferred the same way. A blocking finding that survives
+two rounds is raised to the owner once; it is not argued again.
 
 **The owner may re-grade a finding when they agree to a deferral, and the
 re-grade stands.** Without that the owner is agreeing to a deferral and not to a

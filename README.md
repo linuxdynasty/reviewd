@@ -83,8 +83,12 @@ the final review before a PR in a fresh context with the `hostile-reviewer` agen
 
 The method text lives in `internal/prompt/modules/core` and is copied verbatim
 into the skill, so the daemon and the skill cannot drift. Tests fail if a section
-of the method is deleted, gutted, or has a severity or a "must" or "never"
-changed; changing the method on purpose means re-recording its floor with
+of the method is deleted or gutted, if a severity or a "must" or "never" changes,
+if a pinned rule is reworded, or if the wording of any method file changes at all
+(a content hash). The hash is a tripwire for review: it makes every edit to the
+method a visible diff in `testdata`, and it cannot tell a weakening from a
+clarification, so a person still has to read that diff. Changing the method on
+purpose means re-recording with
 `go test ./internal/prompt ./internal/skill -update-method-floor` and
 regenerating this repository's copy with `reviewd install-skill --repo .`.
 

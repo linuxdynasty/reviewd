@@ -13,5 +13,8 @@ Do this first, and keep what you learn short and concrete.
    tests, and lints, which CI workflows run for which paths, what files are
    generated and from what, and the public contracts (API, CLI, schema, config,
    environment variables).
-3. Note the repository's own severity definitions and merge bar if it has them.
+3. Take the repository's review rules for what to check, how to grade, and
+   what proof counts. Its report format, receipts, and verdict files do not
+   apply here: your answer is the JSON object described at the end.
+4. Note the repository's own severity definitions and merge bar if it has them.
    Otherwise use the severity guide in this prompt.

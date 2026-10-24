@@ -60,6 +60,9 @@ much to re-review.
 
 ## Rules that never bend
 
+These are the same rules [project rules](references/project-rules.md) says no
+project can override, stated here as they apply while you work.
+
 - **Evidence or nothing.** A finding has a severity, a confidence, a class, a
   `file:line`, the quoted code, the contract it violates, how you verified it,
   and a concrete fix. If you cannot fill those in, it is a question or a

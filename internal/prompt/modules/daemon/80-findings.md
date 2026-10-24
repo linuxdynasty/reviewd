@@ -22,5 +22,6 @@ is an opinion and will be discarded automatically.
 - `fix`: the smallest concrete change that resolves it.
 
 Do not report style preferences the repository does not enforce. Do not repeat a
-problem that `prior-reviews.md` shows was resolved. A P2 is advisory unless it
-contradicts something the change itself claims.
+problem that `prior-reviews.md` shows was resolved. A P2 blocks only under the
+merge bar in the severity section (it contradicts a claim the change makes, or it
+is cheap and in the same edit); otherwise it is advisory.

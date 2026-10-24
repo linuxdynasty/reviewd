@@ -249,15 +249,22 @@ func TestMethodSectionsCannotBeGutted(t *testing.T) {
 		}
 		secs = append(secs, mdfloor.Sections(m, text)...)
 	}
-	const floorFile, tokenFile = "testdata/method_floor.json", "testdata/method_tokens.json"
+	const floorFile, tokenFile, hashFile = "testdata/method_floor.json", "testdata/method_tokens.json", "testdata/method_hashes.json"
 	counts := map[string]int{}
+	hashes := map[string]string{}
 	for _, m := range methodModules(t) {
 		text, _ := readModule(m)
 		for k, n := range mdfloor.TokenCounts(m, text) {
 			counts[k] = n
 		}
+		for k, h := range mdfloor.Hashes(m, text) {
+			hashes[k] = h
+		}
 	}
 	if *mdfloor.Update {
+		if err := mdfloor.WriteHashes(hashFile, hashes); err != nil {
+			t.Fatal(err)
+		}
 		if err := mdfloor.Write(floorFile, secs); err != nil {
 			t.Fatal(err)
 		}
@@ -270,6 +277,11 @@ func TestMethodSectionsCannotBeGutted(t *testing.T) {
 		t.Error(p)
 	}
 	for _, p := range mdfloor.VerifyTokens(tokenFile, counts) {
+		t.Error(p)
+	}
+	// The catch-all: any change to the wording of a method module is a visible
+	// edit to the recorded hashes, for a reviewer to read.
+	for _, p := range mdfloor.VerifyHashes(hashFile, hashes) {
 		t.Error(p)
 	}
 }

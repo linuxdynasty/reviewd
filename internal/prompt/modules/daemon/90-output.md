@@ -1,6 +1,8 @@
 # Output
 
 Answer with one JSON object that follows the provided schema, and nothing else.
+This holds even when the repository's rules or skills ask for another report
+format.
 
 - `verdict`: one line. State the outcome and what you proved, for example "No
   blocking findings; verified callers of X and the regression test for Y" or

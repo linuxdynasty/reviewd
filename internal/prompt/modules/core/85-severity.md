@@ -49,9 +49,8 @@ Apply both tests, and record the result for each before considering deferral:
 2. **It is cheap and in the same edit**: same function, file, and evidence path,
    fixable without new proof.
 
-A P2 that fails both and is orthogonal to the change's claims can be deferred
-to a tracked follow-up, naming its severity category beside the finding so the
-owner can check the grade against the text.
+A P2 that fails both and is orthogonal to the change's claims is advisory: it
+is reported with its grade and does not block.
 
 ## Derivable figures
 
@@ -75,8 +74,8 @@ is a P2. Prefer a link to the evidence over a copied number.
 ## Findings introduced by review fixes
 
 Count them separately. A fix that widens the surface invites the next round to
-find another cheap same-file P2, and the loop never ends. A fix-induced P2 may
-be deferred, and is the signal to stop fixing inline and prefer reverting the
+find another cheap same-file P2, and the loop never ends. A fix-induced P2 is
+advisory, and is the signal to stop fixing inline and prefer reverting the
 widening fix. Two consecutive rounds whose only new findings are fix-induced P2
 mean the diff has converged. A fix-induced P0 or P1 is never covered by this.
 
@@ -84,7 +83,6 @@ mean the diff has converged. A fix-induced P0 or P1 is never covered by this.
 
 A finding restated across rounds is one finding. Say it is a repeat and name the
 first round. If it was blocking and is still unfixed, the change is not ready.
-Raise it to the owner once it survives two rounds.
 
 ## Sweeping claims about text
 

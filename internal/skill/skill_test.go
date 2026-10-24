@@ -255,6 +255,7 @@ func skillModuleNames(t *testing.T) []string {
 func TestInteractiveSectionsCannotBeGutted(t *testing.T) {
 	var secs []mdfloor.Section
 	counts := map[string]int{}
+	hashes := map[string]string{}
 	for _, m := range skillModuleNames(t) {
 		text, err := readSkillModule(m)
 		if err != nil {
@@ -264,9 +265,15 @@ func TestInteractiveSectionsCannotBeGutted(t *testing.T) {
 		for k, n := range mdfloor.TokenCounts(m, text) {
 			counts[k] = n
 		}
+		for k, h := range mdfloor.Hashes(m, text) {
+			hashes[k] = h
+		}
 	}
-	const floorFile, tokenFile = "testdata/skill_floor.json", "testdata/skill_tokens.json"
+	const floorFile, tokenFile, hashFile = "testdata/skill_floor.json", "testdata/skill_tokens.json", "testdata/skill_hashes.json"
 	if *mdfloor.Update {
+		if err := mdfloor.WriteHashes(hashFile, hashes); err != nil {
+			t.Fatal(err)
+		}
 		if err := mdfloor.Write(floorFile, secs); err != nil {
 			t.Fatal(err)
 		}
@@ -279,6 +286,9 @@ func TestInteractiveSectionsCannotBeGutted(t *testing.T) {
 		t.Error(p)
 	}
 	for _, p := range mdfloor.VerifyTokens(tokenFile, counts) {
+		t.Error(p)
+	}
+	for _, p := range mdfloor.VerifyHashes(hashFile, hashes) {
 		t.Error(p)
 	}
 }

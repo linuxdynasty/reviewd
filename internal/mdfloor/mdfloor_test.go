@@ -151,3 +151,73 @@ func TestTokenCountsIgnoreProseThatDoesNotCarryARule(t *testing.T) {
 		t.Errorf("ordinary rewording changed the fingerprint: %v vs %v", a, b)
 	}
 }
+
+func TestFloorAllowsTrimmingAFifteenthButNotAFifth(t *testing.T) {
+	// Pins keepPercent: a boundary change would let a fifth of every rule go.
+	path := floorFile(t, Sections("m.md", "# L\n\n"+strings.Repeat("word ", 100)+"\n"))
+	if p := Verify(path, Sections("m.md", "# L\n\n"+strings.Repeat("word ", 85)+"\n")); len(p) != 0 {
+		t.Errorf("trimming 15%% was rejected: %v", p)
+	}
+	if p := Verify(path, Sections("m.md", "# L\n\n"+strings.Repeat("word ", 84)+"\n")); len(p) == 0 {
+		t.Error("trimming 16% was accepted")
+	}
+}
+
+func TestSubheadingsAreSectionsOfTheirOwn(t *testing.T) {
+	secs := Sections("m.md", "# A\n\none\n\n### Deep\n\ntwo three\n\n###### Deepest\n\nfour\n")
+	got := map[string]int{}
+	for _, s := range secs {
+		got[s.Key] = s.Words
+	}
+	if got["m.md#Deep"] != 2 || got["m.md#Deepest"] != 1 || got["m.md#A"] != 1 {
+		t.Errorf("sections = %v, want ### and ###### headings to split sections", got)
+	}
+	if _, ok := heading("####### seven"); ok {
+		t.Error("seven hashes is not a heading")
+	}
+	if _, ok := heading("#nospace"); ok {
+		t.Error("a hash with no space is not a heading")
+	}
+}
+
+func TestHashesCatchAnyWordChangeButNotRewrapping(t *testing.T) {
+	before := "Never ship a P3 as a blocker.\n\nRun the **tests**.\n"
+	path := filepath.Join(t.TempDir(), "hashes.json")
+	if err := WriteHashes(path, Hashes("m.md", before)); err != nil {
+		t.Fatal(err)
+	}
+	rewrapped := "never ship a P3\nas a blocker.\n\n\nRun the tests.\n"
+	if p := VerifyHashes(path, Hashes("m.md", rewrapped)); len(p) != 0 {
+		t.Errorf("rewrapping and emphasis changed the hash: %v", p)
+	}
+	for name, after := range map[string]string{
+		"a word swapped":   "Never ship a P3 as a blocked.\n\nRun the tests.\n",
+		"a word appended":  before + "Except on Fridays.\n",
+		"a negation added": "Never ship a P3 as a blocker.\n\nDo not run the tests.\n",
+	} {
+		p := VerifyHashes(path, Hashes("m.md", after))
+		if len(p) == 0 || !strings.Contains(p[0], "m.md") || !strings.Contains(strings.Join(p, " "), "update") {
+			t.Errorf("%s: problems = %v, want one naming the module and the update flag", name, p)
+		}
+	}
+	if p := VerifyHashes(path, nil); len(p) == 0 {
+		t.Error("a module that vanished was not reported")
+	}
+	if p := VerifyHashes(path, Hashes("other.md", before)); len(p) == 0 {
+		t.Error("an unrecorded module was not reported")
+	}
+}
+
+func TestVerifyHashesReportsAMissingOrBrokenFile(t *testing.T) {
+	dir := t.TempDir()
+	if p := VerifyHashes(filepath.Join(dir, "absent.json"), Hashes("m.md", doc)); len(p) == 0 {
+		t.Error("a missing hash file was not reported")
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p := VerifyHashes(bad, Hashes("m.md", doc)); len(p) == 0 {
+		t.Error("an invalid hash file was not reported")
+	}
+}

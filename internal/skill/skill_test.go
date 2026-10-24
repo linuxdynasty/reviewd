@@ -174,10 +174,10 @@ func TestAgentIsReadOnlyAndNamesTheSkill(t *testing.T) {
 	if tools == "" {
 		t.Fatal("agent declares no tools line, so it would inherit write tools")
 	}
-	for _, w := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
-		if strings.Contains(tools, w) {
-			t.Errorf("the reviewer agent is granted %s, but it must be read-only", w)
-		}
+	// An allowlist, not a blacklist: any tool not named here (a task or web tool,
+	// a lowercase spelling, a new write tool) must be a deliberate decision.
+	if want := "tools: Read, Glob, Grep, Bash"; tools != want {
+		t.Errorf("the reviewer agent's tools are %q, want exactly %q", tools, want)
 	}
 	if !strings.Contains(a, "hostile-review") || !strings.Contains(a, Marker) {
 		t.Error("agent does not name the skill or carry the marker")

@@ -132,3 +132,40 @@ func TestInstallSkillExpandsTildeInDirectoryFlags(t *testing.T) {
 		t.Error("a literal directory named ~ was created in the current directory")
 	}
 }
+
+func TestAStrayWordCannotSilentlyTurnADryRunIntoARealInstall(t *testing.T) {
+	// Flag parsing stops at the first non-flag word, so a typo before --dry-run
+	// used to leave --dry-run unread and install for real.
+	home := t.TempDir()
+	r := runCmd(t, testEnv{home: home}, "install-skill", "oops", "--dry-run")
+	if r.code != 2 || !strings.Contains(r.err, "oops") {
+		t.Errorf("a stray argument: %+v, want exit 2 naming it", r)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Error("it installed for real despite the --dry-run that followed")
+	}
+}
+
+func TestEveryCommandRejectsStrayArguments(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	for _, cmd := range []string{"validate", "status", "once", "daemon", "migrate-ledger", "install-service", "uninstall-service", "install-skill"} {
+		r := runCmd(t, testEnv{home: home}, cmd, "stray")
+		if r.code != 2 || !strings.Contains(r.err, "stray") {
+			t.Errorf("%s with a stray argument: %+v, want exit 2 naming it", cmd, r)
+		}
+	}
+}
+
+func TestRepoConflictWithSkillsDirIsRejectedOnItsOwn(t *testing.T) {
+	// With an existing repo directory the only thing wrong is the flag
+	// combination, so a pass here cannot come from a missing-directory error.
+	home, repo := t.TempDir(), t.TempDir()
+	for _, extra := range [][]string{{"--skills-dir", filepath.Join(home, "s")}, {"--agents-dir", filepath.Join(home, "a")}} {
+		args := append([]string{"install-skill", "--repo", repo}, extra...)
+		r := runCmd(t, testEnv{home: home}, args...)
+		if r.code != 2 || !strings.Contains(r.err, "not both") {
+			t.Errorf("%v: %+v, want the flag-conflict error", extra, r)
+		}
+	}
+}

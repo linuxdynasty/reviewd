@@ -337,3 +337,65 @@ func TestAnInstallMadeWithAnEarlierMarkerIsStillUpgradedInPlace(t *testing.T) {
 		t.Error("a file generated under the earlier marker and no longer shipped was left behind")
 	}
 }
+
+func TestInstallDoesNotOverwriteAUserFileThatSitsWhereAGeneratedOneGoes(t *testing.T) {
+	skills := t.TempDir()
+	if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	// The user replaces a reference with their own version, no marker.
+	mine := filepath.Join(skills, Name, "references", "severity.md")
+	if err := os.WriteFile(mine, []byte("# my own severity rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := Install(Options{SkillsDir: skills}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "--force") || !strings.Contains(err.Error(), "severity.md") {
+		t.Fatalf("Install() error = %v, want a refusal naming the file and --force", err)
+	}
+	if b, _ := os.ReadFile(mine); string(b) != "# my own severity rules\n" {
+		t.Errorf("the user's file was overwritten without --force: %q", b)
+	}
+	if err := Install(Options{SkillsDir: skills, Force: true}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("Install(Force) error = %v", err)
+	}
+	if b, _ := os.ReadFile(mine); !HasMarker(string(b)) {
+		t.Error("--force did not replace the file it ships")
+	}
+}
+
+func TestInstallLeavesNoStagingDirectoryBehind(t *testing.T) {
+	skills := t.TempDir()
+	if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(skills)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			t.Errorf("staging debris left in the skills directory: %s", e.Name())
+		}
+	}
+}
+
+func TestASymlinkedAgentFileIsRefusedLikeASymlinkedSkillDirectory(t *testing.T) {
+	skills, agents, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	keep := filepath.Join(elsewhere, "mine.md")
+	if err := os.WriteFile(keep, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(agents, AgentName+".md")
+	if err := os.Symlink(keep, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(Options{SkillsDir: skills, AgentsDir: agents}, &bytes.Buffer{}); err == nil {
+		t.Error("Install() replaced a symlinked agent file")
+	}
+	if err := Install(Options{SkillsDir: skills, AgentsDir: agents, Force: true}, &bytes.Buffer{}); err == nil {
+		t.Error("--force replaced a symlinked agent file: a link is the user's, not a generated file")
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the user's symlink was replaced: %v", err)
+	}
+	if b, _ := os.ReadFile(keep); string(b) != "mine" {
+		t.Error("the symlink's target was written through")
+	}
+}

@@ -234,3 +234,20 @@ func TestTheExampleConfigParsesAndShowsEveryDefaultKey(t *testing.T) {
 		t.Errorf("example defaults = %+v", d)
 	}
 }
+
+func TestRunChecksIsOffByDefaultAndCanBeTurnedOn(t *testing.T) {
+	cfg, err := Parse([]byte(minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Defaults.RunChecks {
+		t.Error("RunChecks = true by default: running a pull request's code must be a choice")
+	}
+	on, err := Parse([]byte("[defaults]\nrun_checks = true\n" + minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.Defaults.RunChecks {
+		t.Error("RunChecks = false after run_checks = true")
+	}
+}

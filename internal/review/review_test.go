@@ -319,6 +319,21 @@ func TestEngineIsStoppedAtTheTimeout(t *testing.T) {
 	}
 }
 
+func TestRunChecksReachesThePrompt(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		eng := &recordingEngine{out: report("")}
+		r, _, _ := setup(t, eng)
+		r.RunChecks = on
+		if _, err := r.Review(context.Background(), job); err != nil {
+			t.Fatal(err)
+		}
+		hasRun := strings.Contains(eng.req.Prompt, "GOCACHE=$D")
+		if hasRun != on {
+			t.Errorf("RunChecks=%v but the prompt invites running code = %v", on, hasRun)
+		}
+	}
+}
+
 func TestTruncatedDiffIsDeclaredNotChecked(t *testing.T) {
 	eng := &recordingEngine{out: report("")}
 	r, gh, _ := setup(t, eng)

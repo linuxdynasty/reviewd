@@ -88,6 +88,8 @@ type Reviewer struct {
 	// LoadRepoSkills copies the base branch's rules and skills into the
 	// workspace root and has the engine load them.
 	LoadRepoSkills bool
+	// RunChecks lets the engine run the change's own tests and build.
+	RunChecks bool
 	// SkipIfPosted makes Review return the existing review instead of reviewing
 	// again when reviewd already posted one for this head. It covers a review
 	// that posted but whose ledger write failed. A dry run leaves it off.
@@ -146,7 +148,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 			}
 		}
 	}
-	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList})
+	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: r.RunChecks})
 	if err != nil {
 		return poller.Result{}, err
 	}

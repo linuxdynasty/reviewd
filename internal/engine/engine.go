@@ -106,6 +106,9 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		"--reasoning-effort", effort,
 		"--workspace", req.Workspace,
 		"--disable-write", "--disable-approval", "--user-input-auto-resolve",
+		// The default sandbox network is an open proxy. Anything the model's
+		// shell can read, it could send out.
+		"--sandbox-network", "restricted",
 		"--no-foreign-personal-context", "--parallel-tool-calls", "--no-session-log",
 		"--output-schema", schemaFile,
 		"--prompt-file", promptFile)

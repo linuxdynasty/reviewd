@@ -31,7 +31,11 @@ type module struct{ dir, name string }
 // interactive skill. daemonHead and daemonTail wrap them with the parts that
 // depend on the daemon's workspace layout and JSON output.
 var (
-	daemonHead  = []module{{"daemon", "00-posture.md"}, {"daemon", "10-learn-the-repo.md"}, {"daemon", "20-packet.md"}}
+	daemonHead = []module{{"daemon", "00-posture.md"}, {"daemon", "10-learn-the-repo.md"}, {"daemon", "20-packet.md"}}
+	// runChecks and readOnly are the two versions of the section that says
+	// whether the engine may run the change's code; exactly one is used.
+	runChecks   = module{"daemon", "05-run-checks.md"}
+	readOnly    = module{"daemon", "05-read-only.md"}
 	coreModules = []module{
 		{"core", "30-full-picture.md"}, {"core", "35-probes.md"}, {"core", "40-proof.md"}, {"core", "50-passes.md"},
 		{"core", "60-hostile.md"}, {"core", "70-failure-classes.md"}, {"core", "75-surfaces.md"},
@@ -77,13 +81,21 @@ type Inputs struct {
 	// branch: files in the pull request's own checkout may have been rewritten
 	// by the pull request.
 	Rules []Rule
+	// RunChecks lets the engine run the change's own tests and build in its
+	// sandbox. Off, the prompt tells it not to execute the change's code.
+	RunChecks bool
 }
 
 // Build returns the complete prompt.
 func Build(in Inputs) (string, error) {
 	fill := strings.NewReplacer("{{REPO}}", in.Repo, "{{PR}}", strconv.Itoa(in.PR), "{{HEAD}}", in.HeadSHA)
 	var parts []string
-	for _, m := range append(append(append([]module(nil), daemonHead...), coreModules...), daemonTail...) {
+	mode := readOnly
+	if in.RunChecks {
+		mode = runChecks
+	}
+	head := append([]module{daemonHead[0], mode}, daemonHead[1:]...)
+	for _, m := range append(append(append([]module(nil), head...), coreModules...), daemonTail...) {
 		b, err := modules.ReadFile("modules/" + m.dir + "/" + m.name)
 		if err != nil {
 			return "", fmt.Errorf("prompt: %w", err)

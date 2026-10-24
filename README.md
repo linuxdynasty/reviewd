@@ -2,8 +2,10 @@
 
 A daemon that reviews GitHub pull requests the way a hostile, careful reviewer
 would. It reads the repository first, maps what a change touches, checks the
-pull request's claims against the code, and posts inline P0/P1/P2 findings that
-each carry the code they are about and how they were verified.
+pull request's claims against the code, and posts findings graded P0 to P3 that
+each carry the code they are about and how they were verified. Every review states
+its four counts; P0 to P2 findings are inline comments, and a P3 (which never
+blocks) is listed in the review body so it cannot open a thread that blocks a merge.
 
 It watches one repository, a list of them, or a whole organization. It is one
 static binary and one TOML file, and it installs as a launchd (macOS) or systemd
@@ -125,13 +127,16 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   links, numeric entities, suggestion blocks and HTML tag openers are defused and
   secret-shaped strings are redacted. A review that contains the GitHub token (or
   its base64 form) is refused outright and not posted.
-- **The model's shell has no open network** and does not load your personal rules
-  and skills, only the repository's.
+- **The model's shell runs with `--sandbox-network restricted`** and does not load
+  your personal rules and skills, only the repository's. Muse's default network mode
+  is an open proxy: a probe through it reached the internet and a listener on the
+  host, so the flag matters.
 - **The token** reaches git only through its environment and is scoped to the https
   host being fetched. It is never sent to another host or scheme, and is redacted
   from errors and logs. git ignores the host's global config and runs no hooks.
-- **Muse's own sandbox stays on**, and everything the engine's shell starts is
-  killed when the review ends.
+- **Muse's own sandbox stays on**: its shell can write only to the workspace and
+  `/tmp`. The engine's process group is killed when the review ends, but a process
+  that starts its own session (`setsid`) can outlive it.
 - **Reviews post as `COMMENT` only**, each carrying a hidden marker for its head, so
   a head that already has a review is not reviewed again after a ledger failure.
 
@@ -142,6 +147,13 @@ Known limits, so you can decide how to run it:
   token leaving in a review, but it cannot stop a model reading a private file and
   paraphrasing it. If you watch repositories with different trust levels, run one
   reviewd per level, each as its own user.
+- **`run_checks` runs the pull request's code.** It is off by default. When it is on,
+  the engine runs the change's own tests and build inside Muse's sandbox, which stops
+  writes outside the workspace and `/tmp` and (with the restricted network) stops
+  anything leaving the host, but does not stop reads: that code can read any file
+  your user can, including `token_file` and your SSH keys. Turn it on only for
+  repositories whose authors you trust, never for ones that take pull requests from
+  strangers.
 - Prefer `token_file` over the environment variable for a daemon. A process
   environment is readable by other processes of the same user on some systems.
 - Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`

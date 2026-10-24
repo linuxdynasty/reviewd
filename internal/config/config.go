@@ -54,6 +54,11 @@ type Defaults struct {
 	// the pull request, so an author cannot rewrite how their own change is
 	// reviewed.
 	LoadRepoSkills bool `toml:"load_repo_skills"`
+	// RunChecks lets the engine run a pull request's own tests and build in its
+	// sandbox. That executes code the author wrote, on a host where the sandbox
+	// still lets that code read files, so it is off unless you choose it for
+	// repositories whose authors you trust.
+	RunChecks bool `toml:"run_checks"`
 	// GitHubUser is the login the token must resolve to at startup. Empty
 	// disables the check.
 	GitHubUser string `toml:"github_user"`

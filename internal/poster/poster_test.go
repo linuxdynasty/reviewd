@@ -2,6 +2,7 @@ package poster
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -118,6 +119,9 @@ func TestRejectedLineFallsBackToBodyWithoutLosingFindings(t *testing.T) {
 	}
 	if res.ReviewID != 77 {
 		t.Errorf("result = %+v, want the retried review's id", res)
+	}
+	if !strings.Contains(retry.Body, Marker("headsha")) {
+		t.Errorf("the retried review lost its marker, so it could not be recognized later:\n%s", retry.Body)
 	}
 }
 
@@ -279,5 +283,105 @@ func TestComparisonOperatorsInProseStayReadable(t *testing.T) {
 		if strings.Contains(out, bad) {
 			t.Errorf("raw HTML %q survived:\n%s", bad, out)
 		}
+	}
+}
+
+func TestFilenameCannotInjectMarkdownThroughNewlinesOrMentions(t *testing.T) {
+	f := finding("P1", "odd name")
+	f.File = "x\n\n@victim-user\n\n<b>bold</b>.go"
+	c := &fakeClient{}
+	post(t, c, report(), findings.Checked{BodyOnly: []findings.Finding{f}})
+
+	body := c.reviews[0].Body
+	if strings.Contains(body, "\n@victim") || strings.Contains(body, "<b>") {
+		t.Errorf("a file name wrote live markup into the review body:\n%s", body)
+	}
+	if strings.Count(body, "\n\n@") > 0 {
+		t.Errorf("a blank line inside the file name ended the code span:\n%s", body)
+	}
+}
+
+func TestEngineTextCannotSmuggleControlCharactersEntitiesSuggestionsOrLinks(t *testing.T) {
+	f := finding("P1", "markup")
+	f.Fix = "see &#64;someone and &#x40;other\n```suggestion\nrm -rf /\n```\nand [click](https://evil.example/x) now"
+	f.Contract = "escape \x1b]52;c;ZXZpbA==\x07 and \x1b[31mred\x1b[0m and C1 \u009b31m"
+	c := &fakeClient{}
+	post(t, c, report(), findings.Checked{Inline: []findings.Finding{f}})
+
+	body := c.reviews[0].Comments[0].Body
+	if strings.ContainsAny(body, "\x1b\x07\u009b") {
+		t.Errorf("a terminal control character survived: %q", body)
+	}
+	if strings.Contains(body, "&#64;") || strings.Contains(body, "&#x40;") {
+		t.Errorf("a numeric entity survived and could decode to a mention:\n%s", body)
+	}
+	if strings.Contains(body, "```suggestion") {
+		t.Errorf("a suggestion block survived and would show a Commit suggestion button under the owner's name:\n%s", body)
+	}
+	if strings.Contains(body, "](https://evil.example") {
+		t.Errorf("a markdown link survived:\n%s", body)
+	}
+	if !strings.Contains(body, "\n") {
+		t.Error("newlines were stripped; only other control characters should go")
+	}
+}
+
+type guardedClient struct{ fakeClient }
+
+func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
+	const tok = "ghp_exact_token_value_1234567890"
+	for name, mutate := range map[string]func(*findings.Finding, *findings.Report){
+		"in verification": func(f *findings.Finding, _ *findings.Report) { f.Verification = "I read the file: " + tok },
+		"in the verdict":  func(_ *findings.Finding, r *findings.Report) { r.Verdict = "token is " + tok },
+		"base64 form": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, rep := finding("P1", "leak"), report()
+			mutate(&f, &rep)
+			c := &fakeClient{}
+			_, err := PostGuarded(context.Background(), c, "o/r", pr, rep, findings.Checked{Inline: []findings.Finding{f}}, []string{tok})
+			if !errors.Is(err, ErrSecretInOutput) {
+				t.Fatalf("PostGuarded() error = %v, want ErrSecretInOutput", err)
+			}
+			if len(c.reviews) != 0 || c.reactions != 0 {
+				t.Errorf("posted %d reviews and %d reactions although the output contained the token", len(c.reviews), c.reactions)
+			}
+			if strings.Contains(err.Error(), tok) {
+				t.Errorf("the error itself repeats the token: %v", err)
+			}
+		})
+	}
+}
+
+func TestSecretShapedStringsAreRedactedNotPosted(t *testing.T) {
+	f := finding("P1", "hardcoded key")
+	f.Quote = `key := "AKIAABCDEFGHIJKLMNOP"`
+	f.Verification = "found ghp_abcdefghijklmnopqrstuvwxyz0123456789ab and github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUV"
+	f.Fix = "remove -----BEGIN RSA PRIVATE KEY----- material"
+	c := &fakeClient{}
+	if _, err := PostGuarded(context.Background(), c, "o/r", pr, report(), findings.Checked{Inline: []findings.Finding{f}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	all := c.reviews[0].Body + c.reviews[0].Comments[0].Body
+	for _, secret := range []string{"AKIAABCDEFGHIJKLMNOP", "ghp_abcdefghijklmnopqrstuvwxyz", "github_pat_11ABCDEFG", "BEGIN RSA PRIVATE KEY"} {
+		if strings.Contains(all, secret) {
+			t.Errorf("secret-shaped %q was posted:\n%s", secret, all)
+		}
+	}
+	if !strings.Contains(all, "redacted") {
+		t.Errorf("nothing says a string was redacted:\n%s", all)
+	}
+}
+
+func TestPostedReviewCarriesAHiddenMarkerForItsHead(t *testing.T) {
+	c := &fakeClient{}
+	post(t, c, report(), findings.Checked{})
+	if !strings.Contains(c.reviews[0].Body, Marker("headsha")) {
+		t.Errorf("review body lacks the marker used to recognize it later:\n%s", c.reviews[0].Body)
+	}
+	if Marker("a") == Marker("b") {
+		t.Error("markers for different heads are equal")
 	}
 }

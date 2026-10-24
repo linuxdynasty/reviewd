@@ -9,8 +9,12 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
 
-// MaxBodyChars keeps the review body under GitHub's 65,536 character limit.
+// MaxBodyChars keeps the review body, marker included, under GitHub's 65,536
+// character limit.
 const MaxBodyChars = 60000
+
+// markerReserve is room kept in the body for the trailing marker.
+const markerReserve = 128
 
 const zeroWidthSpace = "​"
 
@@ -26,10 +30,39 @@ var htmlOpen = regexp.MustCompile(`<([A-Za-z/!?])`)
 // (@mentions), load remote images (a data-exfiltration channel), or inject
 // HTML.
 func clean(s string) string {
+	s = strings.Map(dropControl, s)
+	s = redactSecrets(s)
 	s = htmlOpen.ReplaceAllString(s, "&lt;$1")
+	s = strings.ReplaceAll(s, "&#", "&amp;#") // a numeric entity could decode to "@"
+	s = suggestionFence.ReplaceAllString(s, "$1$2 $3")
+	s = strings.ReplaceAll(s, "](", "]"+zeroWidthSpace+"(") // no clickable links under the owner's name
 	s = strings.ReplaceAll(s, "![", "!"+zeroWidthSpace+"[")
 	return strings.ReplaceAll(s, "@", "@"+zeroWidthSpace)
 }
+
+// dropControl removes terminal control characters (escape sequences can write
+// to a clipboard or spoof a link in a terminal) but keeps newlines and tabs.
+func dropControl(r rune) rune {
+	if r == '\n' || r == '\t' {
+		return r
+	}
+	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+		return -1
+	}
+	return r
+}
+
+// secretShapes match strings that look like credentials. They are redacted from
+// anything posted: a reviewer that reads a hard-coded key should say where it
+// is, not repeat it in public.
+var secretShapes = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
+	`-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
+
+func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
+
+// suggestionFence matches a code fence that GitHub would turn into a "Commit
+// suggestion" button.
+var suggestionFence = regexp.MustCompile("(?m)^([ \t]*)(`{3,}|~{3,})[ \t]*(suggestion)")
 
 // fence wraps code in a Markdown fence longer than any backtick run inside it,
 // so the quote cannot close the fence and write Markdown outside it.
@@ -53,9 +86,9 @@ func renderFinding(f findings.Finding, withLocation bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** · %s · %s confidence", f.Severity, clean(f.Class), f.Confidence)
 	if withLocation {
-		fmt.Fprintf(&b, " · `%s:%d`", strings.ReplaceAll(f.File, "`", "'"), f.Line)
+		fmt.Fprintf(&b, " · `%s:%d`", clean(strings.NewReplacer("`", "'", "\n", " ", "\r", " ").Replace(f.File)), f.Line)
 	}
-	fmt.Fprintf(&b, "\n\n**%s**\n\n%s\n\n%s\n\nVerified: %s", clean(f.Title), clean(f.Contract), fence(f.Quote), clean(f.Verification))
+	fmt.Fprintf(&b, "\n\n**%s**\n\n%s\n\n%s\n\nVerified: %s", clean(f.Title), clean(f.Contract), fence(redactSecrets(strings.Map(dropControl, f.Quote))), clean(f.Verification))
 	if strings.TrimSpace(f.Fix) != "" {
 		fmt.Fprintf(&b, "\n\nFix: %s", clean(f.Fix))
 	}
@@ -106,10 +139,11 @@ func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Chec
 // capBody truncates s to MaxBodyChars bytes on a rune boundary.
 func capBody(s string) string {
 	const note = "\n\n_(truncated)_"
-	if len(s) <= MaxBodyChars {
+	limit := MaxBodyChars - markerReserve
+	if len(s) <= limit {
 		return s
 	}
-	cut := MaxBodyChars - len(note)
+	cut := limit - len(note)
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}

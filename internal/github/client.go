@@ -68,6 +68,7 @@ func (e *APIError) Error() string {
 // Client calls the GitHub REST API with one bearer token.
 type Client struct {
 	baseURL string
+	scheme  string
 	host    string
 	token   string
 	hc      *http.Client
@@ -80,11 +81,11 @@ func New(baseURL, token string, hc *http.Client) *Client {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
-	host := ""
+	host, scheme := "", ""
 	if u, err := url.Parse(baseURL); err == nil {
-		host = u.Host
+		host, scheme = u.Host, u.Scheme
 	}
-	return &Client{baseURL: baseURL, host: host, token: token, hc: hc}
+	return &Client{baseURL: baseURL, scheme: scheme, host: host, token: token, hc: hc}
 }
 
 // Viewer returns the login the token authenticates as.
@@ -223,8 +224,8 @@ func (c *Client) do(ctx context.Context, method, rawURL, accept string, payload 
 	if err != nil {
 		return nil, nil, fmt.Errorf("github: bad url: %w", err)
 	}
-	if u.Host != c.host {
-		return nil, nil, fmt.Errorf("github: refusing to send credentials to %q, only %q", u.Host, c.host)
+	if u.Host != c.host || u.Scheme != c.scheme {
+		return nil, nil, fmt.Errorf("github: refusing to send credentials to %s://%s, only %s://%s", u.Scheme, u.Host, c.scheme, c.host)
 	}
 	var reqBody io.Reader
 	if payload != nil {

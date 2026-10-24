@@ -142,8 +142,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=` + sdQuote(p.Binary) + ` daemon --config ` + sdQuote(p.Config) + `
-WorkingDirectory=` + sdEscape(p.StateDir) + `
-Environment=` + sdQuoteAlways("PATH="+p.Path) + `
+WorkingDirectory=` + sdPercent(p.StateDir) + `
+Environment=` + sdQuoteWith(sdPercent, "PATH="+p.Path) + `
 Restart=on-failure
 RestartSec=30
 
@@ -152,22 +152,25 @@ WantedBy=default.target
 `
 }
 
-// sdEscape doubles the characters systemd would expand: % specifiers and $
-// variables.
-func sdEscape(s string) string {
-	return strings.NewReplacer("%", "%%", "$", "$$").Replace(s)
-}
+// sdPercent doubles "%", which systemd expands as a specifier in every
+// setting.
+func sdPercent(s string) string { return strings.ReplaceAll(s, "%", "%%") }
 
-// sdQuote quotes an argument for ExecStart only when it needs it.
+// sdEscape also doubles "$", which systemd expands as a variable in the
+// arguments of ExecStart only.
+func sdEscape(s string) string { return strings.ReplaceAll(sdPercent(s), "$", "$$") }
+
+// sdQuote quotes an ExecStart argument only when it needs it.
 func sdQuote(s string) string {
 	if strings.ContainsAny(s, " \t\"'\\") {
-		return sdQuoteAlways(s)
+		return sdQuoteWith(sdEscape, s)
 	}
 	return sdEscape(s)
 }
 
-func sdQuoteAlways(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(sdEscape(s)) + `"`
+// sdQuoteWith double-quotes s after applying esc.
+func sdQuoteWith(esc func(string) string, s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(esc(s)) + `"`
 }
 
 // Install writes the unit and starts the service. With dryRun it only prints

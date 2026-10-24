@@ -89,7 +89,7 @@ func renderPrior(reviews []github.Review, comments []github.PRComment, self stri
 		writeComment(&body, c, children, self, 0)
 		body.WriteString("\n")
 	}
-	b.WriteString(fenced("UNTRUSTED REVIEW TEXT", body.String()))
+	b.WriteString(fenced("UNTRUSTED REVIEW TEXT", capText(body.String())))
 	return b.String()
 }
 
@@ -106,4 +106,17 @@ func own(author, self string) string {
 		return " (reviewd)"
 	}
 	return ""
+}
+
+// MaxPriorBytes caps the earlier-review text in the packet, so a pull request
+// with a huge comment history cannot flood the engine's context.
+const MaxPriorBytes = 200000
+
+// capText cuts s to MaxPriorBytes on a line boundary and says so.
+func capText(s string) string {
+	if len(s) <= MaxPriorBytes {
+		return s
+	}
+	cut := strings.LastIndex(s[:MaxPriorBytes], "\n") + 1
+	return fmt.Sprintf("%s\n[reviewd: earlier threads truncated at %d bytes; the rest was not shown]", s[:cut], cut)
 }

@@ -319,3 +319,20 @@ func TestToolPathListsToolDirectoriesFirstWithoutDuplicates(t *testing.T) {
 		t.Errorf("ToolPath() = %q, want %q", got, want)
 	}
 }
+
+func TestSystemdEscapesOnlyWhatEachKeyExpands(t *testing.T) {
+	p := params(t, "linux")
+	p.StateDir = "/home/u/50%/s$tate"
+	p.Path = "/opt/a$b:/usr/bin:/bin"
+	unit, err := Render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// % is a specifier in every key; $ is a variable only in ExecStart.
+	if !strings.Contains(unit.Content, "WorkingDirectory=/home/u/50%%/s$tate\n") {
+		t.Errorf("WorkingDirectory escapes $, which systemd does not expand there, so the path would be wrong:\n%s", unit.Content)
+	}
+	if !strings.Contains(unit.Content, `Environment="PATH=/opt/a$b:/usr/bin:/bin"`) {
+		t.Errorf("Environment escapes $, which systemd does not expand there:\n%s", unit.Content)
+	}
+}

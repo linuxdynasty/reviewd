@@ -223,3 +223,12 @@ func TestContextCancellationStopsRequest(t *testing.T) {
 		t.Fatal("Viewer() succeeded, want a context error")
 	}
 }
+
+func TestTheTokenIsNeverSentOverADifferentSchemeThanTheBaseURL(t *testing.T) {
+	c := New("https://api.example.test", testToken, nil)
+	for _, u := range []string{"http://api.example.test/repos", "ftp://api.example.test/x"} {
+		if _, err := c.get(context.Background(), u, new(any)); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Errorf("get(%q) error = %v, want a refusal before any request", u, err)
+		}
+	}
+}

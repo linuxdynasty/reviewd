@@ -237,3 +237,22 @@ func TestEachSourceFailureFailsTheBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorReviewsAreCappedSoAHostileThreadCannotFloodThePacket(t *testing.T) {
+	src := baseSource()
+	for i := 0; i < 400; i++ {
+		src.comments = append(src.comments, github.PRComment{ID: int64(i + 1), Path: "a.go", Line: 1, Author: "noisy",
+			CommitSHA: "old", Body: strings.Repeat("spam ", 400)})
+	}
+	_, dir := build(t, src)
+	prior := read(t, dir, "prior-reviews.md")
+	if len(prior) > MaxPriorBytes+400 {
+		t.Errorf("prior-reviews.md is %d bytes, want at most about %d", len(prior), MaxPriorBytes)
+	}
+	if !strings.Contains(prior, "truncated") {
+		t.Error("the file does not say it was cut")
+	}
+	if !strings.Contains(prior, "END UNTRUSTED REVIEW TEXT") {
+		t.Error("truncation removed the closing marker, so later text would sit outside the fence")
+	}
+}

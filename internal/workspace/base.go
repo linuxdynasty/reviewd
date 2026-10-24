@@ -50,7 +50,7 @@ func (c *Checkout) ReadBase(ctx context.Context, baseSHA string, paths []string)
 func (c *Checkout) fetchBase(ctx context.Context, baseSHA string) error {
 	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	_, err := c.m.run(fctx, c.bare, "fetch", "-q", "--no-tags", "--depth=1", c.url, baseSHA)
+	_, err := c.m.runURL(fctx, c.bare, c.url, "fetch", "-q", "--no-tags", "--depth=1", c.url, baseSHA)
 	return err
 }
 

@@ -233,8 +233,15 @@ func TestTokenReachesGitOnlyThroughTheEnvironment(t *testing.T) {
 			t.Errorf("token appears in git's arguments, visible to every process: %s", line)
 		}
 	}
-	if !strings.Contains(string(b), "GIT_CONFIG_KEY_0=http.extraHeader") {
-		t.Error("git was not given the auth header through GIT_CONFIG_* environment variables")
+	for _, want := range []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_LFS_SKIP_SMUDGE=1"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("git runs with the host's own configuration (missing %s): a filter or credential helper there would run on a pull request's files", want)
+		}
+	}
+	for _, want := range []string{"core.hooksPath=/dev/null", "core.fsmonitor=false"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("git was not given -c %s", want)
+		}
 	}
 	if !strings.Contains(string(b), "GIT_TERMINAL_PROMPT=0") {
 		t.Error("git may prompt for credentials and hang the daemon")
@@ -314,5 +321,62 @@ func TestFailedWorktreeAddLeavesNoWorkspace(t *testing.T) {
 	}
 	if left := workDirs(t, m); len(left) != 0 {
 		t.Errorf("leftover workspaces after a failed worktree add: %v", left)
+	}
+}
+
+func TestGitEnvironmentIsIsolatedAndTheHeaderIsScopedToTheRemoteHost(t *testing.T) {
+	m := &Manager{Token: secretToken}
+	cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + secretToken))
+
+	env := strings.Join(m.env("https://github.com/o/r.git"), "\n")
+	for _, want := range []string{
+		"GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader",
+		"GIT_CONFIG_VALUE_0=Authorization: Basic " + cred,
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env missing %q:\n%s", want, env)
+		}
+	}
+	if strings.Contains(env, "GIT_CONFIG_KEY_0=http.extraHeader") {
+		t.Error("the auth header is unscoped, so a redirect or an lfs url could carry it to another host")
+	}
+
+	withUser := strings.Join(m.env("https://x-access-token:"+secretToken+"@github.com/o/r.git"), "\n")
+	if !strings.Contains(withUser, "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader") || strings.Contains(strings.SplitN(withUser, "GIT_CONFIG_VALUE_0", 2)[0], secretToken) {
+		t.Errorf("credentials embedded in the URL leaked into the header scope:\n%s", withUser)
+	}
+
+	for _, url := range []string{"file:///tmp/x", "/tmp/x", "", "git@github.com:o/r.git"} {
+		if env := strings.Join(m.env(url), "\n"); strings.Contains(env, "Authorization") {
+			t.Errorf("a credential header was prepared for %q, which is not an https remote", url)
+		}
+	}
+	if env := strings.Join((&Manager{}).env("https://github.com/o/r.git"), "\n"); strings.Contains(env, "Authorization") {
+		t.Error("an anonymous manager still built a header")
+	}
+}
+
+func TestSweepRemovesOnlyReviewWorkspacesNeverTheDirectoryItself(t *testing.T) {
+	m := &Manager{Root: t.TempDir()}
+	keep := filepath.Join(m.Root, "work", "important", "thesis.txt")
+	if err := os.MkdirAll(filepath.Dir(keep), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("do not delete"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(m.Root, "work", "review-12345")
+	if err := os.MkdirAll(filepath.Join(stale, "repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("Sweep deleted a file that is not a review workspace: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("Sweep left the stale review workspace: %v", err)
 	}
 }

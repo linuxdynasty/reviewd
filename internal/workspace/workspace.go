@@ -115,7 +115,7 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 	ref := "refs/reviewd/pr/" + strconv.Itoa(pr)
 	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	if _, err := m.run(fctx, bare, "fetch", "-q", "--no-tags", "--depth="+strconv.Itoa(depth),
+	if _, err := m.runURL(fctx, bare, url, "fetch", "-q", "--no-tags", "--depth="+strconv.Itoa(depth),
 		url, "+refs/pull/"+strconv.Itoa(pr)+"/head:"+ref); err != nil {
 		return nil, err
 	}
@@ -158,8 +158,19 @@ func (c *Checkout) Close() {
 // Sweep removes workspaces left behind by a crash and prunes the worktree
 // records that pointed at them. Call it at startup, while no review is running.
 func (m *Manager) Sweep() error {
-	if err := os.RemoveAll(filepath.Join(m.Root, "work")); err != nil {
+	work := filepath.Join(m.Root, "work")
+	entries, err := os.ReadDir(work)
+	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("workspace: sweep: %w", err)
+	}
+	for _, e := range entries {
+		// Only what Checkout creates: a state directory that happens to hold
+		// other files under work/ must not lose them.
+		if e.IsDir() && strings.HasPrefix(e.Name(), "review-") {
+			if err := os.RemoveAll(filepath.Join(work, e.Name())); err != nil {
+				return fmt.Errorf("workspace: sweep: %w", err)
+			}
+		}
 	}
 	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
 	for _, b := range bares {
@@ -173,11 +184,19 @@ func (m *Manager) Sweep() error {
 // run executes git, with gitDir as --git-dir when not empty, and returns its
 // stdout. The token is redacted from any error.
 func (m *Manager) run(ctx context.Context, gitDir string, args ...string) (string, error) {
+	return m.runURL(ctx, gitDir, "", args...)
+}
+
+// runURL is run for a command that talks to remote url, which is the only
+// place the credential header is made available.
+func (m *Manager) runURL(ctx context.Context, gitDir, url string, args ...string) (string, error) {
+	// Never run hooks or a filesystem monitor from a repository's own settings.
+	args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
 	if gitDir != "" {
 		args = append([]string{"--git-dir=" + gitDir}, args...)
 	}
 	cmd := exec.CommandContext(ctx, m.gitBin(), args...)
-	cmd.Env = m.env()
+	cmd.Env = m.env(url)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -195,14 +214,35 @@ func (m *Manager) run(ctx context.Context, gitDir string, args ...string) (strin
 }
 
 // env is git's environment: no prompts, and the token as an HTTP header.
-func (m *Manager) env() []string {
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}
-	if m.Token != "" {
+func (m *Manager) env(remote string) []string {
+	// The host's global and system git configuration is ignored: a filter,
+	// credential helper or lfs setting there would run on a pull request's files
+	// with the token in the environment.
+	env := []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LC_ALL=C",
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_LFS_SKIP_SMUDGE=1",
+	}
+	if prefix, ok := httpsPrefix(remote); ok && m.Token != "" {
 		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
-		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+prefix+".extraHeader",
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+cred)
 	}
 	return env
+}
+
+// httpsPrefix returns "https://host/" for an https URL: the scope git uses to
+// send a header to that host only.
+func httpsPrefix(remote string) (string, bool) {
+	rest, ok := strings.CutPrefix(remote, "https://")
+	if !ok {
+		return "", false
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	host = host[strings.LastIndex(host, "@")+1:] // drop any user:password@
+	if host == "" {
+		return "", false
+	}
+	return "https://" + host + "/", true
 }
 
 func (m *Manager) redact(s string) string {
@@ -216,9 +256,12 @@ func (m *Manager) redact(s string) string {
 
 // firstVerb returns the git subcommand from args, skipping --git-dir.
 func firstVerb(args []string) string {
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			return a
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-c":
+			i++ // skip the setting that follows
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
 		}
 	}
 	return args[0]

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/app"
@@ -13,6 +15,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 	"github.com/linuxdynasty/reviewd/internal/logfile"
 	"github.com/linuxdynasty/reviewd/internal/poller"
+	"github.com/linuxdynasty/reviewd/internal/service"
 )
 
 const (
@@ -219,5 +222,59 @@ func runMigrate(ctx context.Context, args []string, e environment) int {
 	}
 	fmt.Fprintf(e.stdout, "imported %d, already present %d, skipped %d malformed lines (rows attributed to %s)\n",
 		res.Imported, res.Duplicate, res.Skipped, strings.TrimSpace(*repo))
+	return 0
+}
+
+func runService(ctx context.Context, args []string, e environment, install bool) int {
+	name := "uninstall-service"
+	if install {
+		name = "install-service"
+	}
+	fs, cfgPath := e.flagSet(name)
+	dry := fs.Bool("dry-run", false, "print what would be done and change nothing")
+	if fs.Parse(args) != nil {
+		return 2
+	}
+	cfg, path, ok := e.loadConfigPath(*cfgPath)
+	if !ok {
+		return 2
+	}
+	absConfig, err := filepath.Abs(path)
+	if err != nil {
+		fmt.Fprintf(e.stderr, "reviewd: %v\n", err)
+		return 1
+	}
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	if err != nil {
+		fmt.Fprintf(e.stderr, "reviewd: cannot find this executable: %v\n", err)
+		return 1
+	}
+	goos := e.goos
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	look := e.lookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	var runner service.Runner = service.ExecRunner{}
+	if e.runner != nil {
+		runner = e.runner
+	}
+	params := service.Params{
+		GOOS: goos, UID: os.Getuid(), Home: e.home, Binary: self, Config: absConfig,
+		StateDir: cfg.StateDirPath(e.home), Path: service.ToolPath(look, []string{"git", "rg", "muse"}),
+	}
+	do := service.Uninstall
+	if install {
+		do = service.Install
+	}
+	if err := do(ctx, params, runner, e.stdout, *dry); err != nil {
+		fmt.Fprintf(e.stderr, "reviewd: %v\n", err)
+		return 1
+	}
 	return 0
 }

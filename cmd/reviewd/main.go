@@ -16,6 +16,7 @@ import (
 
 	"github.com/linuxdynasty/reviewd/internal/app"
 	"github.com/linuxdynasty/reviewd/internal/config"
+	"github.com/linuxdynasty/reviewd/internal/service"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -31,6 +32,8 @@ Commands:
   validate        check the config, token, tools and engines on this machine
   status          show whether the daemon is running and what it last did
   migrate-ledger  import the old daemon's reviewed.tsv into the ledger
+  install-service   run the daemon in the background (launchd on macOS, systemd on Linux)
+  uninstall-service stop and remove that service
   version         print the version
 
 Every command except version reads the config file given by --config, else the
@@ -45,6 +48,10 @@ type environment struct {
 	apiBase        string
 	remoteURL      func(string) string
 	lookPath       func(string) (string, error)
+	// goos and runner are what install-service targets; empty/nil mean this
+	// machine's OS and the real service manager.
+	goos   string
+	runner service.Runner
 }
 
 func main() {
@@ -82,6 +89,10 @@ func run(ctx context.Context, args []string, e environment) int {
 		return runStatus(rest, e)
 	case "migrate-ledger":
 		return runMigrate(ctx, rest, e)
+	case "install-service":
+		return runService(ctx, rest, e, true)
+	case "uninstall-service":
+		return runService(ctx, rest, e, false)
 	}
 	fmt.Fprintf(e.stderr, "reviewd: unknown command %q\n\n%s", cmd, usage)
 	return 2
@@ -101,7 +112,13 @@ func (e environment) flagSet(name string) (*flag.FlagSet, *string) {
 // loadConfig resolves the config path and loads it. A problem is reported on
 // stderr and ok is false.
 func (e environment) loadConfig(flagPath string) (cfg *config.Config, ok bool) {
-	path := flagPath
+	cfg, _, ok = e.loadConfigPath(flagPath)
+	return cfg, ok
+}
+
+// loadConfigPath is loadConfig that also returns the resolved path.
+func (e environment) loadConfigPath(flagPath string) (cfg *config.Config, path string, ok bool) {
+	path = flagPath
 	if path == "" && e.getenv != nil {
 		path = e.getenv("REVIEWD_CONFIG")
 	}
@@ -115,9 +132,9 @@ func (e environment) loadConfig(flagPath string) (cfg *config.Config, ok bool) {
 			hint = "\ncopy reviewd.example.toml to that path, or pass --config"
 		}
 		fmt.Fprintf(e.stderr, "reviewd: config %s: %v%s\n", path, err, hint)
-		return nil, false
+		return nil, "", false
 	}
-	return cfg, true
+	return cfg, path, true
 }
 
 func unwrapPathError(err error) error {

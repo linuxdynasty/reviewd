@@ -14,6 +14,7 @@ import (
 
 	"github.com/linuxdynasty/reviewd/internal/config"
 	"github.com/linuxdynasty/reviewd/internal/lock"
+	"github.com/linuxdynasty/reviewd/internal/service"
 )
 
 const token = "ghp_cmd_test_token"
@@ -56,7 +57,7 @@ func runCmd(t *testing.T, e testEnv, args ...string) result {
 	t.Helper()
 	var out, errb bytes.Buffer
 	code := run(context.Background(), args, environment{
-		stdout: &out, stderr: &errb, home: e.home, apiBase: e.api,
+		stdout: &out, stderr: &errb, home: e.home, apiBase: e.api, goos: e.goos, runner: e.runner,
 		getenv:   func(k string) string { return map[string]string{"GH_TOKEN": token, "REVIEWD_CONFIG": e.envConfig}[k] },
 		lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil },
 	})
@@ -67,6 +68,8 @@ type testEnv struct {
 	home      string
 	api       string
 	envConfig string
+	goos      string
+	runner    service.Runner
 }
 
 func writeConfig(t *testing.T, home, body string) string {
@@ -307,5 +310,68 @@ func TestDaemonStopsOnCancelAndWritesItsLog(t *testing.T) {
 	b, _ := os.ReadFile(logPath)
 	if strings.Contains(string(b), token) {
 		t.Error("the log contains the token")
+	}
+}
+
+type fakeRunner struct{ calls []string }
+
+func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	return "", nil
+}
+
+func TestInstallServiceDryRunShowsTheUnitForTheConfigFile(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := writeConfig(t, home, goodConfig(home))
+	run := &fakeRunner{}
+	r := runCmd(t, testEnv{home: home, goos: "linux", runner: run}, "install-service", "--dry-run")
+	if r.code != 0 {
+		t.Fatalf("install-service --dry-run: %+v", r)
+	}
+	for _, want := range []string{"ExecStart=", "daemon --config " + cfgPath, "PATH=/usr/bin:/bin", "reviewd.service"} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("output missing %q:\n%s", want, r.out)
+		}
+	}
+	if len(run.calls) != 0 {
+		t.Errorf("dry run executed %v", run.calls)
+	}
+}
+
+func TestInstallServiceWritesTheUnitAndUninstallRemovesIt(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	run := &fakeRunner{}
+	e := testEnv{home: home, goos: "darwin", runner: run}
+
+	r := runCmd(t, e, "install-service")
+	if r.code != 0 {
+		t.Fatalf("install-service: %+v", r)
+	}
+	plist := filepath.Join(home, "Library", "LaunchAgents", "dev.reviewd.plist")
+	if _, err := os.Stat(plist); err != nil {
+		t.Errorf("no plist: %v", err)
+	}
+	if !strings.Contains(strings.Join(run.calls, "|"), "launchctl bootstrap") {
+		t.Errorf("service was not started: %v", run.calls)
+	}
+
+	r = runCmd(t, e, "uninstall-service")
+	if r.code != 0 {
+		t.Fatalf("uninstall-service: %+v", r)
+	}
+	if _, err := os.Stat(plist); !os.IsNotExist(err) {
+		t.Errorf("plist still there: %v", err)
+	}
+}
+
+func TestInstallServiceNeedsAValidConfigAndASupportedOS(t *testing.T) {
+	home := t.TempDir()
+	if r := runCmd(t, testEnv{home: home, goos: "linux"}, "install-service", "--dry-run"); r.code != 2 {
+		t.Errorf("without a config: %+v, want exit 2", r)
+	}
+	writeConfig(t, home, goodConfig(home))
+	if r := runCmd(t, testEnv{home: home, goos: "windows"}, "install-service", "--dry-run"); r.code != 1 || !strings.Contains(r.err, "windows") {
+		t.Errorf("on windows: %+v, want exit 1 naming the OS", r)
 	}
 }

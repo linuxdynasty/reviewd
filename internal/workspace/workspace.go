@@ -59,6 +59,7 @@ type Checkout struct {
 
 	m    *Manager
 	repo string
+	url  string
 	bare string
 	once sync.Once
 }
@@ -139,7 +140,7 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	return &Checkout{Dir: dir, RepoDir: repoDir, m: m, repo: repo, bare: bare}, nil
+	return &Checkout{Dir: dir, RepoDir: repoDir, m: m, repo: repo, url: url, bare: bare}, nil
 }
 
 // Close removes the workspace. It is safe to call more than once.

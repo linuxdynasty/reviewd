@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // PullDetail is a pull request with the fields a review packet needs.
@@ -14,6 +15,11 @@ type PullDetail struct {
 	// the reviewer checks them against the diff.
 	Body    string
 	BaseSHA string
+	// FromFork is true unless the head branch is in the base repository. Only
+	// people with write access can push a branch there; anyone can open a pull
+	// request from a fork. A head repository GitHub does not report (a deleted
+	// fork) counts as a fork.
+	FromFork bool
 	// State is "open" or "closed"; Merged is true for a merged pull request.
 	State  string
 	Merged bool
@@ -89,11 +95,17 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		Additions    int    `json:"additions"`
 		Deletions    int    `json:"deletions"`
 		Head         struct {
-			SHA string `json:"sha"`
+			SHA  string `json:"sha"`
+			Repo *struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"head"`
 		Base struct {
-			SHA string `json:"sha"`
-			Ref string `json:"ref"`
+			SHA  string `json:"sha"`
+			Ref  string `json:"ref"`
+			Repo *struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"base"`
 		User struct {
 			Login string `json:"login"`
@@ -102,7 +114,10 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 	if _, err := c.get(ctx, c.pullURL(repo, number, ""), &raw); err != nil {
 		return PullDetail{}, err
 	}
+	fork := raw.Head.Repo == nil || raw.Base.Repo == nil ||
+		!strings.EqualFold(raw.Head.Repo.FullName, raw.Base.Repo.FullName)
 	return PullDetail{
+		FromFork: fork,
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,
 			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, Author: raw.User.Login},
 		Body: raw.Body, BaseSHA: raw.Base.SHA, State: raw.State, Merged: raw.Merged,

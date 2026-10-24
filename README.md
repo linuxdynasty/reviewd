@@ -156,8 +156,10 @@ Known limits, so you can decide how to run it:
   writes outside the workspace and `/tmp` and (with the restricted network) stops
   anything leaving the host, but does not stop reads: that code can read any file
   your user can, including `token_file` and your SSH keys. Turn it on only for
-  repositories whose authors you trust, never for ones that take pull requests from
-  strangers. Off means the prompt tells the model not to run the change's code; the
+  repositories whose authors you trust. It never applies to a pull request from a
+  fork (anyone can open one): that review is told not to run the code and says why.
+  A branch in the repository itself is run, so anyone with write access can run
+  code on this host through a pull request. Off means the prompt tells the model not to run the change's code; the
   shell is still there, so what holds is the sandbox and the closed network, not the
   prompt.
 - Cleanup is best effort. A directory that an ACL forbids deleting, or one nested

@@ -29,7 +29,8 @@ load_repo_skills = true
 # "I ran it" and not only "I read it". This executes code the author wrote, inside
 # Muse's sandbox: writes outside the workspace and /tmp are blocked and the network
 # is closed, but the code can still READ any file your user can (token_file, SSH
-# keys). Enable it only for repositories whose authors you trust.
+# keys). Enable it only for repositories whose authors you trust. A pull request
+# from a fork is never run, whatever this says.
 run_checks = false
 
 # Stop an engine run that takes longer than this (1-240).

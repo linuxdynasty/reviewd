@@ -27,6 +27,8 @@ type fakeGitHub struct {
 	existing []github.Review
 	// branch is the repository's default branch; empty means "main".
 	branch string
+	// fork makes the pull request come from another repository.
+	fork bool
 }
 
 func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
@@ -37,7 +39,7 @@ func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
 }
 
 func (g *fakeGitHub) GetPull(context.Context, string, int) (github.PullDetail, error) {
-	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", Author: "a"}, BaseSHA: "b" + strings.Repeat("0", 39)}, nil
+	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", Author: "a"}, BaseSHA: "b" + strings.Repeat("0", 39), FromFork: g.fork}, nil
 }
 func (g *fakeGitHub) GetDiff(context.Context, string, int) (string, error) { return g.diff, g.diffErr }
 func (g *fakeGitHub) ListFiles(context.Context, string, int) ([]github.File, error) {
@@ -341,6 +343,36 @@ func TestRunChecksReachesThePrompt(t *testing.T) {
 		if hasRun != on {
 			t.Errorf("RunChecks=%v but the prompt invites running code = %v", on, hasRun)
 		}
+	}
+}
+
+func TestAForkNeverGetsItsCodeRunEvenWhenRunChecksIsOn(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, gh, _ := setup(t, eng)
+	r.RunChecks = true
+	gh.fork = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(eng.req.Prompt, "GOCACHE=$D") {
+		t.Error("the engine was invited to run a fork's code: anyone can open one")
+	}
+	if !strings.Contains(eng.req.Prompt, "does not execute code from the change") {
+		t.Error("the fork's review was not given the read-only instructions")
+	}
+	if body := gh.reviews[0].Body; !strings.Contains(body, "NOT_CHECKED") || !strings.Contains(body, "fork") {
+		t.Errorf("the review does not say why the code was not run:\n%s", body)
+	}
+
+	// A branch in the repository itself is run.
+	eng = &recordingEngine{out: report("")}
+	r, gh, _ = setup(t, eng)
+	r.RunChecks = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(eng.req.Prompt, "GOCACHE=$D") {
+		t.Error("a same-repository branch was not given the run-checks instructions")
 	}
 }
 

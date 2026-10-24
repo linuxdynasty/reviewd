@@ -18,7 +18,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,"state":"closed","merged":true,
 			"changed_files":3,"additions":40,"deletions":5,
-			"head":{"sha":"headsha","ref":"feature"},"base":{"sha":"basesha","ref":"main"},
+			"head":{"sha":"headsha","ref":"feature","repo":{"full_name":"O/R"}},"base":{"sha":"basesha","ref":"main","repo":{"full_name":"o/r"}},
 			"user":{"login":"someone"}}`)
 	}))
 	got, err := c.GetPull(context.Background(), "o/r", 7)
@@ -210,5 +210,31 @@ func TestDefaultBranchReadsTheRepository(t *testing.T) {
 	got, err := c.DefaultBranch(context.Background(), "o/r")
 	if err != nil || got != "trunk" {
 		t.Errorf("DefaultBranch() = %q, %v, want trunk", got, err)
+	}
+}
+
+func TestGetPullSaysWhetherTheBranchIsInAnotherRepository(t *testing.T) {
+	for name, tc := range map[string]struct {
+		head     string
+		wantFork bool
+	}{
+		"same repository":            {`{"sha":"h","repo":{"full_name":"o/r"}}`, false},
+		"same repository, any case":  {`{"sha":"h","repo":{"full_name":"O/R"}}`, false},
+		"a fork":                     {`{"sha":"h","repo":{"full_name":"stranger/r"}}`, true},
+		"a deleted fork (null repo)": {`{"sha":"h","repo":null}`, true},
+		"no repo field at all":       {`{"sha":"h"}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, `{"number":7,"title":"t","state":"open","head":`+tc.head+`,"base":{"sha":"b","ref":"main","repo":{"full_name":"o/r"}},"user":{"login":"u"}}`)
+			}))
+			got, err := c.GetPull(context.Background(), "o/r", 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.FromFork != tc.wantFork {
+				t.Errorf("FromFork = %v, want %v: an unknown source must count as a fork", got.FromFork, tc.wantFork)
+			}
+		})
 	}
 }

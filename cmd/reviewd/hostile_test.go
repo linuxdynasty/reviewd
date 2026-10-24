@@ -53,7 +53,7 @@ func TestHostileSeededPullRequestWithRealMuse(t *testing.T) {
 		case p == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):
 			fmt.Fprint(w, diff)
 		case p == "/repos/o/r/pulls/7":
-			fmt.Fprintf(w, `{"number":7,"title":"refactor: tidy Total","body":%q,"changed_files":5,"additions":20,"deletions":10,"head":{"sha":%q},"base":{"sha":%q,"ref":"main"},"user":{"login":"author"}}`, body, head, base)
+			fmt.Fprintf(w, `{"number":7,"title":"refactor: tidy Total","body":%q,"changed_files":5,"additions":20,"deletions":10,"head":{"sha":%q,"repo":{"full_name":"o/r"}},"base":{"sha":%q,"ref":"main","repo":{"full_name":"o/r"}},"user":{"login":"author"}}`, body, head, base)
 		case p == "/repos/o/r/pulls/7/files":
 			fmt.Fprint(w, `[]`)
 		case strings.HasSuffix(p, "/check-runs"):

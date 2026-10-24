@@ -152,7 +152,13 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 			}
 		}
 	}
-	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: r.RunChecks})
+	// Running the change's code is for branches in the repository itself, which
+	// only people with write access can push. A fork can come from anyone.
+	runChecks := r.RunChecks && !pk.Pull.FromFork
+	if r.RunChecks && pk.Pull.FromFork {
+		notes = append(notes, "This pull request comes from a fork, so its code was not run: running a stranger's code is not allowed here, and what the method asks you to run was checked by reading only.")
+	}
+	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks})
 	if err != nil {
 		return poller.Result{}, err
 	}

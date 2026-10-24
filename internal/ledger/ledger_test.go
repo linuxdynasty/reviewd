@@ -170,3 +170,34 @@ func TestImportTSVMigratesOldLedger(t *testing.T) {
 		t.Errorf("imported entry = %+v, want review id and timestamp preserved", e)
 	}
 }
+
+func TestSummaryCountsReviewsAndFindsTheLatest(t *testing.T) {
+	l, _ := open(t)
+	ctx := context.Background()
+	empty, err := l.Summary(ctx)
+	if err != nil || empty.Total != 0 || !empty.Latest.ReviewedAt.IsZero() {
+		t.Fatalf("Summary() on an empty ledger = %+v, %v", empty, err)
+	}
+
+	old := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	for _, e := range []Entry{
+		{Repo: "o/a", PR: 1, HeadSHA: "s1", ReviewID: "1", Engine: "muse", ReviewedAt: old},
+		{Repo: "o/b", PR: 2, HeadSHA: "s2", ReviewID: "2", Engine: "muse", ReviewedAt: newer},
+		{Repo: "o/a", PR: 1, HeadSHA: "s3", ReviewID: "3", Engine: "muse", ReviewedAt: old.Add(time.Hour)},
+	} {
+		if err := l.Record(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := l.Summary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 3 {
+		t.Errorf("Total = %d, want 3", got.Total)
+	}
+	if got.Latest.Repo != "o/b" || got.Latest.PR != 2 || !got.Latest.ReviewedAt.Equal(newer) {
+		t.Errorf("Latest = %+v, want o/b#2 at %v", got.Latest, newer)
+	}
+}

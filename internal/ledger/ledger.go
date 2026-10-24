@@ -237,3 +237,35 @@ func (l *Ledger) ImportTSV(ctx context.Context, r io.Reader, repo string) (Impor
 	}
 	return res, nil
 }
+
+// Summary describes the ledger for the status command.
+type Summary struct {
+	// Total is the number of recorded reviews.
+	Total int
+	// Latest is the most recently recorded review. It is zero when Total is 0.
+	Latest Entry
+}
+
+// Summary counts the recorded reviews and finds the most recent one.
+func (l *Ledger) Summary(ctx context.Context) (Summary, error) {
+	var s Summary
+	if err := l.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews`).Scan(&s.Total); err != nil {
+		return Summary{}, fmt.Errorf("query ledger: %w", err)
+	}
+	if s.Total == 0 {
+		return s, nil
+	}
+	var at string
+	err := l.db.QueryRowContext(ctx,
+		`SELECT repo, pr, head_sha, review_id, engine, p0, p1, p2, reviewed_at
+		 FROM reviews ORDER BY reviewed_at DESC LIMIT 1`).
+		Scan(&s.Latest.Repo, &s.Latest.PR, &s.Latest.HeadSHA, &s.Latest.ReviewID, &s.Latest.Engine,
+			&s.Latest.P0, &s.Latest.P1, &s.Latest.P2, &at)
+	if err != nil {
+		return Summary{}, fmt.Errorf("query ledger: %w", err)
+	}
+	if s.Latest.ReviewedAt, err = time.Parse(time.RFC3339, at); err != nil {
+		return Summary{}, fmt.Errorf("ledger row has bad timestamp %q: %w", at, err)
+	}
+	return s, nil
+}

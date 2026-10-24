@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "proof_tier", "summary", "not_checked", "findings"],
+  "properties": {
+    "verdict": {"type": "string"},
+    "proof_tier": {"type": "string"},
+    "summary": {"type": "array", "items": {"type": "string"}},
+    "not_checked": {"type": "array", "items": {"type": "string"}},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "confidence", "class", "title", "file", "line", "quote", "contract", "verification", "fix"],
+        "properties": {
+          "severity": {"type": "string", "enum": ["P0", "P1", "P2"]},
+          "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+          "class": {"type": "string"},
+          "title": {"type": "string"},
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "quote": {"type": "string"},
+          "contract": {"type": "string"},
+          "verification": {"type": "string"},
+          "fix": {"type": "string"}
+        }
+      }
+    }
+  }
+}

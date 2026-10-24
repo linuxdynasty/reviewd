@@ -1,1 +1,121 @@
 # reviewd
+
+A daemon that reviews GitHub pull requests the way a hostile, careful reviewer
+would. It reads the repository first, maps what a change touches, checks the
+pull request's claims against the code, and posts inline P0/P1/P2 findings that
+each carry the code they are about and how they were verified.
+
+It watches one repository, a list of them, or a whole organization. It is one
+static binary and one TOML file, and it installs as a launchd (macOS) or systemd
+(Linux) service. There is no inbound port: it polls GitHub.
+
+## How a review works
+
+1. Every `poll_seconds` seconds reviewd lists the open pull
+   requests of its targets and skips heads it has already reviewed (a SQLite
+   ledger keyed by repo, PR, and head commit).
+2. For a new head it checks out the pull request into a throwaway worktree and
+   collects a packet: the description, diff, CI results, and earlier review
+   threads. reviewd fetches all of it, so the engine needs no GitHub token.
+3. It builds a prompt from ten embedded method modules (learn the repo, bind the
+   packet, trace the change through its callers, choose a proof tier, five
+   passes, a hostile read, failure classes, evidence rules, output contract) and
+   the repository's own rules from the **base branch**.
+4. It runs the engine (Muse by default) read-only, with its answer shaped by a
+   JSON schema.
+5. It validates every finding. One is posted only if it is complete, its path is
+   inside the checkout, and its quoted code is really near the cited line.
+   Findings that fail are dropped, and a dropped P0 or P1 withholds the all-clear.
+6. It posts one `COMMENT` review (never an approval or a request for changes), and
+   adds a thumbs-up when nothing blocking was found.
+7. Only then does it record the review. A failed review is never recorded, so the
+   next cycle retries it, up to `3` attempts per head.
+
+## Set up a machine
+
+```sh
+go build -o reviewd ./cmd/reviewd          # or download a release build
+mkdir -p ~/.config/reviewd
+cp reviewd.example.toml ~/.config/reviewd/config.toml   # then edit it
+
+muse login                                  # once per machine; prints a URL to approve in any browser
+printf '%s' "$TOKEN" > ~/.config/reviewd/token && chmod 600 ~/.config/reviewd/token
+# set token_file = "~/.config/reviewd/token" in the config
+
+reviewd validate                            # token, git, rg, engine, state dir, targets
+reviewd once --repo owner/name --pr 123 --dry-run   # a real review, printed and not posted
+reviewd install-service                     # launchd on macOS, systemd user unit on Linux
+```
+
+`git` and `rg` must be on `PATH` where the engine runs. `install-service` writes
+their directories into the unit, because a service starts with a minimal `PATH`.
+On a headless Linux host also run `loginctl enable-linger $USER` once.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `daemon` | Poll until stopped. One daemon per state directory. |
+| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`. |
+| `validate` | Check this machine can run the config. Exit 1 on any failure. |
+| `status` | Running or not, last cycle, reviews recorded. Reads files only. |
+| `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |
+| `install-service` / `uninstall-service` | Manage the background service. `--dry-run` prints without changing anything. |
+
+Exit codes: `0` success, `1` the work failed, `2` bad usage or configuration.
+Every command takes `--config`; the default is `$REVIEWD_CONFIG`, then
+`~/.config/reviewd/config.toml`.
+
+## Configuration
+
+See [`reviewd.example.toml`](reviewd.example.toml); every key is documented there
+and a test keeps it loadable. Unknown keys are an error, and the token never goes
+in the file.
+
+## Security model
+
+Pull request text and code are untrusted input to the engine, which has a shell.
+
+- **The engine holds no GitHub credential.** Its environment is an allowlist
+  (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
+- **Repository rules come from the base branch, and only the default branch.**
+  With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
+  commit into the workspace root and the engine runs trusted there. The pull
+  request's code sits one level down, in `repo/`, and is read as data. A pull
+  request stacked on another branch gets no repository rules, and its review says so.
+- **Engine output is untrusted.** It is parsed strictly and every finding is checked
+  against the checkout. Before posting, control characters, `@mentions`, images,
+  links, numeric entities, suggestion blocks and HTML tag openers are defused and
+  secret-shaped strings are redacted. A review that contains the GitHub token (or
+  its base64 form) is refused outright and not posted.
+- **The model's shell has no open network** and does not load your personal rules
+  and skills, only the repository's.
+- **The token** reaches git only through its environment and is scoped to the https
+  host being fetched. It is never sent to another host or scheme, and is redacted
+  from errors and logs. git ignores the host's global config and runs no hooks.
+- **Muse's own sandbox stays on**, and everything the engine's shell starts is
+  killed when the review ends.
+- **Reviews post as `COMMENT` only**, each carrying a hidden marker for its head, so
+  a head that already has a review is not reviewed again after a ledger failure.
+
+Known limits, so you can decide how to run it:
+
+- The engine's shell can read what your user can read, including `token_file` and
+  the other repositories' clones in the state directory. The posting guard stops the
+  token leaving in a review, but it cannot stop a model reading a private file and
+  paraphrasing it. If you watch repositories with different trust levels, run one
+  reviewd per level, each as its own user.
+- Prefer `token_file` over the environment variable for a daemon. A process
+  environment is readable by other processes of the same user on some systems.
+- Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`
+  was not run.
+
+## Status
+
+Built and tested: config, target resolution, GitHub client, ledger, polling with
+a concurrency cap and give-up rule, workspaces, packets, prompts, the Muse and echo
+engines, finding validation, posting, `daemon`/`once`/`validate`/`status`/
+`migrate-ledger`, and the launchd/systemd units. Every package was mutation-tested.
+
+Not done: a side-by-side comparison with the old Eshu daemon on real pull
+requests, a live post to GitHub, and a start of the systemd unit on a real Linux host.

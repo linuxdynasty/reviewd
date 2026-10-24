@@ -1,0 +1,291 @@
+// Package workspace prepares the checkout an engine reviews: a cached bare
+// repository per target, plus a throwaway detached worktree of one pull
+// request head per review.
+//
+// The worktree lives in a directory of its own so the review packet can sit
+// beside it, and the engine's workspace root is that directory rather than the
+// whole disk. The GitHub token reaches git only through its environment, never
+// through arguments or stored configuration.
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultFetchDepth = 100
+	fetchTimeout      = 5 * time.Minute
+	maxGitOutput      = 4096
+)
+
+var (
+	repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$`)
+	commit   = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+)
+
+// Manager creates checkouts under Root.
+type Manager struct {
+	// Root holds the bare-repository cache (repos/) and live workspaces (work/).
+	Root string
+	// Git is the git binary. Empty means "git" from PATH.
+	Git string
+	// Token authenticates fetches. Empty means anonymous.
+	Token string
+	// RemoteURL returns the URL to fetch "owner/name" from. Nil means GitHub.
+	RemoteURL func(repo string) string
+	// FetchDepth is how much history to fetch for the head. Zero means 100.
+	FetchDepth int
+
+	locks sync.Map // lowercase repo -> *sync.Mutex
+}
+
+// Checkout is a pull request head checked out for one review.
+type Checkout struct {
+	// Dir is the workspace root to hand the engine.
+	Dir string
+	// RepoDir is the checked-out repository, inside Dir.
+	RepoDir string
+
+	m    *Manager
+	repo string
+	url  string
+	bare string
+	once sync.Once
+}
+
+func (m *Manager) gitBin() string {
+	if m.Git != "" {
+		return m.Git
+	}
+	return "git"
+}
+
+func (m *Manager) lock(repo string) *sync.Mutex {
+	l, _ := m.locks.LoadOrStore(strings.ToLower(repo), &sync.Mutex{})
+	return l.(*sync.Mutex)
+}
+
+func (m *Manager) bareDir(repo string) string {
+	return filepath.Join(m.Root, "repos", strings.ToLower(repo)+".git")
+}
+
+// Checkout fetches pull request pr of repo and checks out sha, which must be
+// the commit the packet was built from. If the pull request head is no longer
+// sha, it fails rather than review a different commit than the one described.
+func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string) (*Checkout, error) {
+	if !repoName.MatchString(repo) || strings.Contains(repo, "..") || strings.Count(repo, "/") != 1 {
+		return nil, fmt.Errorf("workspace: invalid repository name %q", repo)
+	}
+	if !commit.MatchString(sha) {
+		return nil, fmt.Errorf("workspace: %q is not a full commit id", sha)
+	}
+	mu := m.lock(repo)
+	mu.Lock()
+	defer mu.Unlock()
+
+	bare := m.bareDir(repo)
+	if _, err := os.Stat(bare); os.IsNotExist(err) {
+		if err := os.MkdirAll(filepath.Dir(bare), 0o700); err != nil {
+			return nil, fmt.Errorf("workspace: %w", err)
+		}
+		if _, err := m.run(ctx, "", "init", "--bare", "-q", bare); err != nil {
+			return nil, err
+		}
+	}
+
+	url := "https://github.com/" + repo + ".git"
+	if m.RemoteURL != nil {
+		url = m.RemoteURL(repo)
+	}
+	depth := m.FetchDepth
+	if depth < 1 {
+		depth = defaultFetchDepth
+	}
+	ref := "refs/reviewd/pr/" + strconv.Itoa(pr)
+	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	if _, err := m.runURL(fctx, bare, url, "fetch", "-q", "--no-tags", "--depth="+strconv.Itoa(depth),
+		url, "+refs/pull/"+strconv.Itoa(pr)+"/head:"+ref); err != nil {
+		return nil, err
+	}
+	got, err := m.run(ctx, bare, "rev-parse", ref+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	if got = strings.TrimSpace(got); got != sha {
+		return nil, fmt.Errorf("workspace: pull request head moved: reviewing %s but GitHub now has %s", sha, got)
+	}
+
+	work := filepath.Join(m.Root, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return nil, fmt.Errorf("workspace: %w", err)
+	}
+	dir, err := os.MkdirTemp(work, "review-")
+	if err != nil {
+		return nil, fmt.Errorf("workspace: %w", err)
+	}
+	repoDir := filepath.Join(dir, "repo")
+	if _, err := m.run(ctx, bare, "worktree", "add", "--detach", "-q", repoDir, sha); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return &Checkout{Dir: dir, RepoDir: repoDir, m: m, repo: repo, url: url, bare: bare}, nil
+}
+
+// Close removes the workspace. It is safe to call more than once.
+func (c *Checkout) Close() {
+	c.once.Do(func() {
+		mu := c.m.lock(c.repo)
+		mu.Lock()
+		defer mu.Unlock()
+		_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
+		_ = os.RemoveAll(c.Dir)
+		_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
+	})
+}
+
+// Sweep removes workspaces and git lock files left behind by a crash and prunes
+// the worktree records that pointed at them. Call it at startup, while holding
+// the state-directory lock and with no review running.
+func (m *Manager) Sweep() error {
+	work := filepath.Join(m.Root, "work")
+	entries, err := os.ReadDir(work)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("workspace: sweep: %w", err)
+	}
+	for _, e := range entries {
+		// Only what Checkout creates: a state directory that happens to hold
+		// other files under work/ must not lose them.
+		if e.IsDir() && strings.HasPrefix(e.Name(), "review-") {
+			if err := os.RemoveAll(filepath.Join(work, e.Name())); err != nil {
+				return fmt.Errorf("workspace: sweep: %w", err)
+			}
+		}
+	}
+	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
+	for _, b := range bares {
+		if err := clearGitLocks(b); err != nil {
+			return fmt.Errorf("workspace: sweep: %w", err)
+		}
+		if _, err := m.run(context.Background(), b, "worktree", "prune"); err != nil {
+			return fmt.Errorf("workspace: sweep: %w", err)
+		}
+	}
+	return nil
+}
+
+// run executes git, with gitDir as --git-dir when not empty, and returns its
+// stdout. The token is redacted from any error.
+func (m *Manager) run(ctx context.Context, gitDir string, args ...string) (string, error) {
+	return m.runURL(ctx, gitDir, "", args...)
+}
+
+// runURL is run for a command that talks to remote url, which is the only
+// place the credential header is made available.
+func (m *Manager) runURL(ctx context.Context, gitDir, url string, args ...string) (string, error) {
+	// Never run hooks or a filesystem monitor from a repository's own settings.
+	args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
+	if gitDir != "" {
+		args = append([]string{"--git-dir=" + gitDir}, args...)
+	}
+	cmd := exec.CommandContext(ctx, m.gitBin(), args...)
+	cmd.Env = m.env(url)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := m.redact(strings.TrimSpace(stderr.String()))
+		if len(msg) > maxGitOutput {
+			msg = msg[:maxGitOutput] + "..."
+		}
+		verb := "git"
+		if len(args) > 0 {
+			verb = "git " + firstVerb(args)
+		}
+		return "", fmt.Errorf("workspace: %s: %v: %s", verb, err, msg)
+	}
+	return stdout.String(), nil
+}
+
+// env is git's environment: no prompts, and the token as an HTTP header.
+func (m *Manager) env(remote string) []string {
+	// The host's global and system git configuration is ignored: a filter,
+	// credential helper or lfs setting there would run on a pull request's files
+	// with the token in the environment.
+	env := []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LC_ALL=C",
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_LFS_SKIP_SMUDGE=1",
+	}
+	if prefix, ok := httpsPrefix(remote); ok && m.Token != "" {
+		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+prefix+".extraHeader",
+			"GIT_CONFIG_VALUE_0=Authorization: Basic "+cred)
+	}
+	return env
+}
+
+// httpsPrefix returns "https://host/" for an https URL: the scope git uses to
+// send a header to that host only.
+func httpsPrefix(remote string) (string, bool) {
+	rest, ok := strings.CutPrefix(remote, "https://")
+	if !ok {
+		return "", false
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	host = host[strings.LastIndex(host, "@")+1:] // drop any user:password@
+	if host == "" {
+		return "", false
+	}
+	return "https://" + host + "/", true
+}
+
+func (m *Manager) redact(s string) string {
+	if m.Token == "" {
+		return s
+	}
+	cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
+	s = strings.ReplaceAll(s, m.Token, "[redacted]")
+	return strings.ReplaceAll(s, cred, "[redacted]")
+}
+
+// firstVerb returns the git subcommand from args, skipping --git-dir.
+func firstVerb(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-c":
+			i++ // skip the setting that follows
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
+		}
+	}
+	return args[0]
+}
+
+// clearGitLocks removes the *.lock files a killed git process left in a bare
+// repository (shallow.lock, index.lock, ref locks). Git refuses every later
+// fetch while one exists, so a single restart mid-fetch would otherwise break
+// that repository for good. It is safe only because the caller holds the
+// single-instance lock: no other reviewd is using the cache.
+func clearGitLocks(bare string) error {
+	return filepath.WalkDir(bare, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() && strings.HasSuffix(d.Name(), ".lock") {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+		return nil
+	})
+}

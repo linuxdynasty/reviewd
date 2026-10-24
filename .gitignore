@@ -31,3 +31,11 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# reviewd
+/reviewd
+/dist/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store

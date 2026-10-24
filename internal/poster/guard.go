@@ -119,6 +119,14 @@ func (n *leakNeedles) in(text string) bool {
 	return false
 }
 
+// LeaksText reports whether text contains any secret in any of the forms the
+// posting guard looks for. Use it on engine-controlled text that is logged or
+// returned and so never reaches the guard on its way out.
+func LeaksText(text string, secrets []string) bool {
+	n := newLeakNeedles(secrets)
+	return n != nil && n.in(text)
+}
+
 // leaksAny reports whether any engine-provided text contains a secret in any of
 // the forms in leakNeedles. It does nothing when there are no secrets.
 func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool {

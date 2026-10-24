@@ -8,6 +8,7 @@ package review
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -184,6 +185,11 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	defer cancel()
 	raw, err := eng.Review(ectx, engine.Request{Workspace: co.WorkspaceDir(), Prompt: text, Model: job.Model, TrustWorkspace: trust})
 	if err != nil {
+		// The engine's error carries the tail of its stderr, which the sandboxed
+		// shell can fill with a file it was able to read.
+		if poster.LeaksText(err.Error(), r.Secrets) {
+			err = errors.New("engine failed; its message was withheld because it contained a credential")
+		}
 		return poller.Result{}, err
 	}
 	r.warnIfModified(ctx, co, job.Repo, pr.Number)
@@ -231,12 +237,25 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 	if len(paths) == 0 {
 		return
 	}
-	shown := paths
-	if len(shown) > maxLoggedPaths {
-		shown = shown[:maxLoggedPaths]
+	// A path is engine-controlled: a file named after a credential it read would
+	// be logged whole, so such a path is left out and counted instead.
+	var shown []string
+	withheld := 0
+	for _, p := range paths {
+		switch {
+		case poster.LeaksText(p, r.Secrets):
+			withheld++
+		case len(shown) < maxLoggedPaths:
+			shown = append(shown, p)
+		}
+	}
+	// Names printed side by side read as one string, as in the posted body.
+	list := strings.Join(shown, ", ")
+	if poster.LeaksText(list, r.Secrets) {
+		list, withheld = "", len(paths)
 	}
 	r.log().Warn("the engine changed the checkout; findings were still validated against the reviewed commit",
-		"repo", repo, "pr", pr, "changed", len(paths), "paths", strings.Join(shown, ", "))
+		"repo", repo, "pr", pr, "changed", len(paths), "paths", list, "withheld", withheld)
 }
 
 // alreadyPosted finds a review by self carrying this head's marker. The marker

@@ -58,6 +58,16 @@ type fakeCheckout struct {
 	files  map[string][]string
 	// baseAsked is the commit ReadBase was asked for.
 	baseAsked *string
+	// extract is what ExtractBase reports; extracted records its arguments.
+	extract    []string
+	extractErr error
+	extracted  *extractCall
+}
+
+type extractCall struct {
+	sha   string
+	paths []string
+	calls int
 }
 
 func (c *fakeCheckout) WorkspaceDir() string { return c.dir }
@@ -69,6 +79,11 @@ func (c *fakeCheckout) ReadBase(_ context.Context, sha string, _ []string) (map[
 	*c.baseAsked = sha
 	return c.base, nil
 }
+func (c *fakeCheckout) ExtractBase(_ context.Context, sha string, paths []string) ([]string, error) {
+	c.extracted.sha, c.extracted.paths = sha, paths
+	c.extracted.calls++
+	return c.extract, c.extractErr
+}
 func (c *fakeCheckout) Close() { *c.closed++ }
 
 type fakeWorkspaces struct {
@@ -77,7 +92,10 @@ type fakeWorkspaces struct {
 	err    error
 	base   map[string]string
 	// baseAsked is the commit the rules were read from.
-	baseAsked string
+	baseAsked  string
+	extract    []string
+	extractErr error
+	extracted  extractCall
 }
 
 func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) (Checkout, error) {
@@ -89,6 +107,7 @@ func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) 
 		w.t.Fatal(err)
 	}
 	return &fakeCheckout{dir: dir, closed: &w.closed, base: w.base, baseAsked: &w.baseAsked,
+		extract: w.extract, extractErr: w.extractErr, extracted: &w.extracted,
 		files: map[string][]string{"a.go": {"package a", "var added = 2", "var also = 3"}}}, nil
 }
 
@@ -298,5 +317,84 @@ func TestTruncatedDiffIsDeclaredNotChecked(t *testing.T) {
 	}
 	if !strings.Contains(gh.reviews[0].Body, "NOT_CHECKED") || !strings.Contains(gh.reviews[0].Body, "diff") {
 		t.Errorf("review hides that part of the diff was never shown:\n%s", gh.reviews[0].Body)
+	}
+}
+
+func TestRepoSkillsAreLoadedFromTheBaseAndTheWorkspaceIsTrusted(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, _, ws := setup(t, eng)
+	r.LoadRepoSkills = true
+	ws.extract = []string{".agents", "AGENTS.md"}
+
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if !eng.req.TrustWorkspace {
+		t.Error("the engine was not told to trust a workspace root that holds only base-branch rules")
+	}
+	if want := "b" + strings.Repeat("0", 39); ws.extracted.sha != want {
+		t.Errorf("rules extracted from %q, want the base commit %q", ws.extracted.sha, want)
+	}
+	for _, want := range []string{"AGENTS.md", ".agents"} {
+		if !contains(ws.extracted.paths, want) {
+			t.Errorf("paths %v missing %q", ws.extracted.paths, want)
+		}
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRepoSkillsCanBeTurnedOff(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, _, ws := setup(t, eng)
+	r.LoadRepoSkills = false
+	ws.extract = []string{".agents"}
+
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if eng.req.TrustWorkspace || ws.extracted.calls != 0 {
+		t.Errorf("trust = %v, extract calls = %d, want neither when load_repo_skills is off", eng.req.TrustWorkspace, ws.extracted.calls)
+	}
+}
+
+func TestFailedExtractionDegradesVisiblyInsteadOfTrustingAnythingElse(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, gh, ws := setup(t, eng)
+	r.LoadRepoSkills = true
+	ws.extractErr = errors.New("git archive failed")
+
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatalf("Review() error = %v, want the review to go ahead without the skills", err)
+	}
+	if eng.req.TrustWorkspace {
+		t.Error("workspace trusted although the base rules could not be copied")
+	}
+	if body := gh.reviews[0].Body; !strings.Contains(body, "NOT_CHECKED") || !strings.Contains(body, "skills") {
+		t.Errorf("review does not say the repository's skills were not used:\n%s", body)
+	}
+}
+
+func TestNothingToTrustWhenTheBaseHasNoRules(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, gh, ws := setup(t, eng)
+	r.LoadRepoSkills = true
+	ws.extract = nil
+
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if eng.req.TrustWorkspace {
+		t.Error("trusted a workspace with nothing from the base in it")
+	}
+	if strings.Contains(gh.reviews[0].Body, "NOT_CHECKED") {
+		t.Errorf("a repository without rules is normal, but the review flags it:\n%s", gh.reviews[0].Body)
 	}
 }

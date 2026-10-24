@@ -175,3 +175,13 @@ func TestTailBufferKeepsOnlyTheEnd(t *testing.T) {
 		t.Errorf("tail = %q, want the last 10 bytes", b.String())
 	}
 }
+
+func TestMuseTrustsTheWorkspaceOnlyWhenAsked(t *testing.T) {
+	bin, log := fakeMuse(t, "echo '"+canned+"'")
+	if _, err := (Muse{Bin: bin}).Review(context.Background(), Request{Workspace: t.TempDir(), Prompt: "p", TrustWorkspace: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLog(t, log); !strings.Contains(got, "--trust-workspace") {
+		t.Errorf("trusted request did not pass --trust-workspace:\n%s", got)
+	}
+}

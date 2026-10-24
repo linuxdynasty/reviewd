@@ -49,6 +49,11 @@ type Defaults struct {
 	Model string `toml:"model"`
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool `toml:"skip_drafts"`
+	// LoadRepoSkills lets the engine use the repository's own rules and skills
+	// (AGENTS.md, .agents/). They are copied from the base branch, never from
+	// the pull request, so an author cannot rewrite how their own change is
+	// reviewed.
+	LoadRepoSkills bool `toml:"load_repo_skills"`
 	// GitHubUser is the login the token must resolve to at startup. Empty
 	// disables the check.
 	GitHubUser string `toml:"github_user"`
@@ -90,6 +95,7 @@ func defaults() Config {
 		MaxConcurrentReviews: 1,
 		Engine:               "muse",
 		SkipDrafts:           true,
+		LoadRepoSkills:       true,
 		TokenEnv:             "GH_TOKEN",
 		ReviewTimeoutMinutes: 30,
 		StateDir:             "~/.local/state/reviewd",

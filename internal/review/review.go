@@ -26,6 +26,10 @@ import (
 // repository's own rules, in this order.
 var ruleFiles = []string{"AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".reviewd.md"}
 
+// skillPaths are copied from the base commit into the workspace root so the
+// engine can load the repository's own rules and skills from there.
+var skillPaths = []string{"AGENTS.md", "CLAUDE.md", ".agents", ".claude"}
+
 // GitHub is everything the review needs from GitHub.
 type GitHub interface {
 	packet.Source
@@ -39,6 +43,9 @@ type Checkout interface {
 	WorkspaceDir() string
 	findings.Source
 	ReadBase(ctx context.Context, baseSHA string, paths []string) (map[string]string, error)
+	// ExtractBase copies paths from the base commit into the workspace root and
+	// returns those that existed there.
+	ExtractBase(ctx context.Context, baseSHA string, paths []string) ([]string, error)
 	Close()
 }
 
@@ -73,6 +80,9 @@ type Reviewer struct {
 	Self string
 	// Timeout bounds one engine run.
 	Timeout time.Duration
+	// LoadRepoSkills copies the base branch's rules and skills into the
+	// workspace root and has the engine load them.
+	LoadRepoSkills bool
 	// Log receives the full verdict of each review. Nil uses slog.Default.
 	Log *slog.Logger
 }
@@ -109,9 +119,22 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		return poller.Result{}, err
 	}
 
+	trust := false
+	var notes []string
+	if r.LoadRepoSkills {
+		copied, err := co.ExtractBase(ctx, pk.Pull.BaseSHA, skillPaths)
+		switch {
+		case err != nil:
+			r.log().Warn("repository skills not loaded", "repo", job.Repo, "pr", pr.Number, "error", err)
+			notes = append(notes, "The repository's own rules and skills could not be loaded for this review, so repository-specific checks may be missing.")
+		default:
+			trust = len(copied) > 0
+		}
+	}
+
 	ectx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-	raw, err := eng.Review(ectx, engine.Request{Workspace: co.WorkspaceDir(), Prompt: text, Model: job.Model})
+	raw, err := eng.Review(ectx, engine.Request{Workspace: co.WorkspaceDir(), Prompt: text, Model: job.Model, TrustWorkspace: trust})
 	if err != nil {
 		return poller.Result{}, err
 	}
@@ -119,6 +142,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if err != nil {
 		return poller.Result{}, err
 	}
+	rep.NotChecked = append(rep.NotChecked, notes...)
 	if pk.DiffTruncated {
 		rep.NotChecked = append(rep.NotChecked, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}

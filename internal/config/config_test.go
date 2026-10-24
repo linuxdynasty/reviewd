@@ -177,3 +177,20 @@ func TestStateDirPathExpandsTilde(t *testing.T) {
 		t.Errorf("StateDirPath() = %q, want the absolute path unchanged", got)
 	}
 }
+
+func TestLoadRepoSkillsDefaultsOnAndCanBeTurnedOff(t *testing.T) {
+	cfg, err := Parse([]byte(minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Defaults.LoadRepoSkills {
+		t.Error("LoadRepoSkills = false by default, want true")
+	}
+	off, err := Parse([]byte("[defaults]\nload_repo_skills = false\n" + minimalOrg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Defaults.LoadRepoSkills {
+		t.Error("LoadRepoSkills = true after load_repo_skills = false")
+	}
+}

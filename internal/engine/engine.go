@@ -36,6 +36,10 @@ type Request struct {
 	Model string
 	// Effort is the reasoning effort; empty means "high".
 	Effort string
+	// TrustWorkspace lets the engine load the rules and skills found at the
+	// workspace root. Set it only when everything at that root came from the
+	// base branch; never for a root the pull request could have written to.
+	TrustWorkspace bool
 }
 
 // Engine produces a JSON report for a request.
@@ -72,9 +76,10 @@ type Muse struct {
 }
 
 // Review runs `muse exec` and returns its stdout. The workspace is read-only
-// and Muse's shell sandbox stays on. Repository rules are not loaded from the
-// workspace (no --trust-workspace): that directory holds the pull request's own
-// files, and the author must not be able to rewrite the reviewer's instructions.
+// and Muse's shell sandbox stays on. The workspace is trusted, so Muse loads its
+// rules and skills, only if the caller says everything at its root came from
+// the base branch (Request.TrustWorkspace); the pull request's own files sit in
+// a subdirectory and are read as data.
 func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	tmp, err := os.MkdirTemp("", "reviewd-engine-")
 	if err != nil {
@@ -104,6 +109,9 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		"--sandbox-network", "enabled", "--parallel-tool-calls", "--no-session-log",
 		"--output-schema", schemaFile,
 		"--prompt-file", promptFile)
+	if req.TrustWorkspace {
+		args = append(args, "--trust-workspace")
+	}
 
 	bin := m.Bin
 	if bin == "" {

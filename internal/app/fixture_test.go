@@ -24,6 +24,8 @@ type fakeGitHub struct {
 	headSHA string
 	login   string
 	draft   bool
+	// reviewsJSON is the body served for the pull request's existing reviews.
+	reviewsJSON string
 	// closed makes #7 merged: absent from the open list, present when fetched.
 	closed bool
 
@@ -56,6 +58,8 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"full_name":"g/old","archived":true}]`)
 	case path == "/orgs/o/repos":
 		fmt.Fprint(w, `[{"full_name":"o/r"},{"full_name":"o/old","archived":true}]`)
+	case path == "/repos/o/r":
+		fmt.Fprint(w, `{"full_name":"o/r","default_branch":"main"}`)
 	case path == "/repos/o/r/pulls/99":
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case path == "/repos/o/r/pulls" && r.Method == http.MethodGet && g.closed:
@@ -78,7 +82,11 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/repos/o/r/pulls/7/comments":
 		fmt.Fprintf(w, `[{"id":10,"path":"a.go","line":2,"body":"P1: earlier finding","commit_id":"old","user":{"login":%q}}]`, g.login)
 	case path == "/repos/o/r/pulls/7/reviews" && r.Method == http.MethodGet:
-		fmt.Fprint(w, `[]`)
+		if g.reviewsJSON != "" {
+			fmt.Fprint(w, g.reviewsJSON)
+		} else {
+			fmt.Fprint(w, `[]`)
+		}
 	case path == "/repos/o/r/pulls/7/reviews" && r.Method == http.MethodPost:
 		var body map[string]any
 		b, _ := io.ReadAll(r.Body)

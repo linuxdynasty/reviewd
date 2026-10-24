@@ -199,3 +199,16 @@ func TestPostNeverSendsTheTokenToAnotherHost(t *testing.T) {
 		t.Fatal("post() to a foreign host succeeded, want a refusal")
 	}
 }
+
+func TestDefaultBranchReadsTheRepository(t *testing.T) {
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/o/r" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"full_name":"o/r","default_branch":"trunk"}`)
+	}))
+	got, err := c.DefaultBranch(context.Background(), "o/r")
+	if err != nil || got != "trunk" {
+		t.Errorf("DefaultBranch() = %q, %v, want trunk", got, err)
+	}
+}

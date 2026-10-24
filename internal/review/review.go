@@ -8,13 +8,16 @@ package review
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/findings"
+	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/packet"
 	"github.com/linuxdynasty/reviewd/internal/poller"
 	"github.com/linuxdynasty/reviewd/internal/poster"
@@ -34,6 +37,8 @@ var skillPaths = []string{"AGENTS.md", "CLAUDE.md", ".agents", ".claude"}
 type GitHub interface {
 	packet.Source
 	poster.Client
+	// DefaultBranch returns the repository's default branch.
+	DefaultBranch(ctx context.Context, repo string) (string, error)
 }
 
 // Checkout is a pull request head checked out for one review.
@@ -83,6 +88,12 @@ type Reviewer struct {
 	// LoadRepoSkills copies the base branch's rules and skills into the
 	// workspace root and has the engine load them.
 	LoadRepoSkills bool
+	// SkipIfPosted makes Review return the existing review instead of reviewing
+	// again when reviewd already posted one for this head. It covers a review
+	// that posted but whose ledger write failed. A dry run leaves it off.
+	SkipIfPosted bool
+	// Secrets are credentials that must never appear in a posted review.
+	Secrets []string
 	// Log receives the full verdict of each review. Nil uses slog.Default.
 	Log *slog.Logger
 }
@@ -104,14 +115,35 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if err != nil {
 		return poller.Result{}, err
 	}
-	rules, err := co.ReadBase(ctx, pk.Pull.BaseSHA, ruleFiles)
+	if r.SkipIfPosted {
+		if id, ok := alreadyPosted(pk.Reviews, r.Self, pr.HeadSHA); ok {
+			r.log().Info("this head already has a reviewd review; not reviewing again", "repo", job.Repo, "pr", pr.Number, "review_id", id)
+			return poller.Result{ReviewID: id}, nil
+		}
+	}
+
+	// Rules and skills come from the base commit, which the pull request cannot
+	// change. That holds only if the base is the default branch: a pull request
+	// stacked on another branch has a base nobody has reviewed.
+	defaultBranch, err := r.GitHub.DefaultBranch(ctx, job.Repo)
 	if err != nil {
 		return poller.Result{}, err
 	}
+	baseTrusted := pk.Pull.BaseRef == defaultBranch
+	var notes []string
+	if !baseTrusted {
+		notes = append(notes, fmt.Sprintf("The pull request's base branch %q is not the repository's default branch (%q), so its rules and skills were not loaded: that branch's contents have not been reviewed.", pk.Pull.BaseRef, defaultBranch))
+	}
 	var ruleList []prompt.Rule
-	for _, p := range ruleFiles {
-		if body, ok := rules[p]; ok {
-			ruleList = append(ruleList, prompt.Rule{Path: p, Body: body})
+	if baseTrusted {
+		rules, err := co.ReadBase(ctx, pk.Pull.BaseSHA, ruleFiles)
+		if err != nil {
+			return poller.Result{}, err
+		}
+		for _, p := range ruleFiles {
+			if body, ok := rules[p]; ok {
+				ruleList = append(ruleList, prompt.Rule{Path: p, Body: body})
+			}
 		}
 	}
 	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList})
@@ -120,8 +152,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	}
 
 	trust := false
-	var notes []string
-	if r.LoadRepoSkills {
+	if r.LoadRepoSkills && baseTrusted {
 		copied, err := co.ExtractBase(ctx, pk.Pull.BaseSHA, skillPaths)
 		switch {
 		case err != nil:
@@ -148,7 +179,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	}
 	checked := findings.Check(rep, findings.ParseDiff(pk.Diff), co)
 
-	res, err := poster.Post(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked)
+	res, err := poster.PostGuarded(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked, r.Secrets)
 	if err != nil {
 		return poller.Result{}, err
 	}
@@ -164,6 +195,17 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
 	}
 	return poller.Result{ReviewID: strconv.FormatInt(res.ReviewID, 10), P0: res.Counts.P0, P1: res.Counts.P1, P2: res.Counts.P2}, nil
+}
+
+// alreadyPosted finds a review by self carrying this head's marker. The marker
+// names the head, so a review on any other commit cannot match.
+func alreadyPosted(reviews []github.Review, self, head string) (id string, ok bool) {
+	for _, rv := range reviews {
+		if strings.EqualFold(rv.Author, self) && strings.Contains(rv.Body, poster.Marker(head)) {
+			return strconv.FormatInt(rv.ID, 10), true
+		}
+	}
+	return "", false
 }
 
 func (r *Reviewer) log() *slog.Logger {

@@ -202,13 +202,16 @@ func TestPriorReviewsShowReviewdsOwnFindingsAndTheRepliesToThem(t *testing.T) {
 		{ID: 11, Path: "a.go", Line: 3, Body: "fixed in the next commit", CommitSHA: "headsha", Author: "someone", InReplyTo: 10},
 		{ID: 12, Path: "b.go", Line: 9, Body: "human nit", CommitSHA: "oldsha", Author: "teammate"},
 	}
-	_, dir := build(t, src)
+	p, dir := build(t, src)
 
 	prior := read(t, dir, "prior-reviews.md")
 	for _, want := range []string{"earlier verdict", "oldsha", "P1: missing assert", "fixed in the next commit", "human nit", "lgtm from a human"} {
 		if !strings.Contains(prior, want) {
 			t.Errorf("prior-reviews.md missing %q:\n%s", want, prior)
 		}
+	}
+	if len(p.Reviews) != 2 || p.Reviews[0].ID != 1 {
+		t.Errorf("Packet.Reviews = %+v, want the reviews fetched", p.Reviews)
 	}
 	if !strings.Contains(prior, "(reviewd)") {
 		t.Errorf("prior-reviews.md does not mark which comments are reviewd's own:\n%s", prior)

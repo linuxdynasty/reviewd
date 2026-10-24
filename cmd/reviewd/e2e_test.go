@@ -29,6 +29,8 @@ func prServer(t *testing.T, base, head string) (*httptest.Server, *atomic.Int32)
 		switch {
 		case p == "/user":
 			fmt.Fprint(w, `{"login":"reviewd-bot"}`)
+		case p == "/repos/o/r":
+			fmt.Fprint(w, `{"default_branch":"main"}`)
 		case p == "/repos/o/r/pulls":
 			fmt.Fprintf(w, `[{"number":7,"title":"t","draft":false,"head":{"sha":%q},"base":{"ref":"main"},"user":{"login":"a"}}]`, head)
 		case p == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):

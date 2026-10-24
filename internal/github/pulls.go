@@ -254,3 +254,14 @@ func (c *Client) AddThumbsUp(ctx context.Context, repo string, number int) error
 func (c *Client) pullURL(repo string, number int, suffix string) string {
 	return c.baseURL + "/repos/" + repo + "/pulls/" + strconv.Itoa(number) + suffix
 }
+
+// DefaultBranch returns the repository's default branch.
+func (c *Client) DefaultBranch(ctx context.Context, repo string) (string, error) {
+	var out struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if _, err := c.get(ctx, c.baseURL+"/repos/"+repo, &out); err != nil {
+		return "", err
+	}
+	return out.DefaultBranch, nil
+}

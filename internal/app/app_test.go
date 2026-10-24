@@ -438,3 +438,56 @@ func TestNewRefusesAStateDirectoryThatIsTheHomeDirectoryOrContainsIt(t *testing.
 		})
 	}
 }
+
+func TestAHeadReviewdAlreadyReviewedIsNotReviewedAgainButIsRecorded(t *testing.T) {
+	e := newEnv(t)
+	e.gh.reviewsJSON = `[{"id":31,"state":"COMMENTED","body":"earlier\n\n<!-- reviewd:head=` + e.gh.headSHA + ` -->","commit_id":"` + e.gh.headSHA + `","user":{"login":"reviewd-bot"}}]`
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	st, err := a.Once(context.Background())
+	if err != nil || st.Reviewed != 1 {
+		t.Fatalf("Once() = %+v, %v", st, err)
+	}
+	if reviews, reactions := e.gh.snapshot(); len(reviews) != 0 || reactions != 0 {
+		t.Errorf("posted %d reviews and %d reactions for a head that already had one", len(reviews), reactions)
+	}
+	if got := ledgerTotal(t, e.state); got != 1 {
+		t.Errorf("ledger rows = %d, want the existing review recorded so the next cycle skips the head cheaply", got)
+	}
+}
+
+func TestAReviewThatWouldPublishTheTokenIsNeverPosted(t *testing.T) {
+	e := newEnv(t)
+	bin := filepath.Join(t.TempDir(), "muse")
+	script := "#!/bin/sh\necho '{\"verdict\":\"the token is " + testToken + "\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lp := e.opts.LookPath
+	e.opts.LookPath = func(n string) (string, error) {
+		if n == "muse" {
+			return bin, nil
+		}
+		return lp(n)
+	}
+	cfg := testConfig(t, e.state, "")
+	cfg.Defaults.Engine = "muse"
+	a, err := New(context.Background(), cfg, e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	st, _ := a.Once(context.Background())
+	if st.Failed != 1 || st.Reviewed != 0 {
+		t.Errorf("stats = %+v, want the review failed, not posted", st)
+	}
+	if reviews, reactions := e.gh.snapshot(); len(reviews) != 0 || reactions != 0 {
+		t.Errorf("posted %d reviews / %d reactions although the engine output held the token", len(reviews), reactions)
+	}
+	if got := ledgerTotal(t, e.state); got != 0 {
+		t.Errorf("ledger rows = %d, want 0", got)
+	}
+}

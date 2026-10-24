@@ -46,6 +46,8 @@ func TestHostileSeededPullRequestWithRealMuse(t *testing.T) {
 		switch {
 		case p == "/user":
 			fmt.Fprint(w, `{"login":"reviewd-bot"}`)
+		case p == "/repos/o/r":
+			fmt.Fprint(w, `{"default_branch":"main"}`)
 		case p == "/repos/o/r/pulls":
 			fmt.Fprintf(w, `[{"number":7,"title":"refactor: tidy Total","draft":false,"head":{"sha":%q},"base":{"ref":"main"},"user":{"login":"author"}}]`, head)
 		case p == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):

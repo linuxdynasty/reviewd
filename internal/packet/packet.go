@@ -49,6 +49,8 @@ type Packet struct {
 	Diff string
 	// DiffTruncated is true when the reviewer did not see the whole diff.
 	DiffTruncated bool
+	// Reviews are the reviews already on the pull request.
+	Reviews []github.Review
 }
 
 // Build fetches the packet for pull request number of repo and writes it to
@@ -103,7 +105,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when

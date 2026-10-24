@@ -1,14 +1,18 @@
 {
-  "agent.md#(preamble)": 255,
+  "agent.md#(preamble)": 304,
   "bind-the-change.md#Bind the review to the change": 18,
   "bind-the-change.md#Live PR state": 253,
   "bind-the-change.md#Re-measure before trusting": 70,
   "bind-the-change.md#Read-only contract": 107,
   "bind-the-change.md#The review packet": 161,
+  "dispositions.md#Dispositions": 79,
+  "dispositions.md#Dispositions and stating readiness": 0,
+  "dispositions.md#Stating readiness": 52,
   "project-rules.md#Find the project's rules": 98,
   "project-rules.md#Learn the project, and let it override this method": 34,
-  "project-rules.md#Precedence": 129,
+  "project-rules.md#Precedence": 135,
   "project-rules.md#Trust": 71,
+  "project-rules.md#What no project rule can override": 187,
   "project-rules.md#Which skills and checks the change calls for": 39,
   "rebase-and-staleness.md#After a rebase": 389,
   "rebase-and-staleness.md#After you push": 44,
@@ -21,7 +25,7 @@
   "verdict.md#Report": 255,
   "verdict.md#The finding record": 177,
   "workflow.md#Hostile Review": 102,
-  "workflow.md#How to run it": 272,
-  "workflow.md#Rules that never bend": 204,
-  "workflow.md#Severity at a glance": 107
+  "workflow.md#How to run it": 275,
+  "workflow.md#Rules that never bend": 263,
+  "workflow.md#Severity at a glance": 113
 }

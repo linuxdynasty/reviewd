@@ -1,6 +1,9 @@
 package prompt
 
 import (
+	"encoding/json"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,7 +24,7 @@ func TestBuildIncludesEveryModuleInOrder(t *testing.T) {
 		"# Role and posture", "# Learn the repository", "# Bind the packet",
 		"# The full picture", "# Adversarial probes", "# Proof tiers", "# Five passes",
 		"# Pass 4: the hostile read", "# Failure classes", "# Surface-specific checks",
-		"# Security and abuse checklist", "# Severity, dispositions, and the merge bar",
+		"# Security and abuse checklist", "# Severity and the merge bar",
 		"# Findings: evidence or nothing", "# Output",
 	} {
 		i := strings.Index(out, h)
@@ -187,15 +190,12 @@ func TestMethodCoversEveryConceptTheReferenceReviewHas(t *testing.T) {
 		"naming a class is not clearing it":      "naming a class is not clearing it",
 		"severity by consequence not file type":  "decided by consequence, not file type",
 		"documentation as a control plane":       "control plane",
-		"disposition not-a-bug-with-evidence":    "not-a-bug-with-evidence",
-		"disposition deferred with tracking":     "deferred-to-linked-follow-up",
 		"p2 blocks when it contradicts a claim":  "contradicts a claim the change makes",
 		"p2 blocks when cheap and in the edit":   "cheap and in the same edit",
 		"derivable figures are p3":               "derivable figure",
 		"fix-induced findings converge":          "introduced by review fixes",
 		"repeat findings are escalated":          "repeat findings",
 		"multiline sweeps with positive control": "multiline matching",
-		"never suppress p3":                      "never suppress p3",
 		"concurrency proof for lock rewrites":    "concurrency proof",
 		"worst-case backlog on the built binary": "real worst-case backlog",
 		"hermetic guard for skipped proofs":      "hermetic",
@@ -279,9 +279,9 @@ func TestMethodSectionsCannotBeGutted(t *testing.T) {
 func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 	pins := map[string][]string{
 		"core/85-severity.md": {
-			"severity is decided by consequence, not file type", "P3 never blocks", "Ready means P0=0, P1=0, P2-blocking=0",
-			"never suppress P3", "A fix-induced P0 or P1 is never covered by this", "It contradicts a claim the change makes",
-			"It is cheap and in the same edit", "A finding restated across rounds is one finding", "Deferral needs an actual tracking item",
+			"severity is decided by consequence, not file type", "P3 never blocks",
+			"A fix-induced P0 or P1 is never covered by this", "It contradicts a claim the change makes",
+			"It is cheap and in the same edit", "Two consecutive rounds whose only new findings are fix-induced",
 		},
 		"core/40-proof.md": {
 			"A wrong tier is P1", "It is P0 if the gap could ship wrong stored data", "tautological guard and a P1 false-green",
@@ -308,5 +308,69 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 	}
 	for _, p := range mdfloor.CheckPins(readModule, pins) {
 		t.Error(p)
+	}
+}
+
+// TestDaemonPromptAsksForNothingItsSchemaCannotHold builds the real prompt and
+// checks it against the JSON schema the engine must follow. The shared method
+// once told the daemon to give disposition counts and to never suppress P3,
+// while the schema had no P3 and no dispositions, and told it to report "at
+// least P2" for a figure the same prompt graded P3.
+func TestDaemonPromptAsksForNothingItsSchemaCannotHold(t *testing.T) {
+	raw, err := os.ReadFile("../engine/report.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties struct {
+			Findings struct {
+				Items struct {
+					Required   []string `json:"required"`
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"findings"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := Build(inputs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := mdfloor.Normalize(prompt)
+
+	// Every finding field the findings module lists must be a field of the
+	// schema, and every field the schema requires must be explained.
+	findings, _ := readModule("daemon/80-findings.md")
+	fieldBullet := regexp.MustCompile("(?m)^- `([a-z_]+)`")
+	listed := map[string]bool{}
+	for _, m := range fieldBullet.FindAllStringSubmatch(findings, -1) {
+		listed[m[1]] = true
+	}
+	for _, f := range schema.Properties.Findings.Items.Required {
+		if !listed[f] && f != "file" && f != "line" {
+			t.Errorf("the schema requires %q but the prompt never explains it", f)
+		}
+	}
+	for f := range listed {
+		if _, ok := schema.Properties.Findings.Items.Properties[f]; !ok && f != "file" && f != "line" {
+			t.Errorf("the prompt describes a field %q that the schema has no place for", f)
+		}
+	}
+
+	// The schema grades P0 to P2 only, and has no dispositions or readiness.
+	if got := strings.Join(schema.Properties.Findings.Items.Properties["severity"].Enum, ","); got != "P0,P1,P2" {
+		t.Fatalf("schema severities = %s; update this test with the prompt", got)
+	}
+	for _, banned := range []string{
+		"dispositions", "p2-deferred", "p2-blocking=", "stating readiness", "never suppress p3",
+		"at least a p2", "deferred-to-linked-follow-up", "not-a-bug-with-evidence", "disposition counts",
+	} {
+		if strings.Contains(text, banned) {
+			t.Errorf("the daemon prompt asks for %q, which its output schema cannot carry", banned)
+		}
 	}
 }

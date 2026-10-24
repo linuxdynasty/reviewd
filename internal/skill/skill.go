@@ -64,7 +64,7 @@ var numberPrefix = regexp.MustCompile(`^[0-9]+-`)
 
 // interactive are the reference files written for this mode, in the order they
 // are linked from SKILL.md.
-var interactive = []string{"project-rules.md", "bind-the-change.md", "verdict.md", "rebase-and-staleness.md"}
+var interactive = []string{"project-rules.md", "bind-the-change.md", "dispositions.md", "verdict.md", "rebase-and-staleness.md"}
 
 func read(name string) string {
 	b, err := modules.ReadFile("modules/" + name)

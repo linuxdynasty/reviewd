@@ -17,10 +17,12 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
 2. For a new head it checks out the pull request into a throwaway worktree and
    collects a packet: the description, diff, CI results, and earlier review
    threads. reviewd fetches all of it, so the engine needs no GitHub token.
-3. It builds a prompt from ten embedded method modules (learn the repo, bind the
-   packet, trace the change through its callers, choose a proof tier, five
-   passes, a hostile read, failure classes, evidence rules, output contract) and
-   the repository's own rules from the **base branch**.
+3. It builds a prompt from the embedded method (learn the repo, bind the packet,
+   trace the change through its callers, choose a proof tier, five passes,
+   adversarial probes, a hostile read, failure classes, security checks, severity
+   rules, evidence rules, output contract) and the repository's own rules from
+   the **base branch**. The same method is what the `hostile-review` skill
+   teaches (see below).
 4. It runs the engine (Muse by default) read-only, with its answer shaped by a
    JSON schema.
 5. It validates every finding. One is posted only if it is complete, its path is
@@ -61,10 +63,30 @@ On a headless Linux host also run `loginctl enable-linger $USER` once.
 | `status` | Running or not, last cycle, reviews recorded. Reads files only. |
 | `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |
 | `install-service` / `uninstall-service` | Manage the background service. `--dry-run` prints without changing anything. |
+| `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent. `--repo DIR` (an existing repository: `.agents/skills`, `.agents/agents`), or `--skills-dir` / `--agents-dir` (default `~/.claude/skills` and `~/.claude/agents`), `--no-agent`, `--force`, `--dry-run`. |
 
 Exit codes: `0` success, `1` the work failed, `2` bad usage or configuration.
 Every command takes `--config`; the default is `$REVIEWD_CONFIG`, then
 `~/.config/reviewd/config.toml`.
+
+## The hostile-review skill and reviewer agent
+
+The method the daemon sends to its engine is also packaged for interactive use,
+in any project: a `hostile-review` skill and a read-only `hostile-reviewer` agent.
+Install them once per machine with `reviewd install-skill`.
+
+The skill learns a project's own rules and review skills first and applies them
+on top of the baseline method. The project wins where it speaks, except for a
+short list of rules that never bend (no changes to the code or pull request
+while reviewing, untrusted text stays untrusted, no approval from intent). Run
+the final review before a PR in a fresh context with the `hostile-reviewer` agent.
+
+The method text lives in `internal/prompt/modules/core` and is copied verbatim
+into the skill, so the daemon and the skill cannot drift. Tests fail if a section
+of the method is deleted, gutted, or has a severity or a "must" or "never"
+changed; changing the method on purpose means re-recording its floor with
+`go test ./internal/prompt ./internal/skill -update-method-floor` and
+regenerating this repository's copy with `reviewd install-skill --repo .`.
 
 ## Configuration
 

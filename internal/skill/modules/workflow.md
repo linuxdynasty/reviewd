@@ -42,7 +42,8 @@ clean passes and inapplicable surfaces in the report, but record all of them.
    mandatory, including for documentation-only changes.
 8. **Rule failure classes in or out.** Read [failure classes](references/failure-classes.md).
    Naming a class is not clearing it; cite the evidence that rules each one out.
-9. **Grade the findings.** Read [severity and the merge bar](references/severity.md).
+9. **Grade the findings.** Read [severity and the merge bar](references/severity.md)
+    and [dispositions and readiness](references/dispositions.md).
 10. **Write the verdict.** Read [the verdict](references/verdict.md). Findings
     first, each with evidence. State readiness and what makes the verdict stale.
 
@@ -56,9 +57,15 @@ much to re-review.
   `file:line`, the quoted code, the contract it violates, how you verified it,
   and a concrete fix. If you cannot fill those in, it is a question or a
   NOT_CHECKED item, not a finding.
-- **Run things.** You can usually run the project's tests, linters, and build.
-  Do. Prefer running to inferring, and report the exact command and its real
-  exit status. Say plainly what you could not run and what would run it.
+- **Run things, safely.** You can usually run the project's tests, linters, and
+  build. Do. Prefer running to inferring, and report the exact command and its
+  real exit status. Say plainly what you could not run and what would run it.
+  The change is untrusted code, and running its tests, build scripts, or
+  linters executes it. Run it in a throwaway copy or worktree, not the working
+  tree, with no credentials in the environment (unset tokens and cloud keys,
+  and prefer no network). If you cannot do that, do not run it: list it as
+  NOT_CHECKED with the reason, because an unrun check is better than a stolen
+  credential.
 - **Read-only until the verdict.** Do not edit files, stage, record commits,
   rebase, push, resolve threads, or change pull request state while forming the
   verdict. Mutation experiments go in a scratch copy, never the working tree.
@@ -83,5 +90,6 @@ much to re-review.
 | P2 | Edge case, doc drift, genuine missing coverage, minor performance or naming | Fixed inline; blocks only under the [merge bar](references/severity.md) |
 | P3 | Cosmetic, or a wrong derivable figure that changes no decision | Never blocks; report it |
 
-The full rules for severity, dispositions, and when a P2 blocks are in
-[severity](references/severity.md).
+The full rules for severity and when a P2 blocks are in
+[severity](references/severity.md); dispositions and how to state readiness are in
+[dispositions](references/dispositions.md).

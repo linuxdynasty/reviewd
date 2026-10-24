@@ -30,12 +30,22 @@ rule would have wrongly downgraded each.
 
 ## When a P2 blocks
 
+A full review of a non-trivial change can nearly always produce another P2, and
+review fixes produce more of them. An unbounded "fix every P2" bar never
+converges, spends the same gate on a stale sentence as on a missed edge case, and
+holds up everyone waiting on the merge. So a P2 blocks only under the tests
+below.
+
 Apply both tests, and record the result for each before considering deferral:
 
 1. **It contradicts a claim the change makes** in its title, description,
    comments, docs, or a review reply. "Byte-identical" has a blocking P2 the
    moment one behavioral difference is found. A claim is judged against what the
-   change should assert, not against a deliberately thin description.
+   change should assert, not against a deliberately thin description. **The
+   description is expected to carry the evidence for the change**: the before
+   and after for a performance claim, the failing test for a fix, the commands
+   run and their results. A description that claims little does not lower its
+   own bar.
 2. **It is cheap and in the same edit**: same function, file, and evidence path,
    fixable without new proof.
 
@@ -57,6 +67,11 @@ completeness ("all", "every", "none remain", "N of N") keeps the grade of the
 claim it supports. Re-measure each such figure in the description before
 trusting it.
 
+**A measured number copied into the description** is P3 only when two things
+hold: the gap is within the rounding or noise that the evidence note itself
+states, and the conclusion is unchanged. If the note states no rounding, any gap
+is a P2. Prefer a link to the evidence over a copied number.
+
 ## Findings introduced by review fixes
 
 Count them separately. A fix that widens the surface invites the next round to
@@ -75,7 +90,7 @@ Raise it to the owner once it survives two rounds.
 
 A claim that a phrase is gone everywhere is a claim about the whole corpus, and
 prose is line-wrapped, so a single-line search misses a clause split across a
-wrap. Search with multiline matching. First run the same search on the base and
+wrap. Search with multiline matching (with ripgrep, `-U`). First run the same search on the base and
 confirm it finds as many sites as you are about to change: a pattern that finds
 fewer is blind, and a zero on the new tree means nothing. Then read a
 deliberately over-broad search. State how each sweep claim was established.

@@ -282,6 +282,8 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 			"severity is decided by consequence, not file type", "P3 never blocks",
 			"A fix-induced P0 or P1 is never covered by this", "It contradicts a claim the change makes",
 			"It is cheap and in the same edit", "Two consecutive rounds whose only new findings are fix-induced",
+			"The description is expected to carry the evidence for the change", "A description that claims little does not lower its own bar",
+			"If the note states no rounding, any gap is a P2", "with ripgrep, -U",
 		},
 		"core/40-proof.md": {
 			"A wrong tier is P1", "It is P0 if the gap could ship wrong stored data", "tautological guard and a P1 false-green",

@@ -11,6 +11,20 @@ behavior and needs its own proof, or is blocked on access. Deferral needs an
 actual tracking item and the owner's agreement; a sentence in the PR body does
 not track anything. A P3 may not be deferred to an issue.
 
+**The owner may re-grade a finding when they agree to a deferral, and the
+re-grade stands.** Without that the owner is agreeing to a deferral and not to a
+severity, and the call between P1 and P2 is the one that decides whether the
+change can go. A finding the owner re-grades upward is fixed; do not argue the
+grade again.
+
+**Recording a P3 safely.** A P3 never blocks and never gets an issue. On a live
+pull request, record the P3 list once the verdict is final as a single pull
+request comment, not as an inline review thread, because an open thread can block
+the merge. If a P3 is already an inline thread, resolve it with a note such as
+"P3, no action". Do not edit the pull request description only to fix a P3,
+because an edit to the description can invalidate a verdict that was already
+reviewed against it.
+
 ## Stating readiness
 
 Report counts of P0, P1, P2-blocking, P2-deferred, and P3. Ready means P0=0,

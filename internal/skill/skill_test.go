@@ -305,7 +305,7 @@ func TestInteractiveRulesAreWordForWord(t *testing.T) {
 			"Do not report a P0 or P1 you hold with low confidence",
 		},
 		"bind-the-change.md": {
-			"gh pr view <pr> --json headRefOid,baseRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup",
+			"earlier review:", "preflight:", "gh pr view <pr> --json headRefOid,baseRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup",
 			"gh api repos/<owner>/<repo>/pulls/<pr>/reviews", "gh api repos/<owner>/<repo>/pulls/<pr>/comments",
 			"gh api repos/<owner>/<repo>/issues/<pr>/comments", "gh pr checks <pr> --json name,state,bucket,link,startedAt,completedAt,workflow",
 			"gh api graphql", "never by who wrote it", "Queued or in-progress checks are pending, not failures and not passes",
@@ -316,6 +316,8 @@ func TestInteractiveRulesAreWordForWord(t *testing.T) {
 			"If the project defines its own rule for reviewing a rebase, follow that",
 		},
 		"dispositions.md": {
+			"The owner may re-grade a finding when they agree to a deferral, and the re-grade stands",
+			"not as an inline review thread, because an open thread can block the merge", "P3, no action",
 			"Deferral needs an actual tracking item", "A P3 may not be deferred to an issue", "Ready means P0=0, P1=0, P2-blocking=0",
 			"never suppress P3", "Never report a deferred finding as absent", "A finding restated across rounds",
 		},

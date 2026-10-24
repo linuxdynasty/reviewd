@@ -15,6 +15,8 @@ Review target:
 - head SHA:
 - PR:              (number, or "no PR exists yet")
 - review phase:    preliminary | final
+- earlier review:  (the head it covered and its P0/P1/P2-blocking/P2-deferred/P3 counts, if any)
+- preflight:       (the project's pre-push or equivalent command, its result, and the head it ran on)
 
 Intent:
 - requirement / issue / PR description:

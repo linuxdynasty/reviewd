@@ -8,6 +8,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -175,41 +176,88 @@ var linkNext = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 // get performs one authenticated GET, decodes the JSON body into out, and
 // returns the URL of the next page ("" when there is none).
 func (c *Client) get(ctx context.Context, rawURL string, out any) (string, error) {
+	body, hdr, err := c.do(ctx, http.MethodGet, rawURL, "", nil)
+	if err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return "", fmt.Errorf("github: decode %s: %w", pathOf(rawURL), err)
+	}
+	if m := linkNext.FindStringSubmatch(hdr.Get("Link")); m != nil {
+		return m[1], nil
+	}
+	return "", nil
+}
+
+// post sends in as a JSON body to rawURL and decodes the response into out
+// when out is not nil. It returns the raw response body.
+func (c *Client) post(ctx context.Context, rawURL string, in, out any) ([]byte, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("github: encode request: %w", err)
+	}
+	body, _, err := c.do(ctx, http.MethodPost, rawURL, "", payload)
+	if err != nil {
+		return nil, err
+	}
+	if out != nil {
+		if err := json.Unmarshal(body, out); err != nil {
+			return nil, fmt.Errorf("github: decode %s: %w", pathOf(rawURL), err)
+		}
+	}
+	return body, nil
+}
+
+func pathOf(rawURL string) string {
+	if u, err := url.Parse(rawURL); err == nil {
+		return u.Path
+	}
+	return rawURL
+}
+
+// do performs one authenticated request and returns the body and headers of a
+// 2xx response. accept overrides the default JSON media type. The token goes
+// only to the configured API host.
+func (c *Client) do(ctx context.Context, method, rawURL, accept string, payload []byte) ([]byte, http.Header, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "", fmt.Errorf("github: bad url: %w", err)
+		return nil, nil, fmt.Errorf("github: bad url: %w", err)
 	}
 	if u.Host != c.host {
-		return "", fmt.Errorf("github: refusing to send credentials to %q, only %q", u.Host, c.host)
+		return nil, nil, fmt.Errorf("github: refusing to send credentials to %q, only %q", u.Host, c.host)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	var reqBody io.Reader
+	if payload != nil {
+		reqBody = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, reqBody)
 	if err != nil {
-		return "", fmt.Errorf("github: %w", err)
+		return nil, nil, fmt.Errorf("github: %w", err)
+	}
+	if accept == "" {
+		accept = "application/vnd.github+json"
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", apiVersion)
 	req.Header.Set("User-Agent", userAgent)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("github: GET %s: %w", u.Path, scrub(err, c.token))
+		return nil, nil, fmt.Errorf("github: %s %s: %w", method, u.Path, scrub(err, c.token))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
-		return "", fmt.Errorf("github: read %s: %w", u.Path, err)
+		return nil, nil, fmt.Errorf("github: read %s: %w", u.Path, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", errorFor(resp, u.Path, body, c.token)
+		return nil, nil, errorFor(resp, u.Path, body, c.token)
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return "", fmt.Errorf("github: decode %s: %w", u.Path, err)
-	}
-	if m := linkNext.FindStringSubmatch(resp.Header.Get("Link")); m != nil {
-		return m[1], nil
-	}
-	return "", nil
+	return body, resp.Header, nil
 }
 
 // errorFor maps a non-2xx response to a RateLimitError or an APIError. The

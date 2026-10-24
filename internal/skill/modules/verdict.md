@@ -87,7 +87,7 @@ Cross-pass comparison:
 - mutation challenge: <mutations tried and results, or NOT_CHECKED>
 - live review threads and check rollup checked (with timestamp), or no PR yet
 
-Not checked: <each claim you could not verify and the proof it needs>
+Not checked: <each check you attempted and could not do: the check, the exact error or missing capability, and what you did instead>
 
 Disposition counts: P0=<n> P1=<n> P2-blocking=<n> P2-deferred=<n> P3=<n>
 (count findings introduced by review fixes separately)

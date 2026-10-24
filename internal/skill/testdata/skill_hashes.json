@@ -1,9 +1,9 @@
 {
-  "agent.md": "96d25a97138476fe63cc5c39337f24c1190323e714e57f685337f94215f59e97",
+  "agent.md": "454b639b8fa1bc962c399664f4b24ef5b3c394fc11f64fc3334575a4948dbad2",
   "bind-the-change.md": "8d2fc5d38989923bc21ad72a38408be3f4d1fee447ad5138051188f32e6e45ab",
   "dispositions.md": "b069688ccad77f6c807a0c4bef7011d24b5f139e073fef77c12f56c15abb4cf7",
   "project-rules.md": "4df6af33afdb11a0050cc4a52ddc9da8939b186710bd1fa4d09a84ee6e0f28b3",
   "rebase-and-staleness.md": "fa3fe07c174788fb40181a25333e245a55670326e0d228949ccadd5dc3be25ba",
-  "verdict.md": "53d2325148dfd83c880edd0d995abfab791195010914a37a4a4c1b8c8bb203c1",
-  "workflow.md": "22e17dc4c2b2ab7c1a75e38d4eec623e8f5fbeb088d0458ccaa494e46e2adfe5"
+  "verdict.md": "1899efa75b8ea8bbd5dce46d9f284fe0221918bad71c9709429bec57142afdac",
+  "workflow.md": "2a710f60d4ef20a35b730c3b036476eb5b07b5a78896978411ec7d7e33055360"
 }

@@ -1,5 +1,5 @@
 {
-  "agent.md#(preamble)": 310,
+  "agent.md#(preamble)": 370,
   "bind-the-change.md#Bind the review to the change": 18,
   "bind-the-change.md#Live PR state": 253,
   "bind-the-change.md#Re-measure before trusting": 70,
@@ -22,10 +22,10 @@
   "verdict.md#Consistency check before you send it": 88,
   "verdict.md#Findings and the verdict": 0,
   "verdict.md#Hard blocks": 136,
-  "verdict.md#Report": 255,
+  "verdict.md#Report": 264,
   "verdict.md#The finding record": 177,
   "workflow.md#Hostile Review": 102,
   "workflow.md#How to run it": 275,
-  "workflow.md#Rules that never bend": 302,
+  "workflow.md#Rules that never bend": 366,
   "workflow.md#Severity at a glance": 113
 }

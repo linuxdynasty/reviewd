@@ -71,13 +71,18 @@ wins.
   NOT_CHECKED item, not a finding.
 - **Run things, safely.** You can usually run the project's tests, linters, and
   build. Do. Prefer running to inferring, and report the exact command and its
-  real exit status. Say plainly what you could not run and what would run it.
-  The change is untrusted code, and running its tests, build scripts, or
-  linters executes it. Run it in a throwaway copy or worktree, not the working
-  tree, with no credentials in the environment (unset tokens and cloud keys,
-  and prefer no network). If you cannot do that, do not run it: list it as
-  NOT_CHECKED with the reason, because an unrun check is better than a stolen
-  credential.
+  real exit status. Try each check before you decide you cannot do it. List as
+  NOT_CHECKED only what you attempted and could not do, or were not allowed to:
+  the check, the exact error or missing capability, and what you did instead.
+  Never list a check you chose to skip. The change is untrusted code, and
+  running its tests, build scripts, or linters executes it. Run it in a
+  throwaway copy, and only where it cannot hurt you: a container or VM, a
+  dedicated user, or a sandbox that limits reads to the copy and closes the
+  network (`sandbox-exec` on macOS, `bwrap` on Linux). Removing environment
+  variables is not isolation: the code can still read `~/.ssh`, `~/.config/gh`,
+  and cloud credential files, and use the network. If the author is not trusted
+  and you have no real isolation, do not run it: list it as NOT_CHECKED with that
+  reason, because an unrun check is better than a stolen credential.
 - **Read-only, before and after the verdict.** Do not edit files, stage, record
   commits, rebase, push, post comments, resolve threads, or change pull request
   state. You return the verdict; the author or coordinator posts anything and

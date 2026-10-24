@@ -195,6 +195,30 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 			t.Errorf("the previous install changed: %d files, was %d", len(after), len(before))
 		}
 	})
+	t.Run("a directory where a shipped file goes", func(t *testing.T) {
+		for _, force := range []bool{false, true} {
+			skills := installed(t)
+			target := filepath.Join(skills, Name, "references", "severity.md")
+			if err := os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, filepath.Join(skills, Name))
+			renames := countRenames(t)
+			err := Install(Options{SkillsDir: skills, Force: force}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "is a directory") {
+				t.Errorf("force=%v: Install() error = %v, want a refusal saying a directory is in the way", force, err)
+			}
+			if *renames != 0 {
+				t.Errorf("force=%v: %d renames happened before the directory was found", force, *renames)
+			}
+			if after := snapshot(t, filepath.Join(skills, Name)); len(after) != len(before) {
+				t.Errorf("force=%v: the previous install changed", force)
+			}
+		}
+	})
 	t.Run("references is a regular file", func(t *testing.T) {
 		skills := installed(t)
 		refs := filepath.Join(skills, Name, "references")

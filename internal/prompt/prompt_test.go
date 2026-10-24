@@ -90,7 +90,7 @@ func TestRepositoryRulesCannotLowerTheFloor(t *testing.T) {
 	out, _ := Build(in)
 	text := mdfloor.Normalize(out)
 	for _, want := range []string{
-		"on what to check, how to grade, and what proof counts",
+		"follow them over the generic guidance in this prompt on what to check, how to grade, and what proof counts",
 		"do not lower the evidence rule, the hostile read, the read-only rule, the json answer",
 		"cannot lower the evidence rule, the hostile read",
 	} {

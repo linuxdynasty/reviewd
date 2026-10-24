@@ -9,8 +9,9 @@ and escalate it. `fixed` is the default. Deferral is the exception, allowed only
 when the fix needs a design decision the owner must make, would change unrelated
 behavior and needs its own proof, or is blocked on access. Deferral needs an
 actual tracking item and the owner's agreement; a sentence in the PR body does
-not track anything. A P3 may not be deferred to an issue. An advisory P2 (one that fails both merge-bar tests) is a deferred P2 here: it
-needs the tracking item and the owner's agreement like any other. A deferred P2 names its severity category
+not track anything. A P3 may not be deferred to an issue. An advisory P2 (one that fails both merge-bar tests) is a deferred P2 here:
+it needs the tracking item and the owner's agreement like any other. A deferred
+P2 names its severity category
 beside the finding, so the owner can check the grade against the text, and a
 fix-induced P2 may be deferred the same way. A blocking finding that survives
 two rounds is raised to the owner once; it is not argued again.

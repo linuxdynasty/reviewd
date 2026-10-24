@@ -1,0 +1,131 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/linuxdynasty/reviewd/internal/config"
+	"github.com/linuxdynasty/reviewd/internal/engine"
+	"github.com/linuxdynasty/reviewd/internal/github"
+	"github.com/linuxdynasty/reviewd/internal/targets"
+)
+
+// Check is one line of the validate report.
+type Check struct {
+	Name   string
+	OK     bool
+	Detail string
+}
+
+// Report is the result of Validate.
+type Report struct{ Checks []Check }
+
+// OK reports whether every check passed.
+func (r Report) OK() bool {
+	for _, c := range r.Checks {
+		if !c.OK {
+			return false
+		}
+	}
+	return true
+}
+
+// String renders the report, one check per line.
+func (r Report) String() string {
+	var b strings.Builder
+	for _, c := range r.Checks {
+		mark := "ok  "
+		if !c.OK {
+			mark = "FAIL"
+		}
+		fmt.Fprintf(&b, "%s  %s: %s\n", mark, c.Name, c.Detail)
+	}
+	return b.String()
+}
+
+func (r *Report) add(name string, err error, okDetail string) bool {
+	if err != nil {
+		r.Checks = append(r.Checks, Check{Name: name, Detail: err.Error()})
+		return false
+	}
+	r.Checks = append(r.Checks, Check{Name: name, OK: true, Detail: okDetail})
+	return true
+}
+
+// Validate checks that this machine can run reviewd with cfg: the token works
+// and belongs to the right account, git and rg are installed, every engine in
+// use is available, the state directory is writable, and the targets resolve.
+// It posts nothing and never prints the token.
+func Validate(ctx context.Context, cfg *config.Config, o Options) Report {
+	o = o.withDefaults()
+	var r Report
+
+	for _, tool := range []string{"git", "rg"} {
+		path, err := o.LookPath(tool)
+		if err != nil {
+			err = fmt.Errorf("%s is not on PATH (the engine needs it)", tool)
+		}
+		r.add("tool "+tool, err, path)
+	}
+
+	for _, name := range enginesInUse(cfg) {
+		if name == "muse" {
+			path, err := o.LookPath("muse")
+			if err != nil {
+				err = fmt.Errorf("muse is not on PATH; install it and run `muse login`")
+			}
+			r.add("engine muse", err, path)
+			continue
+		}
+		_, err := engine.New(name, "")
+		r.add("engine "+name, err, "available")
+	}
+
+	stateDir := cfg.StateDirPath(o.Home)
+	err := os.MkdirAll(stateDir, 0o700)
+	if err == nil {
+		var f *os.File
+		if f, err = os.CreateTemp(stateDir, ".validate-*"); err == nil {
+			f.Close()
+			os.Remove(f.Name())
+		}
+	}
+	r.add("state directory", err, stateDir+" is writable")
+
+	token := o.Getenv(cfg.Defaults.TokenEnv)
+	if token == "" {
+		r.add("GitHub token", fmt.Errorf("environment variable %s is not set", cfg.Defaults.TokenEnv), "")
+		return r
+	}
+	client := github.New(o.APIBase, token, nil)
+	login, err := client.Viewer(ctx)
+	if err == nil && cfg.Defaults.GitHubUser != "" && !strings.EqualFold(cfg.Defaults.GitHubUser, login) {
+		err = fmt.Errorf("the token belongs to %q, but github_user is %q", login, cfg.Defaults.GitHubUser)
+	}
+	if !r.add("GitHub token", err, "authenticates as "+login) {
+		return r
+	}
+
+	repos, err := targets.Resolve(ctx, cfg, client)
+	if err == nil && len(repos) == 0 {
+		err = fmt.Errorf("the targets matched no repositories")
+	}
+	r.add("targets", err, fmt.Sprintf("%d repositories", len(repos)))
+	return r
+}
+
+// enginesInUse lists the distinct engines named by the defaults and targets.
+func enginesInUse(cfg *config.Config) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range cfg.Targets {
+		name := cfg.Effective(t).Engine
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}

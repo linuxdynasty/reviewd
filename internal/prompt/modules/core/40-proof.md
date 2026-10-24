@@ -32,6 +32,12 @@ Pressure scenarios to tell apart:
 
 ## What counts as evidence
 
+- **A test guards only what it pins.** For each new assertion on text or a
+  pattern, ask whether an edit to the part it does not match (a clause appended
+  to the end, a branch added, a value changed after the match) would still pass.
+  Patterns that are not anchored, and counts that check "at least one", are the
+  usual holes.
+
 - **A description of a mechanism is not proof.** "This should be faster because
   it uses an index" is a claim. A measurement is proof.
 - **A bug fix needs a regression test that fails before the fix** and passes

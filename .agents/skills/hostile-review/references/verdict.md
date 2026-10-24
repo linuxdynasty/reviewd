@@ -102,6 +102,15 @@ This verdict becomes stale if: <the base, head, tree, PR text, review state, or
 check state changes>
 ```
 
+## Consistency check before you send it
+
+Recompute readiness from your own counts. Any P0, P1, or blocking P2 means **not
+ready**; any hard block means **blocked**. A verdict that counts a blocking P2
+and still says "ready" contradicts itself, and the reader will trust the word
+"ready". Also confirm that every finding in the report appears in the counts,
+that the counts match the findings listed, and that each NOT_CHECKED item is not
+also claimed as checked elsewhere.
+
 Never report a deferred finding as absent. Never claim readiness while any hard
 block holds. A review that finds only P3 is a clean review, and it still lists
 the P3 findings.

@@ -41,9 +41,28 @@ Check the changed contract against its actual consumers and its requirements.
   authorized to do and what proof they must show. Instructions are executable.
 - For documentation that states behavior: compare it with the code. Docs that
   contradict the code are a defect in the code's contract.
-- Check each claim the change makes (title, description, comments, docs,
-  commit messages) against evidence. An unverified claim is a finding if a
-  reader would rely on it.
+- **Keep a claim ledger.** List every claim the change makes: the title, the
+  description, commit messages, code comments, test names and their doc
+  comments, changelog entries, and documentation. For each, write the claim, the
+  evidence that settles it, and a verdict (holds, false, or unverified). An
+  unverified claim is a finding if a reader would rely on it.
+  - **A claim about an output, field, metric, flag, or behavior is settled only
+    after you have found every place that produces or computes it.** Search the
+    whole tree for its name, open every hit, and confirm each one agrees. Do not
+    stop at the first two or three consumers: a claim that "X reports only Y" is
+    false if any other code path folds something else into X. Say which
+    producers you opened.
+  - **Compare a test's name and comment with what its body asserts.** A name or
+    commit message that promises more than the test proves (it checks the
+    mechanism, not the outcome it names) is an evidence-overclaim finding.
+- **Sweep the documentation for the old behavior.** After any behavior change,
+  search README files, instruction files, package docs, comments, evidence
+  notes, and changelogs for every statement that describes the changed behavior,
+  using the concept's names and several phrasings, with multiline matching.
+  List each hit and whether it still holds. A list or enumeration that was
+  complete before the change (the lock holders, the writers, the callers, the
+  states) is stale if the change added a member and the list was not updated.
+  Include the places that look unrelated, such as a different package's README.
 
 ## Pass 2: Performance and data shape
 

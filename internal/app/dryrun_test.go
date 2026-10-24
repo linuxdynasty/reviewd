@@ -56,7 +56,7 @@ func ledgerTotal(t *testing.T, state string) int {
 	return sum.Total
 }
 
-func TestOnlyPRLimitsWhichPullRequestsAreConsidered(t *testing.T) {
+func TestOnlyPRNamingAPullRequestThatDoesNotExistIsAnError(t *testing.T) {
 	e := newEnv(t)
 	e.opts.OnlyPR = 99 // the fake has only #7
 	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
@@ -65,18 +65,58 @@ func TestOnlyPRLimitsWhichPullRequestsAreConsidered(t *testing.T) {
 	}
 	st, _ := a.Once(context.Background())
 	a.Close()
-	if st.PRsSeen != 0 || st.Reviewed != 0 {
-		t.Errorf("stats = %+v, want #7 ignored when only #99 is wanted", st)
+	if st.RepoErrors != 1 || st.Reviewed != 0 {
+		t.Errorf("stats = %+v, want a repo error for the missing #99, not a silent no-op", st)
 	}
+}
 
-	e = newEnv(t)
+func TestOnlyPRReviewsThatPullRequest(t *testing.T) {
+	e := newEnv(t)
 	e.opts.OnlyPR = 7
-	a, err = New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
 	if st, _ := a.Once(context.Background()); st.Reviewed != 1 {
 		t.Errorf("stats = %+v, want #7 reviewed", st)
+	}
+}
+
+func TestAMergedPullRequestCanBeDryRunButNeverReallyReviewed(t *testing.T) {
+	// Dry run: allowed, so the reviewer can be tried on changes known to be good.
+	e := newEnv(t)
+	e.gh.closed = true
+	var out strings.Builder
+	e.opts.OnlyPR, e.opts.DryRun = 7, &out
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := a.Once(context.Background())
+	a.Close()
+	if st.Reviewed != 1 || !strings.Contains(out.String(), "DRY RUN") {
+		t.Errorf("stats = %+v, output = %q, want the merged PR reviewed as a dry run", st, out.String())
+	}
+	if reviews, _ := e.gh.snapshot(); len(reviews) != 0 {
+		t.Error("a dry run posted to GitHub")
+	}
+
+	// Real run: refused. Reviews on closed pull requests are noise, and this
+	// path exists only for judging the reviewer.
+	e = newEnv(t)
+	e.gh.closed = true
+	e.opts.OnlyPR = 7
+	a, err = New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	st, _ = a.Once(context.Background())
+	if st.Reviewed != 0 || st.RepoErrors != 1 {
+		t.Errorf("stats = %+v, want the closed PR refused without --dry-run", st)
+	}
+	if reviews, _ := e.gh.snapshot(); len(reviews) != 0 {
+		t.Error("a review was posted to a closed pull request")
 	}
 }

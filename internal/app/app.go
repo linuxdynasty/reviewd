@@ -125,7 +125,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		gh, store = dryGitHub{GitHub: client, out: o.DryRun}, nullStore{}
 	}
 	if o.OnlyPR > 0 {
-		lister = onlyPR{PRLister: client, number: o.OnlyPR}
+		lister = onlyPR{get: client, number: o.OnlyPR, allowClosed: o.DryRun != nil}
 	}
 	reviewer := &review.Reviewer{
 		GitHub: gh, Workspaces: review.Workspaces{M: ws}, Engines: engines, Self: login,

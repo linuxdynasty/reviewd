@@ -376,15 +376,13 @@ func TestInstallServiceNeedsAValidConfigAndASupportedOS(t *testing.T) {
 	}
 }
 
-func TestOnceAcceptsDryRunAndPRAndRejectsANegativePR(t *testing.T) {
+func TestOnceRejectsANegativePR(t *testing.T) {
 	home := t.TempDir()
 	srv := server(t)
 	writeConfig(t, home, goodConfig(home))
-	e := testEnv{home: home, api: srv.URL}
-	if r := runCmd(t, e, "once", "--repo", "o/r", "--engine", "echo", "--dry-run", "--pr", "7"); r.code != 0 {
-		t.Errorf("once --dry-run --pr 7: %+v", r)
-	}
-	if r := runCmd(t, e, "once", "--repo", "o/r", "--pr", "-3"); r.code != 2 {
+	// The --dry-run and --pr paths that do real work are covered end to end in
+	// e2e_test.go; here only the flag check, which must run before anything else.
+	if r := runCmd(t, testEnv{home: home, api: srv.URL}, "once", "--repo", "o/r", "--pr", "-3"); r.code != 2 {
 		t.Errorf("once --pr -3: %+v, want a usage error", r)
 	}
 }

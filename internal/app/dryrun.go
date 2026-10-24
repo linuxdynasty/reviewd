@@ -41,19 +41,30 @@ func (nullStore) Reviewed(context.Context, string, int, string) (bool, error) { 
 func (nullStore) HasPriorReview(context.Context, string, int) (bool, error)   { return false, nil }
 func (nullStore) Record(context.Context, ledger.Entry) error                  { return nil }
 
-// onlyPR restricts a lister to one pull request number.
+// pullGetter fetches one pull request in any state.
+type pullGetter interface {
+	GetPull(ctx context.Context, repo string, number int) (github.PullDetail, error)
+}
+
+// onlyPR makes the poller consider exactly one pull request, fetched by number.
+// A closed or merged pull request is allowed only for a dry run: that is how the
+// reviewer is tried on changes already known to be good, and a real review of a
+// closed pull request would just be noise under the owner's name.
 type onlyPR struct {
-	poller.PRLister
-	number int
+	get         pullGetter
+	number      int
+	allowClosed bool
 }
 
 func (o onlyPR) ListOpenPRs(ctx context.Context, repo string) ([]github.PullRequest, error) {
-	all, err := o.PRLister.ListOpenPRs(ctx, repo)
-	var keep []github.PullRequest
-	for _, pr := range all {
-		if pr.Number == o.number {
-			keep = append(keep, pr)
-		}
+	d, err := o.get.GetPull(ctx, repo, o.number)
+	if err != nil {
+		return nil, err
 	}
-	return keep, err
+	if d.State != "open" && !o.allowClosed {
+		return nil, fmt.Errorf("%s#%d is %s; only --dry-run may review a pull request that is not open", repo, o.number, d.State)
+	}
+	return []github.PullRequest{d.PullRequest}, nil
 }
+
+var _ poller.PRLister = onlyPR{}

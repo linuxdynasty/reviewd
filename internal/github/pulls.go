@@ -14,6 +14,9 @@ type PullDetail struct {
 	// the reviewer checks them against the diff.
 	Body    string
 	BaseSHA string
+	// State is "open" or "closed"; Merged is true for a merged pull request.
+	State  string
+	Merged bool
 	// ChangedFiles, Additions and Deletions are GitHub's own totals, which the
 	// reviewer can compare with figures quoted in the description.
 	ChangedFiles, Additions, Deletions int
@@ -80,6 +83,8 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		Title        string `json:"title"`
 		Body         string `json:"body"`
 		Draft        bool   `json:"draft"`
+		State        string `json:"state"`
+		Merged       bool   `json:"merged"`
 		ChangedFiles int    `json:"changed_files"`
 		Additions    int    `json:"additions"`
 		Deletions    int    `json:"deletions"`
@@ -100,7 +105,7 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 	return PullDetail{
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,
 			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, Author: raw.User.Login},
-		Body: raw.Body, BaseSHA: raw.Base.SHA,
+		Body: raw.Body, BaseSHA: raw.Base.SHA, State: raw.State, Merged: raw.Merged,
 		ChangedFiles: raw.ChangedFiles, Additions: raw.Additions, Deletions: raw.Deletions,
 	}, nil
 }

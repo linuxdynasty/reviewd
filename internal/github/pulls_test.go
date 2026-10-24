@@ -16,7 +16,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		if r.URL.Path != "/repos/o/r/pulls/7" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,
+		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,"state":"closed","merged":true,
 			"changed_files":3,"additions":40,"deletions":5,
 			"head":{"sha":"headsha","ref":"feature"},"base":{"sha":"basesha","ref":"main"},
 			"user":{"login":"someone"}}`)
@@ -30,6 +30,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		Body:         "Claims byte-identical output.",
 		BaseSHA:      "basesha",
 		ChangedFiles: 3, Additions: 40, Deletions: 5,
+		State: "closed", Merged: true,
 	}
 	if got != want {
 		t.Errorf("GetPull() = %+v, want %+v", got, want)

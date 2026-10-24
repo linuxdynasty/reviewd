@@ -34,7 +34,7 @@ func prServer(t *testing.T, base, head string) (*httptest.Server, *atomic.Int32)
 		case p == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):
 			fmt.Fprint(w, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n package a\n+var added = 2\n")
 		case p == "/repos/o/r/pulls/7":
-			fmt.Fprintf(w, `{"number":7,"title":"t","body":"b","head":{"sha":%q},"base":{"sha":%q,"ref":"main"},"user":{"login":"a"}}`, head, base)
+			fmt.Fprintf(w, `{"number":7,"state":"open","title":"t","body":"b","head":{"sha":%q},"base":{"sha":%q,"ref":"main"},"user":{"login":"a"}}`, head, base)
 		case p == "/repos/o/r/pulls/7/files":
 			fmt.Fprint(w, `[]`)
 		case strings.HasSuffix(p, "/check-runs"):
@@ -122,5 +122,12 @@ func TestWithoutDryRunTheReviewIsPosted(t *testing.T) {
 	}
 	if strings.Contains(out, "DRY RUN") {
 		t.Errorf("a real run printed DRY RUN:\n%s", out)
+	}
+}
+
+func TestDryRunWithPRReviewsExactlyThatPullRequestWithoutWriting(t *testing.T) {
+	out, writes := runOnceE2E(t, "--dry-run", "--pr", "7")
+	if writes != 0 || !strings.Contains(out, "reviewed 1") {
+		t.Errorf("writes = %d, output:\n%s", writes, out)
 	}
 }

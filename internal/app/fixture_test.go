@@ -24,6 +24,8 @@ type fakeGitHub struct {
 	headSHA string
 	login   string
 	draft   bool
+	// closed makes #7 merged: absent from the open list, present when fetched.
+	closed bool
 
 	mu        sync.Mutex
 	reviews   []map[string]any
@@ -54,13 +56,21 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"full_name":"g/old","archived":true}]`)
 	case path == "/orgs/o/repos":
 		fmt.Fprint(w, `[{"full_name":"o/r"},{"full_name":"o/old","archived":true}]`)
+	case path == "/repos/o/r/pulls/99":
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	case path == "/repos/o/r/pulls" && r.Method == http.MethodGet && g.closed:
+		fmt.Fprint(w, `[]`)
 	case path == "/repos/o/r/pulls" && r.Method == http.MethodGet:
 		g.listed++
 		fmt.Fprintf(w, `[{"number":7,"title":"feat: x","draft":%v,"head":{"sha":%q},"base":{"ref":"main"},"user":{"login":"author"}}]`, g.draft, g.headSHA)
 	case path == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):
 		fmt.Fprint(w, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n package a\n+var added = 2\n")
 	case path == "/repos/o/r/pulls/7":
-		fmt.Fprintf(w, `{"number":7,"title":"feat: x","body":"body","changed_files":1,"additions":1,"deletions":0,"head":{"sha":%q},"base":{"sha":%q,"ref":"main"},"user":{"login":"author"}}`, g.headSHA, g.baseSHA)
+		state, merged := "open", false
+		if g.closed {
+			state, merged = "closed", true
+		}
+		fmt.Fprintf(w, `{"number":7,"state":%q,"merged":%v,"title":"feat: x","body":"body","changed_files":1,"additions":1,"deletions":0,"head":{"sha":%q},"base":{"sha":%q,"ref":"main"},"user":{"login":"author"}}`, state, merged, g.headSHA, g.baseSHA)
 	case path == "/repos/o/r/pulls/7/files":
 		fmt.Fprint(w, `[{"filename":"a.go","status":"modified","additions":1,"deletions":0,"patch":"@@ -1 +1,2 @@\n package a\n+var added = 2"}]`)
 	case strings.HasSuffix(path, "/check-runs"):

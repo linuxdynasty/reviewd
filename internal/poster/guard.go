@@ -31,6 +31,12 @@ func newLeakNeedles(secrets []string) *leakNeedles {
 		if s == "" {
 			continue
 		}
+		for _, f := range base64Alignments(s) {
+			if q := squash(f); q != "" && !squashed[q] {
+				squashed[q] = true
+				n.squashed = append(n.squashed, q)
+			}
+		}
 		hexLower := hex.EncodeToString([]byte(s))
 		for _, f := range []string{
 			s,
@@ -134,5 +140,30 @@ func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool 
 			return true
 		}
 	}
-	return false
+	// Fields that sit next to each other in the posted body read as one string, so
+	// a secret split across two bullets is whole there. Check them joined too.
+	return needles.in(strings.Join(texts, "\n"))
+}
+
+// base64Alignments returns pieces of the base64 of s that stay the same whatever
+// bytes come before or after it. Base64 works on groups of three bytes, so the
+// text of s encodes differently depending on how many bytes precede it modulo
+// three, and the first and last characters depend on their neighbours. For each
+// of the three alignments it encodes s behind filler and keeps the characters
+// that only s decides: that catches a token behind a prefix such as "Bearer " or
+// "GITHUB_TOKEN=" and in front of any suffix.
+func base64Alignments(s string) []string {
+	// Characters of the encoding that the filler can change: none at alignment
+	// 0, the first two at 1, the first three at 2.
+	lead := [3]int{0, 2, 3}
+	var out []string
+	for k := 0; k < 3; k++ {
+		enc := base64.RawStdEncoding.EncodeToString([]byte(strings.Repeat("A", k) + s))
+		// The last group is shared with whatever follows s.
+		if len(enc) < lead[k]+2+16 {
+			continue
+		}
+		out = append(out, enc[lead[k]:len(enc)-2])
+	}
+	return out
 }

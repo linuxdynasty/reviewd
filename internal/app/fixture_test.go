@@ -74,7 +74,7 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		if g.closed {
 			state, merged = "closed", true
 		}
-		fmt.Fprintf(w, `{"number":7,"state":%q,"merged":%v,"title":"feat: x","body":"body","changed_files":1,"additions":1,"deletions":0,"head":{"sha":%q,"repo":{"full_name":"o/r"}},"base":{"sha":%q,"ref":"main","repo":{"full_name":"o/r"}},"user":{"login":"author"}}`, state, merged, g.headSHA, g.baseSHA)
+		fmt.Fprintf(w, `{"number":7,"state":%q,"merged":%v,"title":"feat: x","body":"body","changed_files":1,"additions":1,"deletions":0,"head":{"sha":%q,"repo":{"id":9,"full_name":"o/r"}},"base":{"sha":%q,"ref":"main","repo":{"id":9,"full_name":"o/r"}},"user":{"login":"author"}}`, state, merged, g.headSHA, g.baseSHA)
 	case path == "/repos/o/r/pulls/7/files":
 		fmt.Fprint(w, `[{"filename":"a.go","status":"modified","additions":1,"deletions":0,"patch":"@@ -1 +1,2 @@\n package a\n+var added = 2"}]`)
 	case strings.HasSuffix(path, "/check-runs"):

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 )
 
 // PullDetail is a pull request with the fields a review packet needs.
@@ -15,7 +14,8 @@ type PullDetail struct {
 	// the reviewer checks them against the diff.
 	Body    string
 	BaseSHA string
-	// FromFork is true unless the head branch is in the base repository. Only
+	// FromFork is true unless the head branch is in the base repository, judged by
+	// repository id. Only
 	// people with write access can push a branch there; anyone can open a pull
 	// request from a fork. A head repository GitHub does not report (a deleted
 	// fork) counts as a fork.
@@ -97,14 +97,14 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		Head         struct {
 			SHA  string `json:"sha"`
 			Repo *struct {
-				FullName string `json:"full_name"`
+				ID int64 `json:"id"`
 			} `json:"repo"`
 		} `json:"head"`
 		Base struct {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo *struct {
-				FullName string `json:"full_name"`
+				ID int64 `json:"id"`
 			} `json:"repo"`
 		} `json:"base"`
 		User struct {
@@ -114,8 +114,11 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 	if _, err := c.get(ctx, c.pullURL(repo, number, ""), &raw); err != nil {
 		return PullDetail{}, err
 	}
+	// Repository ids, not names: a name can be renamed, differ only in case, or
+	// fold to the same text under Unicode comparison. An absent or zero id is an
+	// unknown source, and an unknown source is a fork.
 	fork := raw.Head.Repo == nil || raw.Base.Repo == nil ||
-		!strings.EqualFold(raw.Head.Repo.FullName, raw.Base.Repo.FullName)
+		raw.Head.Repo.ID == 0 || raw.Base.Repo.ID == 0 || raw.Head.Repo.ID != raw.Base.Repo.ID
 	return PullDetail{
 		FromFork: fork,
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,

@@ -451,10 +451,12 @@ func TestP3sAreListedInTheBodyAndNeverBlockTheThumbsUp(t *testing.T) {
 	}
 }
 
-// TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn uses a token whose base64 holds
-// every character the alphabets disagree on (+ / - _ and padding), so removing
-// any one form from the guard fails a case. A token whose base64 is plain letters
-// and digits cannot tell the forms apart.
+// TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn checks that a token's base64 is
+// refused in every alphabet, padded or not, with and without the git prefix. It
+// uses a token whose base64 holds the characters the alphabets disagree on. The
+// guard now compares letters and digits only, so the four alphabets reduce to
+// the same needle and the separate forms are redundant; this test pins the
+// behavior, not each form.
 func TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn(t *testing.T) {
 	const tok = ">>>???~~~ghp_abcdefghijklmnopqrstuvwxyz0123"
 	for _, prefix := range []string{"", "x-access-token:"} {

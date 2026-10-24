@@ -364,6 +364,17 @@ func TestAForkNeverGetsItsCodeRunEvenWhenRunChecksIsOn(t *testing.T) {
 		t.Errorf("the review does not say why the code was not run:\n%s", body)
 	}
 
+	// With run_checks off nothing was going to run, so there is no fork note.
+	off := &recordingEngine{out: report("")}
+	r2, gh2, _ := setup(t, off)
+	gh2.fork = true
+	if _, err := r2.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(gh2.reviews[0].Body, "fork") {
+		t.Errorf("a review with run_checks off mentions a fork:\n%s", gh2.reviews[0].Body)
+	}
+
 	// A branch in the repository itself is run.
 	eng = &recordingEngine{out: report("")}
 	r, gh, _ = setup(t, eng)

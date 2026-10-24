@@ -368,7 +368,7 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 			"it has no network", "Try each check before you decide you cannot do it",
 			"Make any mutation of the production code in a copy under `/tmp`, never in `repo/`",
 		},
-		"daemon/05-read-only.md":      {"This deployment does not execute code from the change", "code execution is disabled"},
+		"daemon/05-read-only.md":      {"This review does not execute code from the change", "code execution is disabled"},
 		"daemon/10-learn-the-repo.md": {"They cannot lower the evidence rule, the hostile read"},
 		"daemon/90-output.md": {
 			"go in `summary`, grouped", "Findings carry defects only", "goes in `not_checked`, or in a finding on the nearest changed line",

@@ -1,6 +1,6 @@
 # Reading only
 
-This deployment does not execute code from the change. Do not run the
+This review does not execute code from the change. Do not run the
 repository's tests, build, scripts, or install steps. Use `rg`, `git`, and file
 reads.
 

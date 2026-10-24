@@ -127,6 +127,15 @@ type cycle struct {
 	seen map[string]bool
 }
 
+// markSeen records a head as handled this cycle and reports whether it already was.
+func (c *cycle) markSeen(key string) (already bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	already = c.seen[key]
+	c.seen[key] = true
+	return already
+}
+
 func (c *cycle) update(f func(*Stats)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -193,6 +202,11 @@ func (p *Poller) PollOnce(ctx context.Context, repos []targets.Resolved) Stats {
 // it on a worker once a concurrency slot is free. The ledger checks run here,
 // on the dispatching goroutine, so workers only ever review and record.
 func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.PullRequest, c *cycle, slots chan struct{}, wg *sync.WaitGroup) {
+	key := headKey(r.FullName, pr)
+	if c.markSeen(key) {
+		// Offset pagination can list one pull request twice in a cycle.
+		return
+	}
 	c.update(func(s *Stats) { s.PRsSeen++ })
 	if pr.Draft && p.SkipDrafts {
 		c.update(func(s *Stats) { s.Drafts++ })
@@ -208,8 +222,6 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		c.update(func(s *Stats) { s.AlreadyReviewed++ })
 		return
 	}
-	key := headKey(r.FullName, pr)
-	c.update(func(*Stats) { c.seen[key] = true })
 	if n := p.failureCount(key); n >= p.maxAttempts() {
 		c.update(func(s *Stats) { s.GivenUp++ })
 		p.log().Warn("giving up on this head until it changes", "repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA, "failed_attempts", n)
@@ -325,8 +337,8 @@ func (p *Poller) noteFailure(key string) {
 	p.failures[key]++
 }
 
-// forgetUnseen drops failure counts for heads that are no longer waiting for a
-// review (reviewed, closed, or replaced by a new push), which bounds the map. It is only called after a cycle that listed every
+// forgetUnseen drops failure counts for heads that are no longer open (closed,
+// or replaced by a new push), which bounds the map. It is only called after a cycle that listed every
 // repository, so an outage cannot erase the memory.
 func (p *Poller) forgetUnseen(seen map[string]bool) {
 	p.mu.Lock()

@@ -161,8 +161,17 @@ func (a *App) resolve(ctx context.Context) ([]targets.Resolved, error) {
 	return repos, err
 }
 
-// Once runs a single polling cycle and returns what it did.
+// Once runs a single polling cycle and returns what it did. Outside a dry run
+// it holds the state-directory lock, because a daemon and a one-off run would
+// both pass the already-reviewed check and both post.
 func (a *App) Once(ctx context.Context) (poller.Stats, error) {
+	if a.opts.DryRun == nil {
+		lk, err := lock.Acquire(filepath.Join(a.stateDir, "reviewd.lock"))
+		if err != nil {
+			return poller.Stats{}, err
+		}
+		defer lk.Release()
+	}
 	repos, err := a.resolve(ctx)
 	if err != nil {
 		return poller.Stats{}, err

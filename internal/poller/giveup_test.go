@@ -96,3 +96,22 @@ func TestFailureMemoryIsKeptWhenAListingFails(t *testing.T) {
 		t.Errorf("attempts = %d, want 1: an outage must not reset the give-up memory", len(rev.jobs))
 	}
 }
+
+func TestAHeadListedTwiceInOneCycleIsReviewedOnce(t *testing.T) {
+	// GitHub's offset pagination can show one pull request on two pages when
+	// another is opened while the listing is read.
+	for _, max := range []int{1, 3} {
+		lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(7, "aaa"), pr(8, "bbb"), pr(7, "aaa")}}}
+		rev := &fakeReviewer{}
+		p := newPoller(lister, newStore(), rev)
+		p.MaxConcurrent = max
+
+		st := p.PollOnce(context.Background(), repos("o/r"))
+		if len(rev.jobs) != 2 || st.Reviewed != 2 {
+			t.Errorf("max=%d: reviews started = %d, stats = %+v; want 2 (the repeat of #7 must not be posted twice)", max, len(rev.jobs), st)
+		}
+		if st.PRsSeen != 2 {
+			t.Errorf("max=%d: PRsSeen = %d, want the repeat not counted", max, st.PRsSeen)
+		}
+	}
+}

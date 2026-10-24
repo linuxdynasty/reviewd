@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/linuxdynasty/reviewd/internal/ledger"
+	"github.com/linuxdynasty/reviewd/internal/lock"
 )
 
 func TestDryRunPrintsTheReviewAndChangesNothing(t *testing.T) {
@@ -118,5 +120,38 @@ func TestAMergedPullRequestCanBeDryRunButNeverReallyReviewed(t *testing.T) {
 	}
 	if reviews, _ := e.gh.snapshot(); len(reviews) != 0 {
 		t.Error("a review was posted to a closed pull request")
+	}
+}
+
+func TestOnceRefusesToRunBesideADaemonButDryRunMay(t *testing.T) {
+	e := newEnv(t)
+	cfg := testConfig(t, e.state, "")
+	held, err := lock.Acquire(filepath.Join(e.state, "reviewd.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+
+	a, err := New(context.Background(), cfg, e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := a.Once(context.Background()); !errors.Is(err, lock.ErrLocked) {
+		t.Errorf("Once() beside a daemon: error = %v, want ErrLocked (both would post)", err)
+	}
+	if reviews, _ := e.gh.snapshot(); len(reviews) != 0 {
+		t.Errorf("posted %d reviews despite the lock", len(reviews))
+	}
+
+	var out strings.Builder
+	e.opts.DryRun = &out
+	d, err := New(context.Background(), cfg, e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if st, err := d.Once(context.Background()); err != nil || st.Reviewed != 1 {
+		t.Errorf("dry-run Once() = %+v, %v, want it allowed: it writes nothing", st, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -216,4 +217,53 @@ func TestInstallNeverDeletesFilesItDidNotGenerate(t *testing.T) {
 			t.Error("a generated file that is no longer shipped was left behind")
 		}
 	})
+}
+
+func TestModesDoNotDependOnTheCallersUmask(t *testing.T) {
+	for _, umask := range []int{0o077, 0o000} {
+		old := syscall.Umask(umask)
+		skills, agents := t.TempDir(), t.TempDir()
+		err := Install(Options{SkillsDir: skills, AgentsDir: agents}, &bytes.Buffer{})
+		syscall.Umask(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(path string, want os.FileMode) {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != want {
+				t.Errorf("umask %04o: %s mode = %v, want %v", umask, path, info.Mode().Perm(), want)
+			}
+		}
+		check(filepath.Join(skills, Name, "SKILL.md"), 0o644)
+		check(filepath.Join(skills, Name, "references", "severity.md"), 0o644)
+		check(filepath.Join(agents, AgentName+".md"), 0o644)
+		// Directories follow the caller's umask (a restrictive one is respected),
+		// but must always be usable by the owner and never writable by others.
+		for _, d := range []string{filepath.Join(skills, Name), filepath.Join(skills, Name, "references")} {
+			info, err := os.Stat(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if perm := info.Mode().Perm(); perm&0o700 != 0o700 || perm&0o022 != 0 {
+				t.Errorf("umask %04o: directory %s mode = %v, want owner rwx and no group or world write", umask, d, perm)
+			}
+		}
+	}
+}
+
+func TestDryRunStillRefusesAHandWrittenSkill(t *testing.T) {
+	skills := t.TempDir()
+	dir := filepath.Join(skills, Name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(Options{SkillsDir: skills, DryRun: true}, &bytes.Buffer{}); err == nil {
+		t.Error("a dry run reported it would overwrite a hand-written skill, then a real run refuses: the preview lied")
+	}
 }

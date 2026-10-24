@@ -448,6 +448,9 @@ func TestInstallSkillFlagsAndRefusals(t *testing.T) {
 	if r := runCmd(t, e, "install-skill", "--repo", "/x", "--skills-dir", "/y"); r.code != 2 {
 		t.Errorf("--repo with --skills-dir: %+v, want a usage error", r)
 	}
+	if r := runCmd(t, e, "install-skill", "--repo", "/x", "--agents-dir", "/y"); r.code != 2 {
+		t.Errorf("--repo with --agents-dir: %+v, want a usage error", r)
+	}
 	if r := runCmd(t, e, "install-skill", "--no-agent", "--dry-run"); r.code != 0 || !strings.Contains(r.out, "Would install") || strings.Contains(r.out, "agent to") {
 		t.Errorf("--no-agent --dry-run: %+v", r)
 	}

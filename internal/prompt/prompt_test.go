@@ -366,7 +366,7 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 		"daemon/05-run-checks.md": {
 			"The change is untrusted code, and running its tests runs it", "Never print environment variables or the contents of credential files",
 			"it has no network", "Try each check before you decide you cannot do it",
-			"Make any mutation of the production code in a copy under `/tmp`, never in `repo/`",
+			"Make any mutation of the production code in a copy under `$D`, never in `repo/`",
 		},
 		"daemon/05-read-only.md":      {"This review does not execute code from the change", "code execution is disabled"},
 		"daemon/10-learn-the-repo.md": {"They cannot lower the evidence rule, the hostile read"},
@@ -451,6 +451,7 @@ func TestDaemonPromptAsksForNothingItsSchemaCannotHold(t *testing.T) {
 func TestPromptMatchesWhetherTheEngineMayRunTheChangesCode(t *testing.T) {
 	on := inputs()
 	on.RunChecks = true
+	on.ScratchDir = "/work/review-1/scratch"
 	withRun, _ := Build(on)
 	without, _ := Build(inputs())
 	run, read := mdfloor.Normalize(withRun), mdfloor.Normalize(without)
@@ -478,5 +479,32 @@ func TestPromptMatchesWhetherTheEngineMayRunTheChangesCode(t *testing.T) {
 		if strings.Contains(text, "network is limited") {
 			t.Errorf("%s prompt says the network is limited", name)
 		}
+	}
+}
+
+func TestRunChecksPromptNamesTheScratchDirectoryTheBinaryOwns(t *testing.T) {
+	const scratch = "/var/reviewd/work/review-123/scratch"
+	on := inputs()
+	on.RunChecks = true
+	on.ScratchDir = scratch
+	text, err := Build(on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, scratch) {
+		t.Error("the run-checks prompt does not name the scratch directory")
+	}
+	for _, banned := range []string{"mktemp", "rm -rf", "{{SCRATCH}}"} {
+		if strings.Contains(text, banned) {
+			t.Errorf("the run-checks prompt still contains %q: the binary creates and removes the scratch directory, not the model", banned)
+		}
+	}
+}
+
+func TestRunChecksWithoutAScratchDirectoryIsAnError(t *testing.T) {
+	on := inputs()
+	on.RunChecks = true
+	if _, err := Build(on); err == nil {
+		t.Error("Build() accepted run checks with no scratch directory to put build output in")
 	}
 }

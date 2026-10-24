@@ -6,6 +6,7 @@ package prompt
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -84,11 +85,18 @@ type Inputs struct {
 	// RunChecks lets the engine run the change's own tests and build in its
 	// sandbox. Off, the prompt tells it not to execute the change's code.
 	RunChecks bool
+	// ScratchDir is where a run-checks engine puts build output and caches. The
+	// caller creates it before the review and removes it after, so the engine
+	// is not trusted to clean up. Required when RunChecks is set.
+	ScratchDir string
 }
 
 // Build returns the complete prompt.
 func Build(in Inputs) (string, error) {
-	fill := strings.NewReplacer("{{REPO}}", in.Repo, "{{PR}}", strconv.Itoa(in.PR), "{{HEAD}}", in.HeadSHA)
+	if in.RunChecks && in.ScratchDir == "" {
+		return "", errors.New("prompt: running checks needs a scratch directory for build output")
+	}
+	fill := strings.NewReplacer("{{REPO}}", in.Repo, "{{PR}}", strconv.Itoa(in.PR), "{{HEAD}}", in.HeadSHA, "{{SCRATCH}}", in.ScratchDir)
 	var parts []string
 	mode := readOnly
 	if in.RunChecks {

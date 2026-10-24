@@ -165,7 +165,10 @@ Known limits, so you can decide how to run it:
 - Cleanup is best effort. A directory that an ACL forbids deleting, or one nested
   past the path limit, cannot be removed: `Sweep` moves it to `work/quarantine-*`,
   logs a warning, and retries on each start, so it stays until you remove it by
-  hand. A review killed or timed out can leave its build cache under `/tmp`. The
+  hand. Build output and caches go in a `scratch/` directory that reviewd creates
+  inside each review's workspace, so it is removed with the workspace, and by
+  the sweep at the next start if the review was killed. A process that writes
+  under `/tmp` on its own is not tracked. The
   report of what the engine changed in `repo/` does not list writes inside a
   nested repository (a gitlink), because looking there would run its configuration.
 - Prefer `token_file` over the environment variable for a daemon. A process

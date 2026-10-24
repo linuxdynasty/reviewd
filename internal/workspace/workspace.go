@@ -62,6 +62,10 @@ type Checkout struct {
 	Dir string
 	// RepoDir is the checked-out repository, inside Dir.
 	RepoDir string
+	// ScratchDir is an empty directory inside Dir for the engine's build output
+	// and caches. It goes away with the workspace: Close removes it, and Sweep
+	// removes it after a crash, so nothing depends on the model cleaning up.
+	ScratchDir string
 
 	m      *Manager
 	repo   string
@@ -143,6 +147,11 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 	if err != nil {
 		return nil, fmt.Errorf("workspace: %w", err)
 	}
+	scratch := filepath.Join(dir, "scratch")
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		_ = m.remove(dir)
+		return nil, fmt.Errorf("workspace: %w", err)
+	}
 	repoDir := filepath.Join(dir, "repo")
 	if _, err := m.run(ctx, bare, "worktree", "add", "--detach", "-q", repoDir, sha); err != nil {
 		_ = m.remove(dir)
@@ -154,7 +163,7 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 		_ = m.remove(dir)
 		return nil, fmt.Errorf("workspace: %w", err)
 	}
-	return &Checkout{Dir: dir, RepoDir: repoDir, m: m, repo: repo, url: url, bare: bare, sha: sha, gitDir: gitDir}, nil
+	return &Checkout{Dir: dir, RepoDir: repoDir, ScratchDir: scratch, m: m, repo: repo, url: url, bare: bare, sha: sha, gitDir: gitDir}, nil
 }
 
 // Close removes the workspace. It is safe to call more than once.

@@ -87,6 +87,7 @@ type extractCall struct {
 }
 
 func (c *fakeCheckout) WorkspaceDir() string { return c.dir }
+func (c *fakeCheckout) ScratchDir() string   { return filepath.Join(c.dir, "scratch") }
 func (c *fakeCheckout) Lines(p string) ([]string, bool) {
 	l, ok := c.files[p]
 	return l, ok
@@ -118,6 +119,8 @@ type fakeWorkspaces struct {
 	// modified and modifiedErr are what each checkout's Modified reports.
 	modified    []string
 	modifiedErr error
+	// lastDir is the workspace root of the latest checkout.
+	lastDir string
 }
 
 func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) (Checkout, error) {
@@ -128,6 +131,7 @@ func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) 
 	if err := os.MkdirAll(filepath.Join(dir, "repo"), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
+	w.lastDir = dir
 	return &fakeCheckout{dir: dir, closed: &w.closed, base: w.base, baseAsked: &w.baseAsked,
 		extract: w.extract, extractErr: w.extractErr, extracted: &w.extracted,
 		modified: w.modified, modifiedErr: w.modifiedErr,
@@ -475,5 +479,18 @@ func TestNothingToTrustWhenTheBaseHasNoRules(t *testing.T) {
 	}
 	if strings.Contains(gh.reviews[0].Body, "NOT_CHECKED") {
 		t.Errorf("a repository without rules is normal, but the review flags it:\n%s", gh.reviews[0].Body)
+	}
+}
+
+func TestTheEngineIsToldTheCheckoutsScratchDirectory(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, _, ws := setup(t, eng)
+	r.RunChecks = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(ws.lastDir, "scratch")
+	if !strings.Contains(eng.req.Prompt, want) {
+		t.Errorf("the prompt does not name the checkout's scratch directory %q", want)
 	}
 }

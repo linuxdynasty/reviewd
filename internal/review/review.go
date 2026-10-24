@@ -46,6 +46,9 @@ type Checkout interface {
 	// WorkspaceDir is the engine's workspace root; the repository is in its
 	// repo/ subdirectory and the packet goes in packet/.
 	WorkspaceDir() string
+	// ScratchDir is an empty directory for the engine's build output and
+	// caches. It is removed with the checkout.
+	ScratchDir() string
 	findings.Source
 	// Modified lists the paths in the checkout that differ from the reviewed
 	// commit. Findings are validated against the commit, so this is a signal for
@@ -78,6 +81,8 @@ func (w Workspaces) Checkout(ctx context.Context, repo string, pr int, sha strin
 type wsCheckout struct{ *workspace.Checkout }
 
 func (c wsCheckout) WorkspaceDir() string { return c.Dir }
+
+func (c wsCheckout) ScratchDir() string { return c.Checkout.ScratchDir }
 
 // Reviewer reviews pull requests.
 type Reviewer struct {
@@ -158,7 +163,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if r.RunChecks && pk.Pull.FromFork {
 		notes = append(notes, "This pull request comes from a fork, so its code was not run: running a stranger's code is not allowed here, and what the method asks you to run was checked by reading only.")
 	}
-	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks})
+	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks, ScratchDir: co.ScratchDir()})
 	if err != nil {
 		return poller.Result{}, err
 	}

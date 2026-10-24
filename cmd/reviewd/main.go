@@ -32,6 +32,7 @@ Commands:
   validate        check the config, token, tools and engines on this machine
   status          show whether the daemon is running and what it last did
   migrate-ledger  import the old daemon's reviewed.tsv into the ledger
+  install-skill   install the hostile-review skill and reviewer agent for Claude Code
   install-service   run the daemon in the background (launchd on macOS, systemd on Linux)
   uninstall-service stop and remove that service
   version         print the version
@@ -89,6 +90,8 @@ func run(ctx context.Context, args []string, e environment) int {
 		return runStatus(rest, e)
 	case "migrate-ledger":
 		return runMigrate(ctx, rest, e)
+	case "install-skill":
+		return runInstallSkill(rest, e)
 	case "install-service":
 		return runService(ctx, rest, e, true)
 	case "uninstall-service":

@@ -403,3 +403,68 @@ func TestDryRunFlagReachesTheAppAsDryRun(t *testing.T) {
 		t.Errorf("onceOptions(0, false) = %+v, want a real run", o)
 	}
 }
+
+func TestInstallSkillDefaultsToTheUsersClaudeDirectories(t *testing.T) {
+	home := t.TempDir()
+	r := runCmd(t, testEnv{home: home}, "install-skill")
+	if r.code != 0 {
+		t.Fatalf("install-skill: %+v", r)
+	}
+	for _, p := range []string{
+		filepath.Join(home, ".claude", "skills", "hostile-review", "SKILL.md"),
+		filepath.Join(home, ".claude", "skills", "hostile-review", "references", "severity.md"),
+		filepath.Join(home, ".claude", "agents", "hostile-reviewer.md"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
+	}
+	if !strings.Contains(r.out, "hostile-review") {
+		t.Errorf("output does not name what was installed: %q", r.out)
+	}
+}
+
+func TestInstallSkillRepoWritesTheAgentsLayout(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	if r := runCmd(t, testEnv{home: home}, "install-skill", "--repo", repo); r.code != 0 {
+		t.Fatalf("install-skill --repo: %+v", r)
+	}
+	for _, p := range []string{
+		filepath.Join(repo, ".agents", "skills", "hostile-review", "SKILL.md"),
+		filepath.Join(repo, ".agents", "agents", "hostile-reviewer.md"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Error("--repo also wrote into the home directory")
+	}
+}
+
+func TestInstallSkillFlagsAndRefusals(t *testing.T) {
+	home := t.TempDir()
+	e := testEnv{home: home}
+	if r := runCmd(t, e, "install-skill", "--repo", "/x", "--skills-dir", "/y"); r.code != 2 {
+		t.Errorf("--repo with --skills-dir: %+v, want a usage error", r)
+	}
+	if r := runCmd(t, e, "install-skill", "--no-agent", "--dry-run"); r.code != 0 || !strings.Contains(r.out, "Would install") || strings.Contains(r.out, "agent to") {
+		t.Errorf("--no-agent --dry-run: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Error("a dry run created files")
+	}
+	dir := filepath.Join(home, ".claude", "skills", "hostile-review")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("hand written"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := runCmd(t, e, "install-skill"); r.code != 1 || !strings.Contains(r.err, "--force") {
+		t.Errorf("install over a hand-written skill: %+v, want exit 1 naming --force", r)
+	}
+	if r := runCmd(t, e, "install-skill", "--force"); r.code != 0 {
+		t.Errorf("--force: %+v", r)
+	}
+}

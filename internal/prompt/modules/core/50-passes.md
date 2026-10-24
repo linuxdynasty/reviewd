@@ -56,7 +56,7 @@ not, say so in one line.
   payload size, missing pagination.
 - Locks held across I/O, contention on a shared resource, and work that
   serializes a previously parallel path.
-- A claimed speedup or saving needs the proof described in the proof module.
+- A claimed speedup or saving needs the proof described in the proof section.
 
 ## Pass 3: Reliability, concurrency, security, and workflow hygiene
 
@@ -87,4 +87,4 @@ not, say so in one line.
 ## Pass 4: Hostile read
 
 Mandatory, including for documentation-only, test-only, and configuration-only
-changes. See the hostile-read module.
+changes. See the hostile-read section.

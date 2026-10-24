@@ -221,7 +221,7 @@ func TestRepushFlagReachesThePrompt(t *testing.T) {
 	if _, err := r.Review(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(eng.req.Prompt, "re-push") {
+	if !strings.Contains(eng.req.Prompt, "This is a re-push") {
 		t.Error("re-push clause missing from the prompt")
 	}
 }

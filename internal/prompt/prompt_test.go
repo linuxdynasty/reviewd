@@ -375,8 +375,8 @@ func TestDaemonPromptAsksForNothingItsSchemaCannotHold(t *testing.T) {
 		}
 	}
 
-	// The schema grades P0 to P2 only, and has no dispositions or readiness.
-	if got := strings.Join(schema.Properties.Findings.Items.Properties["severity"].Enum, ","); got != "P0,P1,P2" {
+	// The schema grades P0 to P3, and has no dispositions or readiness.
+	if got := strings.Join(schema.Properties.Findings.Items.Properties["severity"].Enum, ","); got != "P0,P1,P2,P3" {
 		t.Fatalf("schema severities = %s; update this test with the prompt", got)
 	}
 	for _, banned := range []string{

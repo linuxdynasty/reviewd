@@ -3,10 +3,12 @@
 Report a finding only if you can fill in every field. A finding without evidence
 is an opinion and will be discarded automatically.
 
-- `severity`: `P0`, `P1`, or `P2`, graded by the severity section above. A P3
-  there (cosmetic, or a wrong figure that changes no decision) is not a finding
-  in this report: leave it out. The repository's own severity table wins if you
-  found one.
+- `severity`: `P0`, `P1`, `P2`, or `P3`, graded by the severity section above.
+  Report a P3 (cosmetic, or a wrong figure that changes no decision) with
+  severity `P3` like any other finding, with the same evidence. It never blocks,
+  and reviewd posts it in the review body, not as an inline comment. Do not leave
+  out what you noticed to make the review look clean. The repository's own
+  severity table wins if you found one.
 - `confidence`: `high` only if you read the code and are certain, `medium` if one
   link in the chain is inferred, `low` if you could not confirm it. Do not report
   a P0 or P1 you hold with low confidence; put the doubt in `not_checked`.

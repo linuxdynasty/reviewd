@@ -11,6 +11,6 @@
   "daemon/00-posture.md": "fc9cee6c9bb268baac6ae4a50ae59a74c00ae435371a3fb2cd6bfd57dbff11f8",
   "daemon/10-learn-the-repo.md": "bf119d4d036d22dcc423012177d6495ea29945dc417c7ca273322374d650a3a5",
   "daemon/20-packet.md": "1c82076a94fa297354706878d85fd73a7662213b6b432ddc20385d4c82a0ff13",
-  "daemon/80-findings.md": "129c41864e0a8cc422cc494936303e133a17cd10fade4805cf753f3fd3cc04a0",
+  "daemon/80-findings.md": "24d3be0f447e94f9d0f60fb008567a52cc2247de9197605d6f16a5b4ab72a601",
   "daemon/90-output.md": "9f79bef73347f0d1e0ff232c36f086803b5c8626c19885443e27f6703ddf97b1"
 }

@@ -385,3 +385,39 @@ func TestPostedReviewCarriesAHiddenMarkerForItsHead(t *testing.T) {
 		t.Error("markers for different heads are equal")
 	}
 }
+
+func TestBodyStatesAllFourSeverityCountsEvenWhenZero(t *testing.T) {
+	c := &fakeClient{}
+	chk := findings.Checked{
+		Inline:   []findings.Finding{finding("P1", "weak test"), finding("P2", "edge case")},
+		BodyOnly: []findings.Finding{finding("P2", "doc drift")},
+	}
+	post(t, c, report(), chk)
+	if want := "**P0** 0 · **P1** 1 · **P2** 2 · **P3** 0"; !strings.Contains(c.reviews[0].Body, want) {
+		t.Errorf("body missing the counts line %q:\n%s", want, c.reviews[0].Body)
+	}
+
+	clean := &fakeClient{}
+	post(t, clean, findings.Report{Verdict: "Sound."}, findings.Checked{})
+	if want := "**P0** 0 · **P1** 0 · **P2** 0 · **P3** 0"; !strings.Contains(clean.reviews[0].Body, want) {
+		t.Errorf("a clean review must still say its counts (a missing line reads as unknown):\n%s", clean.reviews[0].Body)
+	}
+}
+
+func TestP3sAreListedInTheBodyAndNeverBlockTheThumbsUp(t *testing.T) {
+	p3 := finding("P3", "typo in comment")
+	c := &fakeClient{}
+	res := post(t, c, report(), findings.Checked{BodyOnly: []findings.Finding{p3}})
+	body := c.reviews[0].Body
+	for _, want := range []string{"**P3** 1", "P3", "typo in comment", "does not block"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q:\n%s", want, body)
+		}
+	}
+	if len(c.reviews[0].Comments) != 0 {
+		t.Errorf("comments = %+v, want none: a P3 must not open a thread", c.reviews[0].Comments)
+	}
+	if c.reactions != 1 {
+		t.Errorf("reactions = %d, want the thumbs-up: only P3 was found (counts %+v)", c.reactions, res.Counts)
+	}
+}

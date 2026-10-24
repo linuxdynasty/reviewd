@@ -101,6 +101,10 @@ func renderFinding(f findings.Finding, withLocation bool) string {
 func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Checked) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**\n", clean(rep.Verdict))
+	// Every review states all four counts, zeros included: a missing line would
+	// read as "not counted" and not as "none found".
+	n := chk.Counts()
+	fmt.Fprintf(&b, "\n**P0** %d · **P1** %d · **P2** %d · **P3** %d\n", n.P0, n.P1, n.P2, n.P3)
 	if rep.ProofTier != "" {
 		fmt.Fprintf(&b, "\nProof tier: %s\n", clean(rep.ProofTier))
 	}
@@ -110,9 +114,23 @@ func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Chec
 			fmt.Fprintf(&b, "- %s\n", clean(s))
 		}
 	}
-	if len(loose) > 0 {
+	var graded, minor []findings.Finding
+	for _, f := range loose {
+		if f.Severity == "P3" {
+			minor = append(minor, f)
+		} else {
+			graded = append(graded, f)
+		}
+	}
+	if len(graded) > 0 {
 		b.WriteString("\n### Findings without an inline comment\n")
-		for _, f := range loose {
+		for _, f := range graded {
+			b.WriteString("\n" + renderFinding(f, true) + "\n")
+		}
+	}
+	if len(minor) > 0 {
+		b.WriteString("\n### P3 (does not block)\n")
+		for _, f := range minor {
 			b.WriteString("\n" + renderFinding(f, true) + "\n")
 		}
 	}

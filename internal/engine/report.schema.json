@@ -14,7 +14,7 @@
         "additionalProperties": false,
         "required": ["severity", "confidence", "class", "title", "file", "line", "quote", "contract", "verification", "fix"],
         "properties": {
-          "severity": {"type": "string", "enum": ["P0", "P1", "P2"]},
+          "severity": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
           "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
           "class": {"type": "string"},
           "title": {"type": "string"},

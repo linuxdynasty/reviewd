@@ -30,6 +30,6 @@
   "daemon/00-posture.md#Role and posture": 245,
   "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 164,
   "daemon/20-packet.md#Bind the packet": 166,
-  "daemon/80-findings.md#Findings: evidence or nothing": 242,
+  "daemon/80-findings.md#Findings: evidence or nothing": 268,
   "daemon/90-output.md#Output": 147
 }

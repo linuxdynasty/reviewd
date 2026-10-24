@@ -423,3 +423,18 @@ func TestMuseEngineGetsBaseBranchRulesAndTrustOnlyWhenEnabled(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRefusesAStateDirectoryThatIsTheHomeDirectoryOrContainsIt(t *testing.T) {
+	e := newEnv(t)
+	for name, dir := range map[string]string{
+		"the home directory": e.opts.Home,
+		"its parent":         filepath.Dir(e.opts.Home),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := testConfig(t, dir, "")
+			if _, err := New(context.Background(), cfg, e.opts); err == nil || !strings.Contains(err.Error(), "state_dir") {
+				t.Errorf("New() with state_dir = %s: error = %v, want a refusal naming state_dir", dir, err)
+			}
+		})
+	}
+}

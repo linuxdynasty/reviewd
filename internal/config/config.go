@@ -160,8 +160,8 @@ func (c *Config) validate() error {
 	if n := c.Defaults.ReviewTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
 		return fmt.Errorf("review_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)
 	}
-	if d := c.Defaults.StateDir; d != "~" && !strings.HasPrefix(d, "~/") && !filepath.IsAbs(d) {
-		return fmt.Errorf("state_dir = %q, must be an absolute path or start with ~/", d)
+	if d := c.Defaults.StateDir; (!strings.HasPrefix(d, "~/") && !filepath.IsAbs(d)) || filepath.Clean(strings.TrimPrefix(d, "~")) == "/" || filepath.Clean(d) == "/" {
+		return fmt.Errorf("state_dir = %q, must be a dedicated directory: absolute or starting with ~/, and neither the home directory nor the root", d)
 	}
 	if d := c.Defaults.TokenFile; d != "" && d != "~" && !strings.HasPrefix(d, "~/") && !filepath.IsAbs(d) {
 		return fmt.Errorf("token_file = %q, must be an absolute path or start with ~/", d)

@@ -101,6 +101,9 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	}
 
 	stateDir := cfg.StateDirPath(o.Home)
+	if err := checkStateDir(stateDir, o.Home); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create state directory: %w", err)
 	}
@@ -187,5 +190,16 @@ func (a *App) Daemon(ctx context.Context) error {
 		"max_concurrent_reviews", a.cfg.Defaults.MaxConcurrentReviews)
 	a.poller.Run(ctx, a.resolve, interval, refreshEvery)
 	a.opts.Log.Info("reviewd stopped")
+	return nil
+}
+
+// checkStateDir refuses a state directory that is, or contains, the home
+// directory. reviewd keeps clones, workspaces and logs there and removes
+// stale workspaces on start, so it must be a directory of its own.
+func checkStateDir(stateDir, home string) error {
+	s, h := filepath.Clean(stateDir), filepath.Clean(home)
+	if s == "/" || strings.HasPrefix(h+string(filepath.Separator), s+string(filepath.Separator)) {
+		return fmt.Errorf("state_dir %s is, or contains, the home directory; use a dedicated directory such as ~/.local/state/reviewd", stateDir)
+	}
 	return nil
 }

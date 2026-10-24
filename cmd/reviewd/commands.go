@@ -73,6 +73,7 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	engineName := fs.String("engine", "", "use this engine instead of the configured one")
 	pr := fs.Int("pr", 0, "review only this pull request number")
 	dry := fs.Bool("dry-run", false, "run the review but print it instead of posting; nothing is recorded")
+	rereview := fs.Bool("rereview", false, "review heads that already have a review, post a new one, and leave the ledger alone")
 	if fs.Parse(args) != nil {
 		return 2
 	}
@@ -97,7 +98,7 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	}
 	applyOverrides(cfg, *repo, *org, *engineName)
 
-	a, err := app.New(ctx, cfg, e.onceOptions(*pr, *dry))
+	a, err := app.New(ctx, cfg, e.onceOptions(*pr, *dry, *rereview))
 	if err != nil {
 		fmt.Fprintf(e.stderr, "reviewd: %v\n", err)
 		return 1
@@ -118,10 +119,11 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 // onceOptions are the app options for a one-off run. A dry run must reach the
 // app as DryRun, because that is the only thing standing between the operator
 // and a real review being posted.
-func (e environment) onceOptions(pr int, dry bool) app.Options {
+func (e environment) onceOptions(pr int, dry, rereview bool) app.Options {
 	opts := e.options()
 	opts.Log = slog.New(slog.NewTextHandler(e.stderr, nil))
 	opts.OnlyPR = pr
+	opts.Rereview = rereview
 	if dry {
 		opts.DryRun = e.stdout
 	}

@@ -324,3 +324,46 @@ func TestRunReportsEachCycleToOnCycle(t *testing.T) {
 		t.Errorf("cycles = %+v, want the first to review and the second to skip", got)
 	}
 }
+
+func TestRereviewReviewsAHeadThatWasAlreadyReviewedAsARepush(t *testing.T) {
+	store := newStore()
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(7, "aaa")}}}
+	rev := &fakeReviewer{result: Result{ReviewID: "42"}}
+	p := newPoller(lister, store, rev)
+	p.PollOnce(context.Background(), repos("o/r"))
+
+	p.Rereview = true
+	st := p.PollOnce(context.Background(), repos("o/r"))
+	if st.Reviewed != 1 || st.AlreadyReviewed != 0 {
+		t.Fatalf("stats = %+v, want the reviewed head reviewed again", st)
+	}
+	if len(rev.jobs) != 2 || !rev.jobs[1].Repush {
+		t.Errorf("jobs = %+v, want the second job flagged as a repush so earlier findings are checked, not repeated blindly", rev.jobs)
+	}
+	if len(store.records) != 1 {
+		t.Errorf("records = %d, want the original row left as it was", len(store.records))
+	}
+}
+
+func TestRereviewStillSkipsDraftsWhenConfigured(t *testing.T) {
+	draft := pr(8, "ddd")
+	draft.Draft = true
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {draft}}}
+	rev := &fakeReviewer{}
+	p := newPoller(lister, newStore(), rev)
+	p.Rereview = true
+	if st := p.PollOnce(context.Background(), repos("o/r")); st.Drafts != 1 || len(rev.jobs) != 0 {
+		t.Errorf("stats = %+v, jobs = %d, want the draft skipped", st, len(rev.jobs))
+	}
+}
+
+func TestRereviewWithoutThePollerFlagStillSkipsReviewedHeads(t *testing.T) {
+	store := newStore()
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(7, "aaa")}}}
+	rev := &fakeReviewer{}
+	p := newPoller(lister, store, rev)
+	p.PollOnce(context.Background(), repos("o/r"))
+	if st := p.PollOnce(context.Background(), repos("o/r")); st.AlreadyReviewed != 1 || len(rev.jobs) != 1 {
+		t.Errorf("stats = %+v, jobs = %d, want the default behavior unchanged", st, len(rev.jobs))
+	}
+}

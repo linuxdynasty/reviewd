@@ -391,7 +391,7 @@ func TestDryRunFlagReachesTheAppAsDryRun(t *testing.T) {
 	var out, errb bytes.Buffer
 	e := environment{stdout: &out, stderr: &errb, home: t.TempDir()}
 
-	o := e.onceOptions(7, true)
+	o := e.onceOptions(7, true, false)
 	if o.DryRun == nil || o.OnlyPR != 7 {
 		t.Errorf("onceOptions(7, true) = %+v, want DryRun set and OnlyPR 7", o)
 	}
@@ -399,7 +399,23 @@ func TestDryRunFlagReachesTheAppAsDryRun(t *testing.T) {
 	if out.String() != "x" {
 		t.Errorf("dry-run output goes to %q, want stdout", out.String())
 	}
-	if o := e.onceOptions(0, false); o.DryRun != nil || o.OnlyPR != 0 {
+	if o := e.onceOptions(0, false, false); o.DryRun != nil || o.OnlyPR != 0 {
 		t.Errorf("onceOptions(0, false) = %+v, want a real run", o)
+	}
+}
+
+func TestRereviewFlagReachesTheAppAndOnlyOnce(t *testing.T) {
+	e := environment{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}, home: t.TempDir()}
+	if !e.onceOptions(0, false, true).Rereview {
+		t.Error("onceOptions(.., true) did not set Rereview")
+	}
+	if e.onceOptions(0, false, false).Rereview {
+		t.Error("a plain once run asks for a re-review")
+	}
+	// The daemon must not be able to re-review everything on every cycle.
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	if r := runCmd(t, testEnv{home: home}, "daemon", "--rereview"); r.code != 2 {
+		t.Errorf("daemon --rereview: %+v, want a usage error", r)
 	}
 }

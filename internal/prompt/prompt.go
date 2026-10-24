@@ -7,7 +7,6 @@ package prompt
 import (
 	"embed"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -22,8 +21,44 @@ const (
 	packetModule = "20-packet.md"
 )
 
-//go:embed modules/*.md
+//go:embed modules/core/*.md modules/daemon/*.md
 var modules embed.FS
+
+// module is one embedded method file.
+type module struct{ dir, name string }
+
+// coreModules are the mode-neutral method, shared by the daemon prompt and the
+// interactive skill. daemonHead and daemonTail wrap them with the parts that
+// depend on the daemon's workspace layout and JSON output.
+var (
+	daemonHead  = []module{{"daemon", "00-posture.md"}, {"daemon", "10-learn-the-repo.md"}, {"daemon", "20-packet.md"}}
+	coreModules = []module{
+		{"core", "30-full-picture.md"}, {"core", "35-probes.md"}, {"core", "40-proof.md"}, {"core", "50-passes.md"},
+		{"core", "60-hostile.md"}, {"core", "70-failure-classes.md"}, {"core", "75-surfaces.md"},
+		{"core", "78-security.md"}, {"core", "85-severity.md"},
+	}
+	daemonTail = []module{{"daemon", "80-findings.md"}, {"daemon", "90-output.md"}}
+)
+
+// Module is a named piece of the review method.
+type Module struct {
+	Name string
+	Body string
+}
+
+// Core returns the mode-neutral method modules in order. The interactive skill
+// is built from them, so a change to the method reaches both modes.
+func Core() []Module {
+	out := make([]Module, 0, len(coreModules))
+	for _, m := range coreModules {
+		b, err := modules.ReadFile("modules/" + m.dir + "/" + m.name)
+		if err != nil {
+			panic("prompt: embedded module missing: " + err.Error())
+		}
+		out = append(out, Module{Name: m.name, Body: string(b)})
+	}
+	return out
+}
 
 // Rule is a repository rule file read from the base branch.
 type Rule struct {
@@ -46,25 +81,15 @@ type Inputs struct {
 
 // Build returns the complete prompt.
 func Build(in Inputs) (string, error) {
-	entries, err := modules.ReadDir("modules")
-	if err != nil {
-		return "", fmt.Errorf("prompt: %w", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-
 	fill := strings.NewReplacer("{{REPO}}", in.Repo, "{{PR}}", strconv.Itoa(in.PR), "{{HEAD}}", in.HeadSHA)
 	var parts []string
-	for _, name := range names {
-		b, err := modules.ReadFile("modules/" + name)
+	for _, m := range append(append(append([]module(nil), daemonHead...), coreModules...), daemonTail...) {
+		b, err := modules.ReadFile("modules/" + m.dir + "/" + m.name)
 		if err != nil {
 			return "", fmt.Errorf("prompt: %w", err)
 		}
 		parts = append(parts, strings.TrimSpace(fill.Replace(string(b))))
-		switch name {
+		switch m.name {
 		case learnModule:
 			// Rules are added after substitution so their text stays literal.
 			parts = append(parts, renderRules(in.Rules))

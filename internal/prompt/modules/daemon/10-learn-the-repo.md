@@ -1,4 +1,4 @@
-# Step 1: learn the repository before judging the change
+# Learn the repository before judging the change
 
 Do this first, and keep what you learn short and concrete.
 

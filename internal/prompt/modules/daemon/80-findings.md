@@ -3,10 +3,8 @@
 Report a finding only if you can fill in every field. A finding without evidence
 is an opinion and will be discarded automatically.
 
-- `severity`: **P0** is a correctness bug, data loss, a security or private-data
-  leak, a broken contract, or a deadlock. **P1** is a real risk, a missing or
-  false-green test, missing or weak proof, a performance regression, or contract
-  or documentation drift. **P2** is clarity or a non-blocking improvement. The
+- `severity`: `P0`, `P1`, or `P2`, graded by the severity section above. Use `P2`
+  for what would be P3 there: do not report cosmetic findings at all. The
   repository's own severity table wins if you found one.
 - `confidence`: `high` only if you read the code and are certain, `medium` if one
   link in the chain is inferred, `low` if you could not confirm it. Do not report

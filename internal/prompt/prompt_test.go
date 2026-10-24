@@ -16,9 +16,11 @@ func TestBuildIncludesEveryModuleInOrder(t *testing.T) {
 	}
 	last := -1
 	for _, h := range []string{
-		"# Role and posture", "# Step 1: learn the repository", "# Step 2: bind the packet",
-		"# Step 3: the full picture", "# Step 4: choose the proof tier", "# Step 5: five passes",
-		"# Step 6: the hostile read", "# Step 7: rule failure classes", "# Findings: evidence or nothing", "# Output",
+		"# Role and posture", "# Learn the repository", "# Bind the packet",
+		"# The full picture", "# Adversarial probes", "# Proof tiers", "# Five passes",
+		"# Pass 4: the hostile read", "# Failure classes", "# Surface-specific checks",
+		"# Security and abuse checklist", "# Severity, dispositions, and the merge bar",
+		"# Findings: evidence or nothing", "# Output",
 	} {
 		i := strings.Index(out, h)
 		if i < 0 {
@@ -48,10 +50,10 @@ func TestRepushClauseOnlyOnRepush(t *testing.T) {
 	in := inputs()
 	in.Repush = true
 	again, _ := Build(in)
-	if strings.Contains(first, "re-push") {
+	if strings.Contains(first, "This is a re-push") {
 		t.Error("first review carries the re-push clause")
 	}
-	if !strings.Contains(again, "re-push") || !strings.Contains(again, "prior-reviews.md") {
+	if !strings.Contains(again, "This is a re-push") || !strings.Contains(again, "prior-reviews.md") {
 		t.Error("re-push review is missing the clause pointing at earlier findings")
 	}
 }
@@ -62,7 +64,7 @@ func TestRulesComeFromTheBaseBranchBetweenLearningAndThePacket(t *testing.T) {
 	out, _ := Build(in)
 
 	rules := strings.Index(out, "Always use rg.")
-	if rules < strings.Index(out, "# Step 1") || rules > strings.Index(out, "# Step 2") {
+	if rules < strings.Index(out, "# Learn the repository") || rules > strings.Index(out, "# Bind the packet") {
 		t.Errorf("rules at %d are not between step 1 and step 2", rules)
 	}
 	for _, want := range []string{"AGENTS.md", ".reviewd.md", "Check migrations.", "base branch"} {
@@ -111,5 +113,103 @@ func TestOversizedRulesAreTruncatedAndSaySo(t *testing.T) {
 	out, _ = Build(many)
 	if n := strings.Count(out, "§") * len("§"); n > MaxRulesTotalBytes {
 		t.Errorf("%d bytes of rule text, want at most %d", n, MaxRulesTotalBytes)
+	}
+}
+
+func TestCoreModulesAreTheMethodSharedByEveryMode(t *testing.T) {
+	core := Core()
+	var names []string
+	for _, m := range core {
+		names = append(names, m.Name)
+		if strings.TrimSpace(m.Body) == "" {
+			t.Errorf("core module %s is empty", m.Name)
+		}
+		if strings.ContainsAny(m.Body, "{}") && strings.Contains(m.Body, "{{") {
+			t.Errorf("core module %s has a placeholder, so it is not mode-neutral", m.Name)
+		}
+		for _, daemonOnly := range []string{"packet/", "reviewd", "prior-reviews.md", "`repo/`"} {
+			if strings.Contains(m.Body, daemonOnly) {
+				t.Errorf("core module %s mentions %q, which exists only in the daemon's layout", m.Name, daemonOnly)
+			}
+		}
+	}
+	want := "30-full-picture.md,35-probes.md,40-proof.md,50-passes.md,60-hostile.md,70-failure-classes.md,75-surfaces.md,78-security.md,85-severity.md"
+	if strings.Join(names, ",") != want {
+		t.Errorf("core modules = %v, want %s", names, want)
+	}
+}
+
+func TestTheDaemonPromptContainsEveryCoreModuleVerbatim(t *testing.T) {
+	out, _ := Build(inputs())
+	for _, m := range Core() {
+		if !strings.Contains(out, strings.TrimSpace(m.Body)) {
+			t.Errorf("the daemon prompt does not contain core module %s verbatim: the two modes would diverge", m.Name)
+		}
+	}
+}
+
+// TestMethodCoversEveryConceptTheReferenceReviewHas guards thoroughness. The
+// concepts come from a line-by-line comparison against a mature project review
+// skill; if an edit drops one, the method got weaker and this fails.
+func TestMethodCoversEveryConceptTheReferenceReviewHas(t *testing.T) {
+	var all strings.Builder
+	for _, m := range Core() {
+		all.WriteString(m.Body)
+		all.WriteString("\n")
+	}
+	// Prose is line-wrapped, so compare with whitespace collapsed.
+	text := strings.Join(strings.Fields(strings.ToLower(all.String())), " ")
+	for concept, phrase := range map[string]string{
+		"production subject, not the helper":     "production subject",
+		"consumers outside the diff":             "outside the diff",
+		"exactly one proof tier":                 "exactly one tier",
+		"wrong tier is a finding":                "wrong tier",
+		"seeded violation for new gates":         "seeded violation",
+		"tautological guards":                    "tautological guard",
+		"mutation challenge for tests":           "mutation challenge",
+		"exit codes captured directly":           "exit codes must be captured directly",
+		"evidence must postdate the last edit":   "postdate the last edit",
+		"pass 0 scope":                           "pass 0",
+		"pass 1 correctness":                     "pass 1",
+		"pass 2 performance":                     "pass 2",
+		"pass 3 reliability and security":        "pass 3",
+		"pass 4 hostile read":                    "pass 4",
+		"path filters that cause false green":    "path filters",
+		"wording-loophole":                       "wording-loophole",
+		"scope-smuggling":                        "scope-smuggling",
+		"evidence-overclaim":                     "evidence-overclaim",
+		"false-green-proof":                      "false-green-proof",
+		"stale-diff-risk":                        "stale-diff-risk",
+		"runtime-proof-gap":                      "runtime-proof-gap",
+		"generated-drift-risk":                   "generated-drift-risk",
+		"naming a class is not clearing it":      "naming a class is not clearing it",
+		"severity by consequence not file type":  "decided by consequence, not file type",
+		"documentation as a control plane":       "control plane",
+		"disposition not-a-bug-with-evidence":    "not-a-bug-with-evidence",
+		"disposition deferred with tracking":     "deferred-to-linked-follow-up",
+		"p2 blocks when it contradicts a claim":  "contradicts a claim the change makes",
+		"p2 blocks when cheap and in the edit":   "cheap and in the same edit",
+		"derivable figures are p3":               "derivable figure",
+		"fix-induced findings converge":          "introduced by review fixes",
+		"repeat findings are escalated":          "repeat findings",
+		"multiline sweeps with positive control": "multiline matching",
+		"never suppress p3":                      "never suppress p3",
+		"concurrency proof for lock rewrites":    "concurrency proof",
+		"worst-case backlog on the built binary": "real worst-case backlog",
+		"hermetic guard for skipped proofs":      "hermetic",
+		"idempotent schema changes":              "idempotent",
+		"operator signal at 3 AM":                "3 am",
+		"injection":                              "injection",
+		"server-side request forgery":            "server-side request forgery",
+		"supply chain":                           "supply chain",
+		"text addressed to the reviewer":         "text addressed to tooling",
+		"backward compatibility and rollback":    "backward compatibility and rollback",
+		"missing context is a finding":           "missing applicable context",
+		"unexecuted advertised commands":         "executed exactly as users or ci will execute it",
+		"generated artifacts have a source":      "source of truth for derived artifacts",
+	} {
+		if !strings.Contains(text, phrase) {
+			t.Errorf("the method no longer covers %q (looked for %q)", concept, phrase)
+		}
 	}
 }

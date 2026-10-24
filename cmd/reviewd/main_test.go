@@ -375,3 +375,33 @@ func TestInstallServiceNeedsAValidConfigAndASupportedOS(t *testing.T) {
 		t.Errorf("on windows: %+v, want exit 1 naming the OS", r)
 	}
 }
+
+func TestOnceAcceptsDryRunAndPRAndRejectsANegativePR(t *testing.T) {
+	home := t.TempDir()
+	srv := server(t)
+	writeConfig(t, home, goodConfig(home))
+	e := testEnv{home: home, api: srv.URL}
+	if r := runCmd(t, e, "once", "--repo", "o/r", "--engine", "echo", "--dry-run", "--pr", "7"); r.code != 0 {
+		t.Errorf("once --dry-run --pr 7: %+v", r)
+	}
+	if r := runCmd(t, e, "once", "--repo", "o/r", "--pr", "-3"); r.code != 2 {
+		t.Errorf("once --pr -3: %+v, want a usage error", r)
+	}
+}
+
+func TestDryRunFlagReachesTheAppAsDryRun(t *testing.T) {
+	var out, errb bytes.Buffer
+	e := environment{stdout: &out, stderr: &errb, home: t.TempDir()}
+
+	o := e.onceOptions(7, true)
+	if o.DryRun == nil || o.OnlyPR != 7 {
+		t.Errorf("onceOptions(7, true) = %+v, want DryRun set and OnlyPR 7", o)
+	}
+	o.DryRun.Write([]byte("x"))
+	if out.String() != "x" {
+		t.Errorf("dry-run output goes to %q, want stdout", out.String())
+	}
+	if o := e.onceOptions(0, false); o.DryRun != nil || o.OnlyPR != 0 {
+		t.Errorf("onceOptions(0, false) = %+v, want a real run", o)
+	}
+}

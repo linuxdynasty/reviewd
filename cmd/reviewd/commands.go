@@ -63,7 +63,13 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	repo := fs.String("repo", "", "review only this repository (owner/name)")
 	org := fs.String("org", "", "review only this organization")
 	engineName := fs.String("engine", "", "use this engine instead of the configured one")
+	pr := fs.Int("pr", 0, "review only this pull request number")
+	dry := fs.Bool("dry-run", false, "run the review but print it instead of posting; nothing is recorded")
 	if fs.Parse(args) != nil {
+		return 2
+	}
+	if *pr < 0 {
+		fmt.Fprintln(e.stderr, "reviewd: --pr must be a pull request number")
 		return 2
 	}
 	if *repo != "" && *org != "" {
@@ -80,9 +86,7 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	}
 	applyOverrides(cfg, *repo, *org, *engineName)
 
-	opts := e.options()
-	opts.Log = slog.New(slog.NewTextHandler(e.stderr, nil))
-	a, err := app.New(ctx, cfg, opts)
+	a, err := app.New(ctx, cfg, e.onceOptions(*pr, *dry))
 	if err != nil {
 		fmt.Fprintf(e.stderr, "reviewd: %v\n", err)
 		return 1
@@ -98,6 +102,19 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 		return 1
 	}
 	return 0
+}
+
+// onceOptions are the app options for a one-off run. A dry run must reach the
+// app as DryRun, because that is the only thing standing between the operator
+// and a real review being posted.
+func (e environment) onceOptions(pr int, dry bool) app.Options {
+	opts := e.options()
+	opts.Log = slog.New(slog.NewTextHandler(e.stderr, nil))
+	opts.OnlyPR = pr
+	if dry {
+		opts.DryRun = e.stdout
+	}
+	return opts
 }
 
 // applyOverrides narrows or redirects a loaded config for a one-off run:

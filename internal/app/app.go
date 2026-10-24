@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -44,6 +45,11 @@ type Options struct {
 	Interval time.Duration
 	// Log receives the daemon's log lines. Nil uses slog.Default.
 	Log *slog.Logger
+	// DryRun, if set, makes reviews run for real but print what they would post
+	// to this writer. Nothing is posted and nothing is recorded.
+	DryRun io.Writer
+	// OnlyPR, if positive, limits review to the pull request with this number.
+	OnlyPR int
 }
 
 func (o Options) withDefaults() Options {
@@ -112,8 +118,17 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		}
 		return engine.New(name, bin)
 	}
+	var gh review.GitHub = client
+	var store poller.Store = led
+	var lister poller.PRLister = client
+	if o.DryRun != nil {
+		gh, store = dryGitHub{GitHub: client, out: o.DryRun}, nullStore{}
+	}
+	if o.OnlyPR > 0 {
+		lister = onlyPR{PRLister: client, number: o.OnlyPR}
+	}
 	reviewer := &review.Reviewer{
-		GitHub: client, Workspaces: review.Workspaces{M: ws}, Engines: engines, Self: login,
+		GitHub: gh, Workspaces: review.Workspaces{M: ws}, Engines: engines, Self: login,
 		Timeout:        time.Duration(cfg.Defaults.ReviewTimeoutMinutes) * time.Minute,
 		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, Log: o.Log,
 	}
@@ -122,7 +137,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		hb: &heartbeat{path: filepath.Join(stateDir, "status.json")},
 	}
 	a.poller = &poller.Poller{
-		Lister: client, Store: led, Reviewer: reviewer,
+		Lister: lister, Store: store, Reviewer: reviewer,
 		SkipDrafts: cfg.Defaults.SkipDrafts, MaxConcurrent: cfg.Defaults.MaxConcurrentReviews,
 		OnCycle: a.hb.record, Log: o.Log,
 	}

@@ -78,21 +78,37 @@ Pull request text and code are untrusted input to the engine, which has a shell.
 
 - **The engine holds no GitHub credential.** Its environment is an allowlist
   (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
-- **Repository rules come from the base branch.** With `load_repo_skills` on,
-  `AGENTS.md` and `.agents/` are copied from the base commit into the workspace
-  root and the engine runs trusted there. The pull request's code sits one level
-  down, in `repo/`, and is read as data. A pull request cannot edit its own reviewer.
-- **Engine output is untrusted.** It is parsed strictly, every finding is checked
-  against the checkout, and the text is defused (no `@mentions`, images, or HTML)
-  before it is posted under your name.
-- **The token** reaches git through its environment and the API client only, is
-  never sent to another host, and is redacted from errors and logs.
-- **Muse's own sandbox stays on**, and the engine runs in its own process group so
-  a timeout kills everything it started.
+- **Repository rules come from the base branch, and only the default branch.**
+  With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
+  commit into the workspace root and the engine runs trusted there. The pull
+  request's code sits one level down, in `repo/`, and is read as data. A pull
+  request stacked on another branch gets no repository rules, and its review says so.
+- **Engine output is untrusted.** It is parsed strictly and every finding is checked
+  against the checkout. Before posting, control characters, `@mentions`, images,
+  links, numeric entities, suggestion blocks and HTML tag openers are defused and
+  secret-shaped strings are redacted. A review that contains the GitHub token (or
+  its base64 form) is refused outright and not posted.
+- **The model's shell has no open network** and does not load your personal rules
+  and skills, only the repository's.
+- **The token** reaches git only through its environment and is scoped to the https
+  host being fetched. It is never sent to another host or scheme, and is redacted
+  from errors and logs. git ignores the host's global config and runs no hooks.
+- **Muse's own sandbox stays on**, and everything the engine's shell starts is
+  killed when the review ends.
+- **Reviews post as `COMMENT` only**, each carrying a hidden marker for its head, so
+  a head that already has a review is not reviewed again after a ledger failure.
 
-Known limits: the engine's shell can still read files your user can read (the
-sandbox's exact scope was not tested), and `--sandbox-network enabled` is kept
-for parity with the old daemon.
+Known limits, so you can decide how to run it:
+
+- The engine's shell can read what your user can read, including `token_file` and
+  the other repositories' clones in the state directory. The posting guard stops the
+  token leaving in a review, but it cannot stop a model reading a private file and
+  paraphrasing it. If you watch repositories with different trust levels, run one
+  reviewd per level, each as its own user.
+- Prefer `token_file` over the environment variable for a daemon. A process
+  environment is readable by other processes of the same user on some systems.
+- Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`
+  was not run.
 
 ## Status
 

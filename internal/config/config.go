@@ -1,0 +1,168 @@
+// Package config loads and validates the reviewd TOML configuration.
+//
+// The parser is strict: an unknown key is an error, so a typo such as
+// "exlcude" cannot silently widen what gets reviewed. Secrets never live in
+// the file. The GitHub token is read from the environment variable named by
+// Defaults.TokenEnv, and a literal "token" key is rejected as an unknown key.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// MinPollSeconds is the fastest allowed polling interval. It protects the
+// GitHub API rate limit when many repos are watched.
+const MinPollSeconds = 10
+
+// Config is the parsed reviewd configuration.
+type Config struct {
+	Defaults Defaults `toml:"defaults"`
+	Targets  []Target `toml:"targets"`
+}
+
+// Defaults holds settings that apply to every target unless the target
+// overrides them.
+type Defaults struct {
+	// PollSeconds is the pause between polling cycles.
+	PollSeconds int `toml:"poll_seconds"`
+	// Engine names the reviewer engine adapter, for example "muse".
+	Engine string `toml:"engine"`
+	// Model is the engine-specific model id. Empty means the engine default.
+	Model string `toml:"model"`
+	// SkipDrafts leaves draft pull requests unreviewed.
+	SkipDrafts bool `toml:"skip_drafts"`
+	// GitHubUser is the login the token must resolve to at startup. Empty
+	// disables the check.
+	GitHubUser string `toml:"github_user"`
+	// TokenEnv is the name of the environment variable holding the GitHub
+	// token. The token itself never appears in the config file.
+	TokenEnv string `toml:"token_env"`
+	// StateDir holds the ledger, clones, and logs.
+	StateDir string `toml:"state_dir"`
+}
+
+// Target selects what to review: exactly one of Org or Repo.
+type Target struct {
+	// Org selects every non-archived repository in the organization.
+	Org string `toml:"org"`
+	// Repo selects one repository as "owner/name".
+	Repo string `toml:"repo"`
+	// Exclude lists repository names to skip. It applies to Org targets only.
+	Exclude []string `toml:"exclude"`
+	// Engine overrides Defaults.Engine for this target.
+	Engine string `toml:"engine"`
+	// Model overrides Defaults.Model for this target.
+	Model string `toml:"model"`
+}
+
+// Effective is a target with its engine and model resolved against the
+// defaults.
+type Effective struct {
+	Target Target
+	Engine string
+	Model  string
+}
+
+func defaults() Config {
+	return Config{Defaults: Defaults{
+		PollSeconds: 90,
+		Engine:      "muse",
+		SkipDrafts:  true,
+		TokenEnv:    "GH_TOKEN",
+	}}
+}
+
+// Load reads and validates the config file at path.
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	cfg, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Parse decodes and validates TOML config data. Unknown keys are an error.
+func Parse(data []byte) (*Config, error) {
+	cfg := defaults()
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		var strict *toml.StrictMissingError
+		if errors.As(err, &strict) {
+			return nil, fmt.Errorf("unknown config key:\n%s", strict.String())
+		}
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// Effective resolves a target's engine and model against the defaults.
+func (c *Config) Effective(t Target) Effective {
+	e := Effective{Target: t, Engine: c.Defaults.Engine, Model: c.Defaults.Model}
+	if t.Engine != "" {
+		e.Engine = t.Engine
+	}
+	if t.Model != "" {
+		e.Model = t.Model
+	}
+	return e
+}
+
+func (c *Config) validate() error {
+	if c.Defaults.PollSeconds < MinPollSeconds {
+		return fmt.Errorf("poll_seconds = %d, must be at least %d", c.Defaults.PollSeconds, MinPollSeconds)
+	}
+	if strings.TrimSpace(c.Defaults.Engine) == "" {
+		return errors.New("defaults.engine must not be empty")
+	}
+	if len(c.Targets) == 0 {
+		return errors.New("config needs at least one target")
+	}
+	seen := make(map[string]bool, len(c.Targets))
+	for i, t := range c.Targets {
+		key, err := t.validate()
+		if err != nil {
+			return fmt.Errorf("targets[%d]: %w", i, err)
+		}
+		if seen[key] {
+			return fmt.Errorf("targets[%d]: duplicate target %q", i, key)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
+// validate checks one target and returns its case-folded identity key.
+func (t Target) validate() (string, error) {
+	hasOrg, hasRepo := t.Org != "", t.Repo != ""
+	if hasOrg == hasRepo {
+		return "", errors.New("set exactly one of org or repo")
+	}
+	if hasOrg {
+		if strings.ContainsAny(t.Org, "/ \t") {
+			return "", fmt.Errorf("org %q must be a bare organization name", t.Org)
+		}
+		return "org:" + strings.ToLower(t.Org), nil
+	}
+	if len(t.Exclude) > 0 {
+		return "", errors.New("exclude only applies to org targets")
+	}
+	owner, name, ok := strings.Cut(t.Repo, "/")
+	if !ok || owner == "" || name == "" || strings.ContainsAny(t.Repo, " \t") || strings.Contains(name, "/") {
+		return "", fmt.Errorf("repo %q must be in the form owner/name", t.Repo)
+	}
+	return "repo:" + strings.ToLower(t.Repo), nil
+}

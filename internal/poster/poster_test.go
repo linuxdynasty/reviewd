@@ -255,3 +255,29 @@ func TestDroppedBlockingFindingWarnsThatThereIsNoAllClear(t *testing.T) {
 		t.Errorf("body warns about a dropped P2, which blocks nothing:\n%s", c.reviews[0].Body)
 	}
 }
+
+func TestComparisonOperatorsInProseStayReadable(t *testing.T) {
+	f := finding("P1", "off by one")
+	f.Fix = "Replace `if it < 0 { continue }` with a check that i <= n and a >= b, and keep List<String>."
+	f.Contract = "Callers need a < b"
+	c := &fakeClient{}
+	post(t, c, report(), findings.Checked{Inline: []findings.Finding{f}})
+
+	body := c.reviews[0].Comments[0].Body
+	for _, want := range []string{"it < 0", "i <= n", "a >= b", "a < b"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lost %q (a code comparison turned into an entity):\n%s", want, body)
+		}
+	}
+	// Anything that could open an HTML tag, comment, or declaration is still defused.
+	g := finding("P1", "tags")
+	g.Fix = "<img src=x onerror=1> <!-- hidden --> </div> <?php ?> <a href=x>"
+	c = &fakeClient{}
+	post(t, c, report(), findings.Checked{Inline: []findings.Finding{g}})
+	out := c.reviews[0].Comments[0].Body
+	for _, bad := range []string{"<img", "<!--", "</div", "<?php", "<a "} {
+		if strings.Contains(out, bad) {
+			t.Errorf("raw HTML %q survived:\n%s", bad, out)
+		}
+	}
+}

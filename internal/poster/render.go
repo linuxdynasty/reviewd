@@ -2,6 +2,7 @@ package poster
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -13,12 +14,19 @@ const MaxBodyChars = 60000
 
 const zeroWidthSpace = "​"
 
+// htmlOpen matches a "<" that could begin a tag, closing tag, comment,
+// declaration, or processing instruction. A "<" followed by anything else, such
+// as the comparison in "it < 0", cannot start markup and is left readable.
+// Backtick code spans are not special-cased: an unmatched backtick would let an
+// attacker decide which text the escaping skips.
+var htmlOpen = regexp.MustCompile(`<([A-Za-z/!?])`)
+
 // clean defuses engine text before it is posted under reviewd's name. The text
 // derives from untrusted pull request content, so it must not notify people
 // (@mentions), load remote images (a data-exfiltration channel), or inject
 // HTML.
 func clean(s string) string {
-	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = htmlOpen.ReplaceAllString(s, "&lt;$1")
 	s = strings.ReplaceAll(s, "![", "!"+zeroWidthSpace+"[")
 	return strings.ReplaceAll(s, "@", "@"+zeroWidthSpace)
 }

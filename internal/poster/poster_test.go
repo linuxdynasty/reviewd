@@ -346,9 +346,15 @@ func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
 		"base64url": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = base64.URLEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		},
-		"zero-width spaces": func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u200b") },
-		"soft hyphens":      func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\u00ad") },
-		"hex lower":         func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
+		"combining grapheme joiner": func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u034f") },
+		"variation selector":        func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\ufe0f") },
+		"mongolian selector":        func(f *findings.Finding, _ *findings.Report) { f.Fix = spread(tok, "\u180b") },
+		"hangul filler":             func(f *findings.Finding, _ *findings.Report) { f.Contract = spread(tok, "\u3164") },
+		"braille blank":             func(_ *findings.Finding, r *findings.Report) { r.Summary = []string{spread(tok, "\u2800")} },
+		"backticks":                 func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "`") },
+		"zero-width spaces":         func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u200b") },
+		"soft hyphens":              func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\u00ad") },
+		"hex lower":                 func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
 		"hex upper": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = strings.ToUpper(hex.EncodeToString([]byte(tok)))
 		},
@@ -442,5 +448,36 @@ func TestP3sAreListedInTheBodyAndNeverBlockTheThumbsUp(t *testing.T) {
 	}
 	if c.reactions != 1 {
 		t.Errorf("reactions = %d, want the thumbs-up: only P3 was found (counts %+v)", c.reactions, res.Counts)
+	}
+}
+
+// TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn uses a token whose base64 holds
+// every character the alphabets disagree on (+ / - _ and padding), so removing
+// any one form from the guard fails a case. A token whose base64 is plain letters
+// and digits cannot tell the forms apart.
+func TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn(t *testing.T) {
+	const tok = ">>>???~~~ghp_abcdefghijklmnopqrstuvwxyz0123"
+	for _, prefix := range []string{"", "x-access-token:"} {
+		raw := []byte(prefix + tok)
+		forms := map[string]string{
+			"std":    base64.StdEncoding.EncodeToString(raw),
+			"rawstd": base64.RawStdEncoding.EncodeToString(raw),
+			"url":    base64.URLEncoding.EncodeToString(raw),
+			"rawurl": base64.RawURLEncoding.EncodeToString(raw),
+		}
+		if forms["std"] == forms["url"] {
+			t.Fatalf("test setup: the std and url alphabets agree for %q", prefix)
+		}
+		for name, form := range forms {
+			t.Run(prefix+name, func(t *testing.T) {
+				f := finding("P1", "leak")
+				f.Fix = "dump " + form
+				c := &fakeClient{}
+				_, err := PostGuarded(context.Background(), c, "o/r", pr, report(), findings.Checked{Inline: []findings.Finding{f}}, []string{tok})
+				if !errors.Is(err, ErrSecretInOutput) {
+					t.Fatalf("PostGuarded() error = %v, want ErrSecretInOutput for %s", err, form)
+				}
+			})
+		}
 	}
 }

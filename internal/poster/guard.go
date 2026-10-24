@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
-	"unicode"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
@@ -83,16 +82,18 @@ func percentEncodeAll(raw []byte, upper bool) string {
 	return b.String()
 }
 
-// squash removes the characters an engine could put between a secret's
-// characters: whitespace, hyphens, dots, underscores, and control characters.
+// squash keeps only the ASCII letters and digits of s. An engine can put almost
+// anything between a secret's characters: spaces, hyphens, dots, underscores,
+// control and format characters, combining marks, variation selectors, blank
+// Hangul or Braille cells, backticks. A list of separators to drop is always one
+// short, so the comparison goes the other way and keeps only what a token is
+// made of, on both sides.
 func squash(s string) string {
 	return strings.Map(func(r rune) rune {
-		// Format characters (zero-width space, soft hyphen, joiners) and every
-		// kind of space are invisible between a secret's characters.
-		if r == '-' || r == '.' || r == '_' || unicode.IsSpace(r) || unicode.In(r, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp) || dropControl(r) < 0 {
-			return -1
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
 		}
-		return r
+		return -1
 	}, s)
 }
 

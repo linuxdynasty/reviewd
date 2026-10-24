@@ -157,7 +157,15 @@ Known limits, so you can decide how to run it:
   anything leaving the host, but does not stop reads: that code can read any file
   your user can, including `token_file` and your SSH keys. Turn it on only for
   repositories whose authors you trust, never for ones that take pull requests from
-  strangers.
+  strangers. Off means the prompt tells the model not to run the change's code; the
+  shell is still there, so what holds is the sandbox and the closed network, not the
+  prompt.
+- Cleanup is best effort. A directory that an ACL forbids deleting, or one nested
+  past the path limit, cannot be removed: `Sweep` moves it to `work/quarantine-*`,
+  logs a warning, and retries on each start, so it stays until you remove it by
+  hand. A review killed or timed out can leave its build cache under `/tmp`. The
+  report of what the engine changed in `repo/` does not list writes inside a
+  nested repository (a gitlink), because looking there would run its configuration.
 - Prefer `token_file` over the environment variable for a daemon. A process
   environment is readable by other processes of the same user on some systems.
 - Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,5 +154,26 @@ func TestOnceRefusesToRunBesideADaemonButDryRunMay(t *testing.T) {
 	defer d.Close()
 	if st, err := d.Once(context.Background()); err != nil || st.Reviewed != 1 {
 		t.Errorf("dry-run Once() = %+v, %v, want it allowed: it writes nothing", st, err)
+	}
+}
+
+func TestADryRunKeepsItsGitCacheApartFromTheDaemons(t *testing.T) {
+	// A dry run beside a running daemon must not share git lock files with it.
+	e := newEnv(t)
+	var out strings.Builder
+	e.opts.DryRun = &out
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if st, err := a.Once(context.Background()); err != nil || st.Reviewed != 1 {
+		t.Fatalf("Once() = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "repos")); err == nil {
+		t.Error("a dry run wrote into the daemon's repository cache")
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "dry-run", "repos")); err != nil {
+		t.Errorf("a dry run did not use its own cache: %v", err)
 	}
 }

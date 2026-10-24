@@ -111,7 +111,13 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws := &workspace.Manager{Root: stateDir, Token: token, RemoteURL: o.RemoteURL}
+	// A dry run beside a running daemon must not share git's lock files with it,
+	// so it keeps its own clones.
+	wsRoot := stateDir
+	if o.DryRun != nil {
+		wsRoot = filepath.Join(stateDir, "dry-run")
+	}
+	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL}
 	engines := func(name string) (engine.Engine, error) {
 		bin := ""
 		if name == "muse" {

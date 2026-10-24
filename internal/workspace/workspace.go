@@ -155,8 +155,9 @@ func (c *Checkout) Close() {
 	})
 }
 
-// Sweep removes workspaces left behind by a crash and prunes the worktree
-// records that pointed at them. Call it at startup, while no review is running.
+// Sweep removes workspaces and git lock files left behind by a crash and prunes
+// the worktree records that pointed at them. Call it at startup, while holding
+// the state-directory lock and with no review running.
 func (m *Manager) Sweep() error {
 	work := filepath.Join(m.Root, "work")
 	entries, err := os.ReadDir(work)
@@ -174,6 +175,9 @@ func (m *Manager) Sweep() error {
 	}
 	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
 	for _, b := range bares {
+		if err := clearGitLocks(b); err != nil {
+			return fmt.Errorf("workspace: sweep: %w", err)
+		}
 		if _, err := m.run(context.Background(), b, "worktree", "prune"); err != nil {
 			return fmt.Errorf("workspace: sweep: %w", err)
 		}
@@ -265,4 +269,23 @@ func firstVerb(args []string) string {
 		}
 	}
 	return args[0]
+}
+
+// clearGitLocks removes the *.lock files a killed git process left in a bare
+// repository (shallow.lock, index.lock, ref locks). Git refuses every later
+// fetch while one exists, so a single restart mid-fetch would otherwise break
+// that repository for good. It is safe only because the caller holds the
+// single-instance lock: no other reviewd is using the cache.
+func clearGitLocks(bare string) error {
+	return filepath.WalkDir(bare, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() && strings.HasSuffix(d.Name(), ".lock") {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+		return nil
+	})
 }

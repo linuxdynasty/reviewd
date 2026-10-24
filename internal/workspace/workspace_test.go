@@ -380,3 +380,51 @@ func TestSweepRemovesOnlyReviewWorkspacesNeverTheDirectoryItself(t *testing.T) {
 		t.Errorf("Sweep left the stale review workspace: %v", err)
 	}
 }
+
+func TestSweepClearsGitLocksACrashLeftBehindSoFetchWorksAgain(t *testing.T) {
+	r := newRemote(t)
+	sha := r.commit("7", map[string]string{"a.go": "x\n"})
+	m := newManager(t, r)
+	co, err := m.Checkout(context.Background(), "o/r", 7, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	co.Close()
+
+	// A fetch killed mid-flight (a restart, a power cut) leaves these behind,
+	// and git then refuses every later fetch of that repository.
+	bare := m.bareDir("o/r")
+	stale := []string{"shallow.lock", "index.lock", "HEAD.lock", filepath.Join("refs", "reviewd", "pr", "7.lock")}
+	for _, name := range stale {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(bare, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bare, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := filepath.Join(bare, "config")
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Checkout(context.Background(), "o/r", 7, sha); err == nil {
+		t.Fatal("Checkout succeeded with a stale shallow.lock; the test would prove nothing")
+	}
+
+	if err := m.Sweep(); err != nil {
+		t.Fatalf("Sweep() error = %v", err)
+	}
+	for _, name := range stale {
+		if _, err := os.Stat(filepath.Join(bare, name)); !os.IsNotExist(err) {
+			t.Errorf("Sweep left %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("Sweep removed a file that is not a lock: %v", err)
+	}
+	co, err = m.Checkout(context.Background(), "o/r", 7, sha)
+	if err != nil {
+		t.Fatalf("Checkout after Sweep error = %v", err)
+	}
+	co.Close()
+}

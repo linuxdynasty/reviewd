@@ -1,0 +1,44 @@
+package review
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestAnUnparsableReportIsLoggedSoTheFailureCanBeDiagnosed(t *testing.T) {
+	// A long review that ends in "unexpected text after the report" cannot be
+	// diagnosed from the error alone: the output is gone once the run ends.
+	r, _, buf := leakySetup(t, &recordingEngine{out: append(report(""), "\n\nSummary of what I did: nothing else"...)})
+	_, err := r.Review(context.Background(), job)
+	if err == nil {
+		t.Fatal("Review() accepted a report followed by text")
+	}
+	log := buf.String()
+	for _, want := range []string{"engine output unusable", "output_bytes=", "Summary of what I did", "verdict"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+func TestAnUnparsableReportThatCarriesACredentialIsLoggedWithoutIt(t *testing.T) {
+	r, _, buf := leakySetup(t, &recordingEngine{out: append(report(""), (" trailing " + logToken)...)})
+	_, err := r.Review(context.Background(), job)
+	if err == nil {
+		t.Fatal("Review() accepted a report followed by text")
+	}
+	assertNoToken(t, "the log", buf.String())
+	assertNoToken(t, "the returned error", err.Error())
+	if !strings.Contains(buf.String(), "output_bytes=") {
+		t.Errorf("the log lost the size of the output:\n%s", buf.String())
+	}
+}
+
+func TestALongUnparsableReportIsLoggedOnlyInPart(t *testing.T) {
+	r, _, buf := leakySetup(t, &recordingEngine{out: append(report(""), (" " + strings.Repeat("x", 50000))...)})
+	_, _ = r.Review(context.Background(), job)
+	if n := buf.Len(); n > 4000 {
+		t.Errorf("the log took %d bytes for one failed review, want a bounded excerpt", n)
+	}
+}

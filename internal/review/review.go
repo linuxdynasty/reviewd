@@ -7,7 +7,9 @@
 package review
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -283,20 +285,42 @@ var _ poller.Reviewer = (*Reviewer)(nil)
 const excerptBytes = 600
 
 // logUnusableOutput records the start and end of engine output that did not
-// parse. A review can run for half an hour and then fail on its last bytes, and
-// the output is gone once the run ends, so the error alone cannot say whether
-// the engine added text, repeated the report or cut it short. The excerpts are
-// model output and the sandboxed shell can read the token file, so a credential
-// in either end, or split across the two, withholds both.
+// parse, and the bytes around where the first JSON value ends. A review can run
+// for half an hour and then fail, and the output is gone once the run ends, so
+// the error alone cannot say whether the engine added text, repeated the report
+// or cut it short. The ends miss text in the middle of a long output, which is
+// where a second report or a closing remark would sit. The excerpts are model
+// output and the sandboxed shell can read the token file, so a credential in
+// any of them, or split across them, withholds all of them.
 func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr error) {
 	head, tail := raw, []byte(nil)
 	if len(raw) > 2*excerptBytes {
 		head, tail = raw[:excerptBytes], raw[len(raw)-excerptBytes:]
 	}
-	headText, tailText := string(head), string(tail)
-	if poster.LeaksText(headText, r.Secrets) || poster.LeaksText(tailText, r.Secrets) || poster.LeaksText(headText+tailText, r.Secrets) {
-		headText, tailText = "(withheld: it contained a credential)", "(withheld: it contained a credential)"
+	headText, tailText, afterText := string(head), string(tail), afterFirstValue(raw)
+	const withheld = "(withheld: it contained a credential)"
+	if poster.LeaksText(headText, r.Secrets) || poster.LeaksText(tailText, r.Secrets) || poster.LeaksText(afterText, r.Secrets) ||
+		poster.LeaksText(headText+afterText+tailText, r.Secrets) {
+		headText, tailText, afterText = withheld, withheld, withheld
 	}
-	r.log().Error("engine output unusable", "repo", repo, "pr", pr, "error", parseErr.Error(), "output_bytes", len(raw),
-		"output_head", headText, "output_tail", tailText)
+	attrs := []any{"repo", repo, "pr", pr, "error", parseErr.Error(), "output_bytes", len(raw),
+		"output_head", headText, "output_tail", tailText}
+	if afterText != "" {
+		attrs = append(attrs, "output_after_report", afterText)
+	}
+	r.log().Error("engine output unusable", attrs...)
+}
+
+// afterFirstValue returns the bytes around the end of the first JSON value in
+// raw: a little before it and a bounded amount after. It returns "" when raw
+// holds no complete JSON value.
+func afterFirstValue(raw []byte) string {
+	var first json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if dec.Decode(&first) != nil {
+		return ""
+	}
+	end := int(dec.InputOffset())
+	from, to := max(end-100, 0), min(end+excerptBytes, len(raw))
+	return string(raw[from:to])
 }

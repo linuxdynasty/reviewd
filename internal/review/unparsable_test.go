@@ -60,3 +60,23 @@ func TestACredentialSplitAcrossTheHeadAndTheTailIsNotLogged(t *testing.T) {
 		t.Errorf("the log lost the size of the output:\n%s", buf.String())
 	}
 }
+
+func TestTheLogShowsWhatFollowsTheFirstReportWhenItIsFarFromBothEnds(t *testing.T) {
+	// The head and tail excerpts miss text in the middle of a long output, which
+	// is where a second report or a closing remark would sit.
+	first := `{"verdict":"` + strings.Repeat("v", 1500) + `","proof_tier":"t","summary":[],"not_checked":[],"findings":[]}`
+	raw := []byte(first + "\nSECOND-VALUE-MARKER" + strings.Repeat("x", 2000))
+	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
+	_, _ = r.Review(context.Background(), job)
+	if log := buf.String(); !strings.Contains(log, "SECOND-VALUE-MARKER") || !strings.Contains(log, "output_after_report=") {
+		t.Errorf("the log does not show what follows the first report:\n%s", log)
+	}
+}
+
+func TestACredentialRightAfterTheFirstReportIsNotLogged(t *testing.T) {
+	first := `{"verdict":"` + strings.Repeat("v", 1500) + `","proof_tier":"t","summary":[],"not_checked":[],"findings":[]}`
+	raw := []byte(first + "\n" + logToken + strings.Repeat("x", 2000))
+	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
+	_, _ = r.Review(context.Background(), job)
+	assertNoToken(t, "the log", buf.String())
+}

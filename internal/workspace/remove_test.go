@@ -336,3 +336,49 @@ func TestRemoveTreeMakesTheTreeRemovableAgainOnEveryAttempt(t *testing.T) {
 		t.Fatalf("removeTree() error = %v, want the directory made removable before the second attempt", err)
 	}
 }
+
+func TestAFileNamedAfterTheTokenDoesNotReachTheLogThroughARemovalError(t *testing.T) {
+	// The engine's shell can read the token file and create a file named after it
+	// that cannot be deleted; the removal error then names it.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	r := newRemote(t)
+	sha := r.commit("7", map[string]string{"a.go": "x\n"})
+	logs := &logBuffer{}
+	m := newManager(t, r)
+	m.Token = tok
+	m.Log = slog.New(slog.NewTextHandler(logs, nil))
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, "repo", tok), Err: syscall.EACCES}
+	}
+	co, err := m.Checkout(context.Background(), "o/r", 7, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	co.Close()
+	if strings.Contains(logs.String(), tok) {
+		t.Errorf("Close logged the token:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), co.Dir) {
+		t.Errorf("Close lost the workspace path:\n%s", logs.String())
+	}
+	m.removeAll = nil
+	_ = removeTree(co.Dir)
+}
+
+func TestSweepDoesNotLogATokenNamedFileEither(t *testing.T) {
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	logs := &logBuffer{}
+	m := &Manager{Root: t.TempDir(), Token: tok, Log: slog.New(slog.NewTextHandler(logs, nil))}
+	if err := os.MkdirAll(filepath.Join(m.Root, "work", "review-1", "repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, tok), Err: syscall.EACCES}
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), tok) {
+		t.Errorf("Sweep logged the token:\n%s", logs.String())
+	}
+}

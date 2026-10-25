@@ -73,7 +73,7 @@ func runOnce(ctx context.Context, args []string, e environment) int {
 	engineName := fs.String("engine", "", "use this engine instead of the configured one")
 	pr := fs.Int("pr", 0, "review only this pull request number")
 	dry := fs.Bool("dry-run", false, "run the review but print it instead of posting; nothing is recorded")
-	rereview := fs.Bool("rereview", false, "review heads that already have a review, post a new one, and leave the ledger alone")
+	rereview := fs.Bool("rereview", false, "review heads that already have a review and post a new one; a head the ledger has a row for keeps that row, and a head with none gets one")
 	if fs.Parse(args) != nil {
 		return 2
 	}

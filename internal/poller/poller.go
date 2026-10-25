@@ -74,10 +74,11 @@ type Poller struct {
 	Lister   PRLister
 	Store    Store
 	Reviewer Reviewer
-	// Rereview reviews a head even if the ledger says it was reviewed, and
-	// leaves the ledger as it was. It is for a one-off run (reviewd once
-	// --rereview) that wants a fresh look at every open pull request, such as
-	// after the method changed; a daemon never sets it.
+	// Rereview reviews a head even if the ledger says it was reviewed. A head
+	// the ledger has a row for keeps that row; a head with none gets one. It is
+	// for a one-off run (reviewd once --rereview) that wants a fresh look at
+	// every open pull request, such as after the method changed; a daemon never
+	// sets it.
 	Rereview bool
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool

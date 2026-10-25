@@ -50,8 +50,9 @@ type Options struct {
 	DryRun io.Writer
 	// OnlyPR, if positive, limits review to the pull request with this number.
 	OnlyPR int
-	// Rereview reviews heads that already have a review, posts a new one, and
-	// leaves the ledger alone. For a one-off run only.
+	// Rereview reviews heads that already have a review and posts a new one. A
+	// head the ledger has a row for keeps that row; a head with none gets one.
+	// For a one-off run only.
 	Rereview bool
 }
 

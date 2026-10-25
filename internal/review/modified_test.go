@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func TestReviewCapsTheChangedPathsItLogs(t *testing.T) {
 	if _, err := r.Review(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(logs.String(), "changed=25") || strings.Contains(logs.String(), ws.modified[maxLoggedPaths+4]) {
+	if !strings.Contains(logs.String(), fmt.Sprintf("changed=%d", maxLoggedPaths+5)) || strings.Contains(logs.String(), ws.modified[maxLoggedPaths+4]) {
 		t.Errorf("log %q should report the full count but name only %d paths", logs.String(), maxLoggedPaths)
 	}
 }

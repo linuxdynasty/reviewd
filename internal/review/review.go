@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/findings"
@@ -214,8 +215,12 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		"inline", len(checked.Inline), "body_only", len(checked.BodyOnly), "rejected", len(checked.Rejected),
 		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated)
 	for _, rej := range checked.Rejected {
-		r.log().Warn("finding rejected", "repo", job.Repo, "pr", pr.Number, "severity", rej.Finding.Severity,
-			"title", rej.Finding.Title, "reason", rej.Reason)
+		// The fields logged side by side read as one string, in any order.
+		sev, title, reason := rej.Finding.Severity, rej.Finding.Title, rej.Reason
+		if poster.LeaksTexts([]string{sev, title, reason}, r.Secrets) {
+			sev, title, reason = withheldText, withheldText, withheldText
+		}
+		r.log().Warn("finding rejected", "repo", job.Repo, "pr", pr.Number, "severity", sev, "title", title, "reason", reason)
 	}
 	if res.ReactionErr != nil {
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
@@ -223,8 +228,13 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	return poller.Result{ReviewID: strconv.FormatInt(res.ReviewID, 10), P0: res.Counts.P0, P1: res.Counts.P1, P2: res.Counts.P2}, nil
 }
 
-// maxLoggedPaths caps how many changed paths one warning names.
-const maxLoggedPaths = 20
+// withheldText stands in for engine text that held a credential.
+const withheldText = "(withheld: it contained a credential)"
+
+// maxLoggedPaths caps how many changed paths one warning names. It equals the
+// number of texts poster.LeaksTexts joins in every order, so the paths shown are
+// checked in any order a reader could put them side by side.
+const maxLoggedPaths = 6
 
 // warnIfModified logs when the engine, or a tool it ran, changed the checkout.
 // It never fails the review: findings are validated against the reviewed commit
@@ -251,9 +261,9 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 			shown = append(shown, p)
 		}
 	}
-	// Names printed side by side read as one string, as in the posted body.
+	// Names printed side by side read as one string, in any order.
 	list := strings.Join(shown, ", ")
-	if poster.LeaksText(list, r.Secrets) {
+	if poster.LeaksTexts(shown, r.Secrets) {
 		list, withheld = "", len(paths)
 	}
 	r.log().Warn("the engine changed the checkout; findings were still validated against the reviewed commit",
@@ -302,10 +312,20 @@ func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr e
 		head, tail = raw[:excerptBytes], raw[len(raw)-excerptBytes:]
 	}
 	headText, tailText, afterText, errText := string(head), string(tail), afterFirstValue(raw), parseErr.Error()
-	const withheld = "(withheld: it contained a credential)"
-	if poster.LeaksTexts([]string{headText, tailText, afterText, errText}, r.Secrets) {
-		headText, tailText, afterText, errText = withheld, withheld, withheld, withheld
+	errLeaks := poster.LeaksText(errText, r.Secrets)
+	if errLeaks {
 		parseErr = errors.New("findings: the engine output could not be parsed; the details were withheld because they contained a credential")
+		errText = withheldText
+	}
+	// The cause stays when only an excerpt holds the credential: the operator
+	// needs it, and it is the decoder's own text.
+	if errLeaks || poster.LeaksTexts([]string{headText, tailText, afterText, errText}, r.Secrets) {
+		headText, tailText, afterText = withheldText, withheldText, withheldText
+	}
+	// The decoder repeats the engine's text, such as a key of any length.
+	if len(errText) > excerptBytes {
+		errText = boundedText(errText, excerptBytes)
+		parseErr = errors.New(errText)
 	}
 	attrs := []any{"repo", repo, "pr", pr, "error", errText, "output_bytes", len(raw),
 		"output_head", headText, "output_tail", tailText}
@@ -314,6 +334,18 @@ func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr e
 	}
 	r.log().Error("engine output unusable", attrs...)
 	return parseErr
+}
+
+// boundedText cuts s to at most n bytes without splitting a character and marks the cut.
+func boundedText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "... (cut)"
 }
 
 // afterFirstValue returns the bytes around the end of the first JSON value in

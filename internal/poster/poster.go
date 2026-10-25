@@ -59,6 +59,12 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		req.Comments = append(req.Comments, github.ReviewComment{Path: f.File, Line: f.Line, Body: renderFinding(f, false)})
 	}
 
+	// The fields were checked above in the order the engine gave them; what a
+	// reader sees is these bytes, where other text sits between the fields.
+	if leaksRendered(req, secrets) {
+		return Result{}, ErrSecretInOutput
+	}
+
 	id, err := c.CreateReview(ctx, repo, pr.Number, req)
 	var api *github.APIError
 	if err != nil && len(req.Comments) > 0 && errors.As(err, &api) && api.Status == http.StatusUnprocessableEntity {
@@ -66,6 +72,9 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		// diff. Keep every finding by moving them into the body.
 		loose := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
 		req = github.ReviewRequest{CommitSHA: pr.HeadSHA, Body: withMarker(renderBody(rep, loose, chk), pr.HeadSHA)}
+		if leaksRendered(req, secrets) {
+			return Result{}, ErrSecretInOutput
+		}
 		id, err = c.CreateReview(ctx, repo, pr.Number, req)
 	}
 	if err != nil {
@@ -77,6 +86,17 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		res.ReactionErr = c.AddThumbsUp(ctx, repo, pr.Number)
 	}
 	return res, nil
+}
+
+// leaksRendered reports whether the review as it will be posted holds a secret:
+// the body and each inline comment, alone and read together.
+func leaksRendered(req github.ReviewRequest, secrets []string) bool {
+	texts := make([]string, 0, 1+len(req.Comments))
+	texts = append(texts, req.Body)
+	for _, c := range req.Comments {
+		texts = append(texts, c.Body)
+	}
+	return LeaksTexts(texts, secrets)
 }
 
 func withMarker(body, head string) string { return body + "\n\n" + Marker(head) + "\n" }

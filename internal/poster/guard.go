@@ -150,7 +150,11 @@ func LeaksTexts(texts []string, secrets []string) bool {
 		return false
 	}
 	if len(texts) > maxJoinedTexts {
-		return n.in(strings.Join(texts, "\n"))
+		reversed := make([]string, len(texts))
+		for i, t := range texts {
+			reversed[len(texts)-1-i] = t
+		}
+		return n.in(strings.Join(texts, "\n")) || n.in(strings.Join(reversed, "\n"))
 	}
 	return anyOrderLeaks(n, append([]string(nil), texts...), 0)
 }

@@ -3,6 +3,7 @@ package poster
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -336,6 +337,34 @@ func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
 		"base64 form": func(f *findings.Finding, _ *findings.Report) {
 			f.Fix = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		},
+		"base64 of the bare token": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.StdEncoding.EncodeToString([]byte(tok))
+		},
+		"base64 without padding": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.RawStdEncoding.EncodeToString([]byte(tok))
+		},
+		"base64url": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = base64.URLEncoding.EncodeToString([]byte("x-access-token:" + tok))
+		},
+		"combining grapheme joiner": func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u034f") },
+		"variation selector":        func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\ufe0f") },
+		"mongolian selector":        func(f *findings.Finding, _ *findings.Report) { f.Fix = spread(tok, "\u180b") },
+		"hangul filler":             func(f *findings.Finding, _ *findings.Report) { f.Contract = spread(tok, "\u3164") },
+		"braille blank":             func(_ *findings.Finding, r *findings.Report) { r.Summary = []string{spread(tok, "\u2800")} },
+		"backticks":                 func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "`") },
+		"zero-width spaces":         func(f *findings.Finding, _ *findings.Report) { f.Verification = spread(tok, "\u200b") },
+		"soft hyphens":              func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "\u00ad") },
+		"hex lower":                 func(f *findings.Finding, _ *findings.Report) { f.Fix = "dump " + hex.EncodeToString([]byte(tok)) },
+		"hex upper": func(f *findings.Finding, _ *findings.Report) {
+			f.Fix = strings.ToUpper(hex.EncodeToString([]byte(tok)))
+		},
+		"percent lower":      func(f *findings.Finding, _ *findings.Report) { f.Verification = percentEncode(tok, false) },
+		"percent upper":      func(f *findings.Finding, _ *findings.Report) { f.Verification = percentEncode(tok, true) },
+		"spaces":             func(f *findings.Finding, _ *findings.Report) { f.Verification = "tok: " + spread(tok, " ") },
+		"hyphens":            func(_ *findings.Finding, r *findings.Report) { r.Verdict = spread(tok, "-") },
+		"dots":               func(_ *findings.Finding, r *findings.Report) { r.Summary = []string{spread(tok, ".")} },
+		"underscores":        func(_ *findings.Finding, r *findings.Report) { r.NotChecked = []string{spread(tok, "_")} },
+		"control characters": func(f *findings.Finding, _ *findings.Report) { f.Contract = spread(tok, "\x00") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, rep := finding("P1", "leak"), report()
@@ -383,5 +412,74 @@ func TestPostedReviewCarriesAHiddenMarkerForItsHead(t *testing.T) {
 	}
 	if Marker("a") == Marker("b") {
 		t.Error("markers for different heads are equal")
+	}
+}
+
+func TestBodyStatesAllFourSeverityCountsEvenWhenZero(t *testing.T) {
+	c := &fakeClient{}
+	chk := findings.Checked{
+		Inline:   []findings.Finding{finding("P1", "weak test"), finding("P2", "edge case")},
+		BodyOnly: []findings.Finding{finding("P2", "doc drift")},
+	}
+	post(t, c, report(), chk)
+	if want := "**P0** 0 · **P1** 1 · **P2** 2 · **P3** 0"; !strings.Contains(c.reviews[0].Body, want) {
+		t.Errorf("body missing the counts line %q:\n%s", want, c.reviews[0].Body)
+	}
+
+	clean := &fakeClient{}
+	post(t, clean, findings.Report{Verdict: "Sound."}, findings.Checked{})
+	if want := "**P0** 0 · **P1** 0 · **P2** 0 · **P3** 0"; !strings.Contains(clean.reviews[0].Body, want) {
+		t.Errorf("a clean review must still say its counts (a missing line reads as unknown):\n%s", clean.reviews[0].Body)
+	}
+}
+
+func TestP3sAreListedInTheBodyAndNeverBlockTheThumbsUp(t *testing.T) {
+	p3 := finding("P3", "typo in comment")
+	c := &fakeClient{}
+	res := post(t, c, report(), findings.Checked{BodyOnly: []findings.Finding{p3}})
+	body := c.reviews[0].Body
+	for _, want := range []string{"**P3** 1", "P3", "typo in comment", "does not block"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q:\n%s", want, body)
+		}
+	}
+	if len(c.reviews[0].Comments) != 0 {
+		t.Errorf("comments = %+v, want none: a P3 must not open a thread", c.reviews[0].Comments)
+	}
+	if c.reactions != 1 {
+		t.Errorf("reactions = %d, want the thumbs-up: only P3 was found (counts %+v)", c.reactions, res.Counts)
+	}
+}
+
+// TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn checks that a token's base64 is
+// refused in every alphabet, padded or not, with and without the git prefix. It
+// uses a token whose base64 holds the characters the alphabets disagree on. The
+// guard now compares letters and digits only, so the four alphabets reduce to
+// the same needle and the separate forms are redundant; this test pins the
+// behavior, not each form.
+func TestEachBase64AlphabetOfATokenIsRefusedOnItsOwn(t *testing.T) {
+	const tok = ">>>???~~~ghp_abcdefghijklmnopqrstuvwxyz0123"
+	for _, prefix := range []string{"", "x-access-token:"} {
+		raw := []byte(prefix + tok)
+		forms := map[string]string{
+			"std":    base64.StdEncoding.EncodeToString(raw),
+			"rawstd": base64.RawStdEncoding.EncodeToString(raw),
+			"url":    base64.URLEncoding.EncodeToString(raw),
+			"rawurl": base64.RawURLEncoding.EncodeToString(raw),
+		}
+		if forms["std"] == forms["url"] {
+			t.Fatalf("test setup: the std and url alphabets agree for %q", prefix)
+		}
+		for name, form := range forms {
+			t.Run(prefix+name, func(t *testing.T) {
+				f := finding("P1", "leak")
+				f.Fix = "dump " + form
+				c := &fakeClient{}
+				_, err := PostGuarded(context.Background(), c, "o/r", pr, report(), findings.Checked{Inline: []findings.Finding{f}}, []string{tok})
+				if !errors.Is(err, ErrSecretInOutput) {
+					t.Fatalf("PostGuarded() error = %v, want ErrSecretInOutput for %s", err, form)
+				}
+			})
+		}
 	}
 }

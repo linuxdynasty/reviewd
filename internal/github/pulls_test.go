@@ -18,7 +18,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,"state":"closed","merged":true,
 			"changed_files":3,"additions":40,"deletions":5,
-			"head":{"sha":"headsha","ref":"feature"},"base":{"sha":"basesha","ref":"main"},
+			"head":{"sha":"headsha","ref":"feature","repo":{"id":9,"full_name":"O/R"}},"base":{"sha":"basesha","ref":"main","repo":{"id":9,"full_name":"o/r"}},
 			"user":{"login":"someone"}}`)
 	}))
 	got, err := c.GetPull(context.Background(), "o/r", 7)
@@ -210,5 +210,47 @@ func TestDefaultBranchReadsTheRepository(t *testing.T) {
 	got, err := c.DefaultBranch(context.Background(), "o/r")
 	if err != nil || got != "trunk" {
 		t.Errorf("DefaultBranch() = %q, %v, want trunk", got, err)
+	}
+}
+
+func TestGetPullSaysWhetherTheBranchIsInAnotherRepository(t *testing.T) {
+	for name, tc := range map[string]struct {
+		head     string
+		wantFork bool
+	}{
+		"same repository":                {`{"sha":"h","repo":{"id":9,"full_name":"o/r"}}`, false},
+		"same repository, renamed":       {`{"sha":"h","repo":{"id":9,"full_name":"o/renamed"}}`, false},
+		"a fork":                         {`{"sha":"h","repo":{"id":10,"full_name":"stranger/r"}}`, true},
+		"a fork with the same full name": {`{"sha":"h","repo":{"id":10,"full_name":"o/r"}}`, true},
+		"a deleted fork (null repo)":     {`{"sha":"h","repo":null}`, true},
+		"no repo field at all":           {`{"sha":"h"}`, true},
+		"a repo with no id":              {`{"sha":"h","repo":{"full_name":"o/r"}}`, true},
+		"a repo with a zero id":          {`{"sha":"h","repo":{"id":0,"full_name":"o/r"}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, `{"number":7,"title":"t","state":"open","head":`+tc.head+`,"base":{"sha":"b","ref":"main","repo":{"id":9,"full_name":"o/r"}},"user":{"login":"u"}}`)
+			}))
+			got, err := c.GetPull(context.Background(), "o/r", 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.FromFork != tc.wantFork {
+				t.Errorf("FromFork = %v, want %v: only the same repository id is the same repository, and an unknown source counts as a fork", got.FromFork, tc.wantFork)
+			}
+		})
+	}
+}
+
+func TestGetPullWithAnEmptyBaseRepositoryIsAFork(t *testing.T) {
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"number":7,"title":"t","state":"open","head":{"sha":"h","repo":{}},"base":{"sha":"b","ref":"main","repo":{}},"user":{"login":"u"}}`)
+	}))
+	got, err := c.GetPull(context.Background(), "o/r", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.FromFork {
+		t.Error("two empty repositories compared equal, so a pull request of unknown origin would have its code run")
 	}
 }

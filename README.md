@@ -2,8 +2,10 @@
 
 A daemon that reviews GitHub pull requests the way a hostile, careful reviewer
 would. It reads the repository first, maps what a change touches, checks the
-pull request's claims against the code, and posts inline P0/P1/P2 findings that
-each carry the code they are about and how they were verified.
+pull request's claims against the code, and posts findings graded P0 to P3 that
+each carry the code they are about and how they were verified. Every review states
+its four counts; P0 to P2 findings are inline comments, and a P3 (which never
+blocks) is listed in the review body so it cannot open a thread that blocks a merge.
 
 It watches one repository, a list of them, or a whole organization. It is one
 static binary and one TOML file, and it installs as a launchd (macOS) or systemd
@@ -17,14 +19,19 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
 2. For a new head it checks out the pull request into a throwaway worktree and
    collects a packet: the description, diff, CI results, and earlier review
    threads. reviewd fetches all of it, so the engine needs no GitHub token.
-3. It builds a prompt from ten embedded method modules (learn the repo, bind the
-   packet, trace the change through its callers, choose a proof tier, five
-   passes, a hostile read, failure classes, evidence rules, output contract) and
-   the repository's own rules from the **base branch**.
-4. It runs the engine (Muse by default) read-only, with its answer shaped by a
+3. It builds a prompt from the embedded method (learn the repo, bind the packet,
+   trace the change through its callers, choose a proof tier, five passes,
+   adversarial probes, a hostile read, failure classes, security checks, severity
+   rules, evidence rules, output contract) and the repository's own rules from
+   the **base branch**. The same method is what the `hostile-review` skill
+   teaches (see below).
+4. It runs the engine (Muse by default) with its file-write tool off and its shell
+   sandboxed (the shell can still write the workspace and `/tmp`), with its answer shaped by a
    JSON schema.
 5. It validates every finding. One is posted only if it is complete, its path is
-   inside the checkout, and its quoted code is really near the cited line.
+   inside the checkout, and its quoted code is really near the cited line in the
+   reviewed commit (read from git, not from the working tree the engine can write;
+   a changed working tree is logged as a warning).
    Findings that fail are dropped, and a dropped P0 or P1 withholds the all-clear.
 6. It posts one `COMMENT` review (never an approval or a request for changes), and
    adds a thumbs-up when nothing blocking was found.
@@ -61,10 +68,45 @@ On a headless Linux host also run `loginctl enable-linger $USER` once.
 | `status` | Running or not, last cycle, reviews recorded. Reads files only. |
 | `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |
 | `install-service` / `uninstall-service` | Manage the background service. `--dry-run` prints without changing anything. |
+| `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent. `--repo DIR` (an existing repository: `.agents/skills`, `.agents/agents`), or `--skills-dir` / `--agents-dir` (default `~/.claude/skills` and `~/.claude/agents`), `--no-agent`, `--force`, `--dry-run`. |
 
 Exit codes: `0` success, `1` the work failed, `2` bad usage or configuration.
+A flag that takes a value must be given one: an empty value, or a value that
+starts with a dash, is a usage error, and so is a stray word after the flags.
+
+`install-skill` never deletes a file it did not generate, never follows or
+replaces a symlink, and checks everything before it changes anything.
+`--dry-run` prints what would be written and changes nothing. Without `--force`
+it refuses a skill, a file inside it, or an agent that carries no `reviewd`
+marker. With `--force` it replaces only the files it ships, and still refuses a
+symlink or a directory in the way.
 Every command takes `--config`; the default is `$REVIEWD_CONFIG`, then
 `~/.config/reviewd/config.toml`.
+
+## The hostile-review skill and reviewer agent
+
+The method the daemon sends to its engine is also packaged for interactive use,
+in any project: a `hostile-review` skill and a read-only `hostile-reviewer` agent.
+Install them once per machine with `reviewd install-skill`.
+
+The skill learns a project's own rules and review skills first and applies them
+on top of the baseline method. The project wins where it speaks, except for a
+short list of rules that never bend (no changes to the code or pull request
+while reviewing, untrusted text stays untrusted, no approval from intent). Run
+the final review before a PR in a fresh context with the `hostile-reviewer` agent.
+
+The method text lives in `internal/prompt/modules/core` and is copied verbatim
+into the skill, so the daemon and the skill cannot drift. Tests fail if a section
+of the method is deleted or gutted, if a severity or a "must" or "never" changes,
+if a pinned rule is reworded, or if the wording of any method file changes (a content hash). The hash is a
+tripwire for review: it makes an edit to the method a visible diff in `testdata`,
+and it cannot tell a weakening from a clarification, so a person still has to
+read that diff. It ignores letter case, emphasis and code ticks, and it covers
+the Markdown files only; the few sentences that live in Go source are guarded by
+tests that pin their meaning. Changing the method on
+purpose means re-recording with
+`go test ./internal/prompt ./internal/skill -update-method-floor` and
+regenerating this repository's copy with `reviewd install-skill --repo .`.
 
 ## Configuration
 
@@ -84,17 +126,21 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   request's code sits one level down, in `repo/`, and is read as data. A pull
   request stacked on another branch gets no repository rules, and its review says so.
 - **Engine output is untrusted.** It is parsed strictly and every finding is checked
-  against the checkout. Before posting, control characters, `@mentions`, images,
+  against the reviewed commit. Before posting, control characters, `@mentions`, images,
   links, numeric entities, suggestion blocks and HTML tag openers are defused and
   secret-shaped strings are redacted. A review that contains the GitHub token (or
-  its base64 form) is refused outright and not posted.
-- **The model's shell has no open network** and does not load your personal rules
-  and skills, only the repository's.
+  its base64, hex, percent-encoded or separator-split form) is refused outright and not
+  posted. A private-key block is redacted through its END marker.
+- **The model's shell runs with `--sandbox-network restricted`** and does not load
+  your personal rules and skills, only the repository's. Muse's default network mode
+  is an open proxy: a probe through it reached the internet and a listener on the
+  host, so the flag matters.
 - **The token** reaches git only through its environment and is scoped to the https
   host being fetched. It is never sent to another host or scheme, and is redacted
   from errors and logs. git ignores the host's global config and runs no hooks.
-- **Muse's own sandbox stays on**, and everything the engine's shell starts is
-  killed when the review ends.
+- **Muse's own sandbox stays on**: its shell can write only to the workspace and
+  `/tmp`. The engine's process group is killed when the review ends, but a process
+  that starts its own session (`setsid`) can outlive it.
 - **Reviews post as `COMMENT` only**, each carrying a hidden marker for its head, so
   a head that already has a review is not reviewed again after a ledger failure.
 
@@ -105,6 +151,26 @@ Known limits, so you can decide how to run it:
   token leaving in a review, but it cannot stop a model reading a private file and
   paraphrasing it. If you watch repositories with different trust levels, run one
   reviewd per level, each as its own user.
+- **`run_checks` runs the pull request's code.** It is off by default. When it is on,
+  the engine runs the change's own tests and build inside Muse's sandbox, which stops
+  writes outside the workspace and `/tmp` and (with the restricted network) stops
+  anything leaving the host, but does not stop reads: that code can read any file
+  your user can, including `token_file` and your SSH keys. Turn it on only for
+  repositories whose authors you trust. It never applies to a pull request from a
+  fork (anyone can open one): that review is told not to run the code and says why.
+  A branch in the repository itself is run, so anyone with write access can run
+  code on this host through a pull request. Off means the prompt tells the model not to run the change's code; the
+  shell is still there, so what holds is the sandbox and the closed network, not the
+  prompt.
+- Cleanup is best effort. A directory that an ACL forbids deleting, or one nested
+  past the path limit, cannot be removed: `Sweep` moves it to `work/quarantine-*`,
+  logs a warning, and retries on each start, so it stays until you remove it by
+  hand. Build output and caches go in a `scratch/` directory that reviewd creates
+  inside each review's workspace, so it is removed with the workspace, and by
+  the sweep at the next start if the review was killed. A process that writes
+  under `/tmp` on its own is not tracked. The
+  report of what the engine changed in `repo/` does not list writes inside a
+  nested repository (a gitlink), because looking there would run its configuration.
 - Prefer `token_file` over the environment variable for a daemon. A process
   environment is readable by other processes of the same user on some systems.
 - Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`

@@ -69,14 +69,17 @@ type Echo struct{ Report []byte }
 // Review returns the canned report.
 func (e Echo) Review(context.Context, Request) ([]byte, error) { return e.Report, nil }
 
-// Muse runs the Muse CLI headless in read-only mode.
+// Muse runs the Muse CLI headless with its file-write tool disabled and its
+// shell sandboxed. The shell can still write the workspace and /tmp.
 type Muse struct {
 	// Bin is the muse executable. Empty means "muse" from PATH.
 	Bin string
 }
 
-// Review runs `muse exec` and returns its stdout. The workspace is read-only
-// and Muse's shell sandbox stays on. The workspace is trusted, so Muse loads its
+// Review runs `muse exec` and returns its stdout. The model's file-write tool is
+// disabled, Muse's shell sandbox stays on, and the shell's network is
+// restricted. The shell can still write the workspace and /tmp, so nothing the
+// engine leaves in the workspace is trusted afterwards. The workspace is trusted, so Muse loads its
 // rules and skills, only if the caller says everything at its root came from
 // the base branch (Request.TrustWorkspace); the pull request's own files sit in
 // a subdirectory and are read as data.
@@ -106,6 +109,9 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		"--reasoning-effort", effort,
 		"--workspace", req.Workspace,
 		"--disable-write", "--disable-approval", "--user-input-auto-resolve",
+		// The default sandbox network is an open proxy. Anything the model's
+		// shell can read, it could send out.
+		"--sandbox-network", "restricted",
 		"--no-foreign-personal-context", "--parallel-tool-calls", "--no-session-log",
 		"--output-schema", schemaFile,
 		"--prompt-file", promptFile)
@@ -121,7 +127,9 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	cmd.Env = engineEnv()
 	cmd.Dir = req.Workspace
 	// Run in its own process group and kill the whole group on cancel, so a
-	// shell the model started cannot outlive a timed-out review.
+	// shell the model started cannot outlive a timed-out review. This reaches
+	// processes in that group only: one that calls setsid starts its own group
+	// and survives (a known limit, see the README).
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
@@ -132,8 +140,8 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	err = cmd.Run()
-	// Whatever the model's shell started must not outlive the review, however
-	// it ended. The group is already gone after a normal exit; this is a no-op then.
+	// Kill what is still in the engine's process group, however the run ended.
+	// The group is already gone after a normal exit; this is a no-op then.
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}

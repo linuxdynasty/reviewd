@@ -3,11 +3,12 @@
 Report a finding only if you can fill in every field. A finding without evidence
 is an opinion and will be discarded automatically.
 
-- `severity`: **P0** is a correctness bug, data loss, a security or private-data
-  leak, a broken contract, or a deadlock. **P1** is a real risk, a missing or
-  false-green test, missing or weak proof, a performance regression, or contract
-  or documentation drift. **P2** is clarity or a non-blocking improvement. The
-  repository's own severity table wins if you found one.
+- `severity`: `P0`, `P1`, `P2`, or `P3`, graded by the severity section above.
+  Report a P3 (cosmetic, or a wrong figure that changes no decision) with
+  severity `P3` like any other finding, with the same evidence. It never blocks,
+  and reviewd posts it in the review body, not as an inline comment. Do not leave
+  out what you noticed to make the review look clean. The repository's own
+  severity table wins if you found one.
 - `confidence`: `high` only if you read the code and are certain, `medium` if one
   link in the chain is inferred, `low` if you could not confirm it. Do not report
   a P0 or P1 you hold with low confidence; put the doubt in `not_checked`.
@@ -23,5 +24,6 @@ is an opinion and will be discarded automatically.
 - `fix`: the smallest concrete change that resolves it.
 
 Do not report style preferences the repository does not enforce. Do not repeat a
-problem that `prior-reviews.md` shows was resolved. A P2 is advisory unless it
-contradicts something the change itself claims.
+problem that `prior-reviews.md` shows was resolved. A P2 blocks only under the
+merge bar in the severity section (it contradicts a claim the change makes, or it
+is cheap and in the same edit); otherwise it is advisory.

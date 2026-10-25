@@ -8,6 +8,7 @@ package review
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -46,7 +47,14 @@ type Checkout interface {
 	// WorkspaceDir is the engine's workspace root; the repository is in its
 	// repo/ subdirectory and the packet goes in packet/.
 	WorkspaceDir() string
+	// ScratchDir is an empty directory for the engine's build output and
+	// caches. It is removed with the checkout.
+	ScratchDir() string
 	findings.Source
+	// Modified lists the paths in the checkout that differ from the reviewed
+	// commit. Findings are validated against the commit, so this is a signal for
+	// the operator, not an input to validation.
+	Modified(ctx context.Context) ([]string, error)
 	ReadBase(ctx context.Context, baseSHA string, paths []string) (map[string]string, error)
 	// ExtractBase copies paths from the base commit into the workspace root and
 	// returns those that existed there.
@@ -75,6 +83,8 @@ type wsCheckout struct{ *workspace.Checkout }
 
 func (c wsCheckout) WorkspaceDir() string { return c.Dir }
 
+func (c wsCheckout) ScratchDir() string { return c.Checkout.ScratchDir }
+
 // Reviewer reviews pull requests.
 type Reviewer struct {
 	GitHub     GitHub
@@ -88,6 +98,8 @@ type Reviewer struct {
 	// LoadRepoSkills copies the base branch's rules and skills into the
 	// workspace root and has the engine load them.
 	LoadRepoSkills bool
+	// RunChecks lets the engine run the change's own tests and build.
+	RunChecks bool
 	// SkipIfPosted makes Review return the existing review instead of reviewing
 	// again when reviewd already posted one for this head. It covers a review
 	// that posted but whose ledger write failed. A dry run leaves it off.
@@ -146,7 +158,13 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 			}
 		}
 	}
-	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList})
+	// Running the change's code is for branches in the repository itself, which
+	// only people with write access can push. A fork can come from anyone.
+	runChecks := r.RunChecks && !pk.Pull.FromFork
+	if r.RunChecks && pk.Pull.FromFork {
+		notes = append(notes, "This pull request comes from a fork, so its code was not run: running a stranger's code is not allowed here, and what the method asks you to run was checked by reading only.")
+	}
+	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks, ScratchDir: co.ScratchDir()})
 	if err != nil {
 		return poller.Result{}, err
 	}
@@ -167,8 +185,14 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	defer cancel()
 	raw, err := eng.Review(ectx, engine.Request{Workspace: co.WorkspaceDir(), Prompt: text, Model: job.Model, TrustWorkspace: trust})
 	if err != nil {
+		// The engine's error carries the tail of its stderr, which the sandboxed
+		// shell can fill with a file it was able to read.
+		if poster.LeaksText(err.Error(), r.Secrets) {
+			err = errors.New("engine failed; its message was withheld because it contained a credential")
+		}
 		return poller.Result{}, err
 	}
+	r.warnIfModified(ctx, co, job.Repo, pr.Number)
 	rep, err := findings.Parse(raw)
 	if err != nil {
 		return poller.Result{}, err
@@ -195,6 +219,43 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
 	}
 	return poller.Result{ReviewID: strconv.FormatInt(res.ReviewID, 10), P0: res.Counts.P0, P1: res.Counts.P1, P2: res.Counts.P2}, nil
+}
+
+// maxLoggedPaths caps how many changed paths one warning names.
+const maxLoggedPaths = 20
+
+// warnIfModified logs when the engine, or a tool it ran, changed the checkout.
+// It never fails the review: findings are validated against the reviewed commit
+// and not the working tree, and honest tooling (gofmt -w, go generate, a
+// lockfile update) rewrites files.
+func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string, pr int) {
+	paths, err := co.Modified(ctx)
+	if err != nil {
+		r.log().Warn("could not check whether the engine changed the checkout", "repo", repo, "pr", pr, "error", err)
+		return
+	}
+	if len(paths) == 0 {
+		return
+	}
+	// A path is engine-controlled: a file named after a credential it read would
+	// be logged whole, so such a path is left out and counted instead.
+	var shown []string
+	withheld := 0
+	for _, p := range paths {
+		switch {
+		case poster.LeaksText(p, r.Secrets):
+			withheld++
+		case len(shown) < maxLoggedPaths:
+			shown = append(shown, p)
+		}
+	}
+	// Names printed side by side read as one string, as in the posted body.
+	list := strings.Join(shown, ", ")
+	if poster.LeaksText(list, r.Secrets) {
+		list, withheld = "", len(paths)
+	}
+	r.log().Warn("the engine changed the checkout; findings were still validated against the reviewed commit",
+		"repo", repo, "pr", pr, "changed", len(paths), "paths", list, "withheld", withheld)
 }
 
 // alreadyPosted finds a review by self carrying this head's marker. The marker

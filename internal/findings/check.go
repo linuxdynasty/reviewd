@@ -44,8 +44,9 @@ type Checked struct {
 	Rejected []Rejection
 }
 
-// Counts is the number of accepted findings per severity.
-type Counts struct{ P0, P1, P2 int }
+// Counts is the number of accepted findings per severity. P3 findings are
+// posted in the review body and never block.
+type Counts struct{ P0, P1, P2, P3 int }
 
 // Counts tallies the accepted findings.
 func (c Checked) Counts() Counts {
@@ -58,6 +59,8 @@ func (c Checked) Counts() Counts {
 			n.P1++
 		case "P2":
 			n.P2++
+		case "P3":
+			n.P3++
 		}
 	}
 	return n
@@ -98,7 +101,9 @@ func Check(r Report, diff DiffIndex, src Source) Checked {
 			continue
 		}
 		seen[key] = true
-		kept = append(kept, candidate{f, diff.Has(f.File, f.Line)})
+		// A P3 never becomes an inline comment: an open review thread can block a
+		// merge, and a P3 never blocks.
+		kept = append(kept, candidate{f, f.Severity != "P3" && diff.Has(f.File, f.Line)})
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].f.Severity < kept[j].f.Severity })
 	for i, c := range kept {
@@ -117,9 +122,9 @@ func Check(r Report, diff DiffIndex, src Source) Checked {
 // invalid returns why f cannot be posted, or "" if it can.
 func invalid(f Finding, src Source) string {
 	switch f.Severity {
-	case "P0", "P1", "P2":
+	case "P0", "P1", "P2", "P3":
 	default:
-		return fmt.Sprintf("severity %q is not P0, P1 or P2", f.Severity)
+		return fmt.Sprintf("severity %q is not P0, P1, P2 or P3", f.Severity)
 	}
 	switch f.Confidence {
 	case "high", "medium", "low":

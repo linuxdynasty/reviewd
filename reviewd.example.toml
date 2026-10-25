@@ -25,6 +25,14 @@ skip_drafts = true
 # request, so an author cannot rewrite how their own change is reviewed.
 load_repo_skills = true
 
+# Let the engine run the pull request's own tests and build, so a review can say
+# "I ran it" and not only "I read it". This executes code the author wrote, inside
+# Muse's sandbox: writes outside the workspace and /tmp are blocked and the network
+# is closed, but the code can still READ any file your user can (token_file, SSH
+# keys). Enable it only for repositories whose authors you trust. A pull request
+# from a fork is never run, whatever this says.
+run_checks = false
+
 # Stop an engine run that takes longer than this (1-240).
 review_timeout_minutes = 30
 

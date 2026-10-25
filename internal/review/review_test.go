@@ -27,6 +27,8 @@ type fakeGitHub struct {
 	existing []github.Review
 	// branch is the repository's default branch; empty means "main".
 	branch string
+	// fork makes the pull request come from another repository.
+	fork bool
 }
 
 func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
@@ -37,7 +39,7 @@ func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
 }
 
 func (g *fakeGitHub) GetPull(context.Context, string, int) (github.PullDetail, error) {
-	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", Author: "a"}, BaseSHA: "b" + strings.Repeat("0", 39)}, nil
+	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", Author: "a"}, BaseSHA: "b" + strings.Repeat("0", 39), FromFork: g.fork}, nil
 }
 func (g *fakeGitHub) GetDiff(context.Context, string, int) (string, error) { return g.diff, g.diffErr }
 func (g *fakeGitHub) ListFiles(context.Context, string, int) ([]github.File, error) {
@@ -73,6 +75,9 @@ type fakeCheckout struct {
 	extract    []string
 	extractErr error
 	extracted  *extractCall
+	// modified and modifiedErr are what Modified reports.
+	modified    []string
+	modifiedErr error
 }
 
 type extractCall struct {
@@ -82,6 +87,7 @@ type extractCall struct {
 }
 
 func (c *fakeCheckout) WorkspaceDir() string { return c.dir }
+func (c *fakeCheckout) ScratchDir() string   { return filepath.Join(c.dir, "scratch") }
 func (c *fakeCheckout) Lines(p string) ([]string, bool) {
 	l, ok := c.files[p]
 	return l, ok
@@ -95,6 +101,9 @@ func (c *fakeCheckout) ExtractBase(_ context.Context, sha string, paths []string
 	c.extracted.calls++
 	return c.extract, c.extractErr
 }
+func (c *fakeCheckout) Modified(context.Context) ([]string, error) {
+	return c.modified, c.modifiedErr
+}
 func (c *fakeCheckout) Close() { *c.closed++ }
 
 type fakeWorkspaces struct {
@@ -107,6 +116,11 @@ type fakeWorkspaces struct {
 	extract    []string
 	extractErr error
 	extracted  extractCall
+	// modified and modifiedErr are what each checkout's Modified reports.
+	modified    []string
+	modifiedErr error
+	// lastDir is the workspace root of the latest checkout.
+	lastDir string
 }
 
 func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) (Checkout, error) {
@@ -117,8 +131,10 @@ func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) 
 	if err := os.MkdirAll(filepath.Join(dir, "repo"), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
+	w.lastDir = dir
 	return &fakeCheckout{dir: dir, closed: &w.closed, base: w.base, baseAsked: &w.baseAsked,
 		extract: w.extract, extractErr: w.extractErr, extracted: &w.extracted,
+		modified: w.modified, modifiedErr: w.modifiedErr,
 		files: map[string][]string{"a.go": {"package a", "var added = 2", "var also = 3"}}}, nil
 }
 
@@ -221,7 +237,7 @@ func TestRepushFlagReachesThePrompt(t *testing.T) {
 	if _, err := r.Review(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(eng.req.Prompt, "re-push") {
+	if !strings.Contains(eng.req.Prompt, "This is a re-push") {
 		t.Error("re-push clause missing from the prompt")
 	}
 }
@@ -319,6 +335,62 @@ func TestEngineIsStoppedAtTheTimeout(t *testing.T) {
 	}
 }
 
+func TestRunChecksReachesThePrompt(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		eng := &recordingEngine{out: report("")}
+		r, _, _ := setup(t, eng)
+		r.RunChecks = on
+		if _, err := r.Review(context.Background(), job); err != nil {
+			t.Fatal(err)
+		}
+		hasRun := strings.Contains(eng.req.Prompt, "GOCACHE=$D")
+		if hasRun != on {
+			t.Errorf("RunChecks=%v but the prompt invites running code = %v", on, hasRun)
+		}
+	}
+}
+
+func TestAForkNeverGetsItsCodeRunEvenWhenRunChecksIsOn(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, gh, _ := setup(t, eng)
+	r.RunChecks = true
+	gh.fork = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(eng.req.Prompt, "GOCACHE=$D") {
+		t.Error("the engine was invited to run a fork's code: anyone can open one")
+	}
+	if !strings.Contains(eng.req.Prompt, "does not execute code from the change") {
+		t.Error("the fork's review was not given the read-only instructions")
+	}
+	if body := gh.reviews[0].Body; !strings.Contains(body, "NOT_CHECKED") || !strings.Contains(body, "fork") {
+		t.Errorf("the review does not say why the code was not run:\n%s", body)
+	}
+
+	// With run_checks off nothing was going to run, so there is no fork note.
+	off := &recordingEngine{out: report("")}
+	r2, gh2, _ := setup(t, off)
+	gh2.fork = true
+	if _, err := r2.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(gh2.reviews[0].Body, "fork") {
+		t.Errorf("a review with run_checks off mentions a fork:\n%s", gh2.reviews[0].Body)
+	}
+
+	// A branch in the repository itself is run.
+	eng = &recordingEngine{out: report("")}
+	r, gh, _ = setup(t, eng)
+	r.RunChecks = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(eng.req.Prompt, "GOCACHE=$D") {
+		t.Error("a same-repository branch was not given the run-checks instructions")
+	}
+}
+
 func TestTruncatedDiffIsDeclaredNotChecked(t *testing.T) {
 	eng := &recordingEngine{out: report("")}
 	r, gh, _ := setup(t, eng)
@@ -407,5 +479,18 @@ func TestNothingToTrustWhenTheBaseHasNoRules(t *testing.T) {
 	}
 	if strings.Contains(gh.reviews[0].Body, "NOT_CHECKED") {
 		t.Errorf("a repository without rules is normal, but the review flags it:\n%s", gh.reviews[0].Body)
+	}
+}
+
+func TestTheEngineIsToldTheCheckoutsScratchDirectory(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, _, ws := setup(t, eng)
+	r.RunChecks = true
+	if _, err := r.Review(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(ws.lastDir, "scratch")
+	if !strings.Contains(eng.req.Prompt, want) {
+		t.Errorf("the prompt does not name the checkout's scratch directory %q", want)
 	}
 }

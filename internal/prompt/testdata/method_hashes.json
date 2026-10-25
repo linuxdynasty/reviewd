@@ -1,0 +1,18 @@
+{
+  "core/30-full-picture.md": "8bae60fd66ad881712e93a75d41e2f860ea48bdc618e454eadc7d096cff9aba4",
+  "core/35-probes.md": "a3e55384b068f9fcca9f4658477edf249e6e3cbbe223c4f921a4f21d6f03b374",
+  "core/40-proof.md": "952797dce6a90e90bebec86bf794bc7a6687c7182c0ef5443efb9ef9f5c9d12a",
+  "core/50-passes.md": "f34d15a67445c78a89867cf24c71135c37eb9c4f6bd53612bbda5b371dab0bc4",
+  "core/60-hostile.md": "7daf0fa5734cb91a9896d23b8d1c13358f2c1e07c0d4a517da93cedf9c69caa8",
+  "core/70-failure-classes.md": "2625c03a110742607f12bbcd0bffc0b72ccd7eb7d84339c59ad1ebc5145b84a5",
+  "core/75-surfaces.md": "4caa2cde0d9cfab575580d384f22e0d73d7415f4d2d47e63bcf9bdca92e7875f",
+  "core/78-security.md": "a5b17dbc960ef0ab96b91b2131581cec3c84d9730aff7da2115588dc9fc675ed",
+  "core/85-severity.md": "3dc7c01ed3ab8cdb4d64283fe8cf8ce7cc724eef675329b5c4fef50a43d009a3",
+  "daemon/00-posture.md": "7d15e060b18bc4cc3c65096794aa393b3e619b6ad60bd4be7952b29bf09918af",
+  "daemon/05-read-only.md": "dcb1d549810918448398d30ba7216e378b379702c9d18886923405e228bec01a",
+  "daemon/05-run-checks.md": "743e19f62e7c911192d44c461e57ceb46dfdff9c1a8654a51ccdbd9682a593f0",
+  "daemon/10-learn-the-repo.md": "c503b112735a293a3fdc29a30becae5dffc717296a8affe3824a222e7f609f56",
+  "daemon/20-packet.md": "1c82076a94fa297354706878d85fd73a7662213b6b432ddc20385d4c82a0ff13",
+  "daemon/80-findings.md": "24d3be0f447e94f9d0f60fb008567a52cc2247de9197605d6f16a5b4ab72a601",
+  "daemon/90-output.md": "15f7bc7c6c09f7aceedb96b37365caa5f2a73157a37eab38c7960b5e36eedbcb"
+}

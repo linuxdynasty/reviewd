@@ -117,7 +117,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if o.DryRun != nil {
 		wsRoot = filepath.Join(stateDir, "dry-run")
 	}
-	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL}
+	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL, Log: o.Log}
 	engines := func(name string) (engine.Engine, error) {
 		bin := ""
 		if name == "muse" {
@@ -139,7 +139,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	reviewer := &review.Reviewer{
 		GitHub: gh, Workspaces: review.Workspaces{M: ws}, Engines: engines, Self: login,
 		Timeout:        time.Duration(cfg.Defaults.ReviewTimeoutMinutes) * time.Minute,
-		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, Log: o.Log,
+		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, RunChecks: cfg.Defaults.RunChecks, Log: o.Log,
 		// A dry run reviews even a head that already has a review; a real run
 		// does not post a second one.
 		SkipIfPosted: o.DryRun == nil,

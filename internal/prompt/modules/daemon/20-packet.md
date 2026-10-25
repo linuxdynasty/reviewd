@@ -1,12 +1,17 @@
-# Step 2: bind the packet
+# Bind the packet
 
 Read everything in `packet/` before forming an opinion.
 
 - Confirm what you are reviewing: base and head commits, target branch, the files
   changed, and the author's stated purpose and acceptance criteria.
 - Re-measure every figure the description quotes (file counts, line counts,
-  commit ids, test counts) against `pr.md`'s measured totals and the diff. A
-  mismatch is at least a P2 and a P1 if a decision rests on it.
+  commit ids, test counts) against `pr.md`'s measured totals and the diff. Grade
+  a mismatch by the severity section below: a count that changes no decision is
+  not worth reporting, and a figure a decision rests on, such as a claim that a
+  proof ran, is graded by that consequence.
+- Check the stated purpose, acceptance criteria, and what is declared out of
+  scope in the description against what the diff actually does. Treat each claim
+  the description makes as unproven until you have matched it to the code.
 - Read `checks.md`. A failing or pending check is evidence, not noise. A check
   that did not run on a changed path is a coverage gap worth naming.
 - Read `prior-reviews.md`. If reviewd or anyone else raised a problem earlier,

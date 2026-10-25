@@ -65,6 +65,9 @@ func TestMuseRunsReadOnlyInTheWorkspaceWithTheSchema(t *testing.T) {
 	for _, want := range []string{
 		"exec", "--provider meta", "--model muse-test-1", "--workspace " + ws,
 		"--disable-write", "--disable-approval", "--user-input-auto-resolve", "--no-session-log",
+		// The default network mode is an open proxy: code the model runs could send
+		// out anything it can read. Restricted closes it.
+		"--sandbox-network restricted",
 		"PROMPT: review this <carefully>",
 	} {
 		if !strings.Contains(got, want) {
@@ -194,8 +197,10 @@ func TestMuseDoesNotOpenTheNetworkOrLoadThePersonalContextOfTheMachine(t *testin
 		t.Fatal(err)
 	}
 	got := readLog(t, log)
-	if strings.Contains(got, "--sandbox-network") {
-		t.Errorf("the model's shell was given an open network, which is a way to send out anything it can read:\n%s", got)
+	// Muse's default mode is an open proxy (a probe reached the internet and a
+	// loopback listener through it), so leaving the flag out is not "no network".
+	if !strings.Contains(got, "--sandbox-network restricted") {
+		t.Errorf("the model's shell was not given the restricted network, which is the only way to stop it sending out anything it can read:\n%s", got)
 	}
 	if !strings.Contains(got, "--no-foreign-personal-context") {
 		t.Errorf("the owner's personal rules and skills would load into a session whose output is posted:\n%s", got)

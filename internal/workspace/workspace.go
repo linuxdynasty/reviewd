@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,8 +47,13 @@ type Manager struct {
 	RemoteURL func(repo string) string
 	// FetchDepth is how much history to fetch for the head. Zero means 100.
 	FetchDepth int
+	// Log receives warnings about workspaces that could not be removed. Nil
+	// uses slog.Default.
+	Log *slog.Logger
 
-	locks sync.Map // lowercase repo -> *sync.Mutex
+	// removeAll deletes a workspace tree. Nil means removeTree; tests replace it.
+	removeAll func(path string) error
+	locks     sync.Map // lowercase repo -> *sync.Mutex
 }
 
 // Checkout is a pull request head checked out for one review.
@@ -56,12 +62,18 @@ type Checkout struct {
 	Dir string
 	// RepoDir is the checked-out repository, inside Dir.
 	RepoDir string
+	// ScratchDir is an empty directory inside Dir for the engine's build output
+	// and caches. It goes away with the workspace: Close removes it, and Sweep
+	// removes it after a crash, so nothing depends on the model cleaning up.
+	ScratchDir string
 
-	m    *Manager
-	repo string
-	url  string
-	bare string
-	once sync.Once
+	m      *Manager
+	repo   string
+	url    string
+	bare   string
+	sha    string // the reviewed head
+	gitDir string // git's administrative directory for the worktree, outside Dir
+	once   sync.Once
 }
 
 func (m *Manager) gitBin() string {
@@ -135,12 +147,23 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 	if err != nil {
 		return nil, fmt.Errorf("workspace: %w", err)
 	}
+	scratch := filepath.Join(dir, "scratch")
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		_ = m.remove(dir)
+		return nil, fmt.Errorf("workspace: %w", err)
+	}
 	repoDir := filepath.Join(dir, "repo")
 	if _, err := m.run(ctx, bare, "worktree", "add", "--detach", "-q", repoDir, sha); err != nil {
-		_ = os.RemoveAll(dir)
+		_ = m.remove(dir)
 		return nil, err
 	}
-	return &Checkout{Dir: dir, RepoDir: repoDir, m: m, repo: repo, url: url, bare: bare}, nil
+	gitDir, err := worktreeGitDir(repoDir)
+	if err != nil {
+		_, _ = m.run(ctx, bare, "worktree", "remove", "--force", repoDir)
+		_ = m.remove(dir)
+		return nil, fmt.Errorf("workspace: %w", err)
+	}
+	return &Checkout{Dir: dir, RepoDir: repoDir, ScratchDir: scratch, m: m, repo: repo, url: url, bare: bare, sha: sha, gitDir: gitDir}, nil
 }
 
 // Close removes the workspace. It is safe to call more than once.
@@ -150,7 +173,9 @@ func (c *Checkout) Close() {
 		mu.Lock()
 		defer mu.Unlock()
 		_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
-		_ = os.RemoveAll(c.Dir)
+		if err := c.m.remove(c.Dir); err != nil {
+			c.m.log().Warn("workspace not removed; it stays on disk until the next daemon start", "path", c.Dir, "error", err)
+		}
 		_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
 	})
 }
@@ -165,12 +190,14 @@ func (m *Manager) Sweep() error {
 		return fmt.Errorf("workspace: sweep: %w", err)
 	}
 	for _, e := range entries {
-		// Only what Checkout creates: a state directory that happens to hold
-		// other files under work/ must not lose them.
-		if e.IsDir() && strings.HasPrefix(e.Name(), "review-") {
-			if err := os.RemoveAll(filepath.Join(work, e.Name())); err != nil {
-				return fmt.Errorf("workspace: sweep: %w", err)
-			}
+		// Only what Checkout creates, and what this sweep renamed: a state
+		// directory that happens to hold other files under work/ must not lose
+		// them. One stuck directory must not stop the daemon from starting.
+		switch {
+		case e.IsDir() && strings.HasPrefix(e.Name(), "review-"):
+			m.sweepOne(work, e.Name(), true)
+		case e.IsDir() && strings.HasPrefix(e.Name(), quarantinePrefix):
+			m.sweepOne(work, e.Name(), false)
 		}
 	}
 	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
@@ -183,6 +210,45 @@ func (m *Manager) Sweep() error {
 		}
 	}
 	return nil
+}
+
+// quarantinePrefix names a workspace Sweep could not remove and moved aside.
+const quarantinePrefix = "quarantine-"
+
+// sweepOne removes work/name. If it cannot, it logs why and, when quarantine is
+// true, renames the directory so a later start retries it; a failure to do even
+// that is logged too. It never returns an error because a daemon that refuses
+// to start over one stuck directory is worse than a directory left on disk.
+func (m *Manager) sweepOne(work, name string, quarantine bool) {
+	path := filepath.Join(work, name)
+	err := m.remove(path)
+	if err == nil {
+		return
+	}
+	if !quarantine {
+		m.log().Warn("quarantined workspace still cannot be removed", "path", path, "error", err)
+		return
+	}
+	dest := filepath.Join(work, quarantinePrefix+name)
+	if rerr := os.Rename(path, dest); rerr != nil {
+		m.log().Warn("stale workspace cannot be removed or moved aside; continuing", "path", path, "error", err, "rename_error", rerr)
+		return
+	}
+	m.log().Warn("stale workspace cannot be removed; moved aside to retry at the next start", "path", path, "quarantined", dest, "error", err)
+}
+
+func (m *Manager) remove(path string) error {
+	if m.removeAll != nil {
+		return m.removeAll(path)
+	}
+	return removeTree(path)
+}
+
+func (m *Manager) log() *slog.Logger {
+	if m.Log != nil {
+		return m.Log
+	}
+	return slog.Default()
 }
 
 // run executes git, with gitDir as --git-dir when not empty, and returns its

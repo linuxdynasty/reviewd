@@ -62,7 +62,7 @@ func TestCheckRejectsFindingsWithoutEvidence(t *testing.T) {
 		mutate func(*Finding)
 		reason string
 	}{
-		{"bad severity", func(f *Finding) { f.Severity = "P3" }, "severity"},
+		{"bad severity", func(f *Finding) { f.Severity = "P4" }, "severity"},
 		{"bad confidence", func(f *Finding) { f.Confidence = "certain" }, "confidence"},
 		{"no title", func(f *Finding) { f.Title = " " }, "title"},
 		{"no quote", func(f *Finding) { f.Quote = "" }, "quote"},
@@ -197,5 +197,27 @@ func TestCheckRejectsControlCharactersInPathsAndOversizedOrMissingClass(t *testi
 	f.Class = " "
 	if got := check(f); len(got.Rejected) != 1 || !strings.Contains(got.Rejected[0].Reason, "class") {
 		t.Errorf("blank class: %+v", got)
+	}
+}
+
+func TestP3IsAcceptedCountedAndNeverInline(t *testing.T) {
+	p3 := good()
+	p3.Severity, p3.Title = "P3", "typo in a comment"
+	got := check(p3, good())
+	if c := got.Counts(); c.P3 != 1 || c.P1 != 1 {
+		t.Errorf("counts = %+v, want P1=1 P3=1", c)
+	}
+	// A P3 on a diff line would open a review thread, and an open thread can
+	// block a merge, so it goes in the body even though its line is in the diff.
+	for _, f := range got.Inline {
+		if f.Severity == "P3" {
+			t.Errorf("P3 became an inline comment: %+v", f)
+		}
+	}
+	if len(got.BodyOnly) != 1 || got.BodyOnly[0].Severity != "P3" {
+		t.Errorf("BodyOnly = %+v, want the P3", got.BodyOnly)
+	}
+	if got.RejectedBlocking() != 0 {
+		t.Error("a P3 must never count as blocking")
 	}
 }

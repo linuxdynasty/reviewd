@@ -71,6 +71,11 @@ type Poller struct {
 	Lister   PRLister
 	Store    Store
 	Reviewer Reviewer
+	// Rereview reviews a head even if the ledger says it was reviewed, and
+	// leaves the ledger as it was. It is for a one-off run (reviewd once
+	// --rereview) that wants a fresh look at every open pull request, such as
+	// after the method changed; a daemon never sets it.
+	Rereview bool
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool
 	// MaxConcurrent caps how many reviews run at once. Zero or less means 1.
@@ -218,7 +223,7 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		p.log().Error("ledger lookup failed", "repo", r.FullName, "pr", pr.Number, "error", err)
 		return
 	}
-	if done {
+	if done && !p.Rereview {
 		c.update(func(s *Stats) { s.AlreadyReviewed++ })
 		return
 	}
@@ -268,6 +273,14 @@ func (p *Poller) review(ctx context.Context, job Job, c *cycle) {
 		if !p.noteRateLimit(c, err) {
 			p.noteFailure(headKey(job.Repo, pr))
 		}
+		return
+	}
+	if p.Rereview {
+		// The head already has its row. Writing nothing keeps the first
+		// review as the record and the daemon's skip of this head intact.
+		c.update(func(s *Stats) { s.Reviewed++ })
+		log.Info("re-review posted; ledger unchanged", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2,
+			"duration", time.Since(began).Round(time.Millisecond).String())
 		return
 	}
 	err = p.Store.Record(ctx, ledger.Entry{

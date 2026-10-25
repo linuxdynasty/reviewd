@@ -63,7 +63,7 @@ On a headless Linux host also run `loginctl enable-linger $USER` once.
 | Command | What it does |
 |---|---|
 | `daemon` | Poll until stopped. One daemon per state directory. |
-| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`. |
+| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (post a fresh review on heads that already have one, and leave the ledger alone; stop the daemon first, since `once` takes the state lock). |
 | `validate` | Check this machine can run the config. Exit 1 on any failure. |
 | `status` | Running or not, last cycle, reviews recorded. Reads files only. |
 | `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |

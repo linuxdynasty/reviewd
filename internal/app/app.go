@@ -50,6 +50,9 @@ type Options struct {
 	DryRun io.Writer
 	// OnlyPR, if positive, limits review to the pull request with this number.
 	OnlyPR int
+	// Rereview reviews heads that already have a review, posts a new one, and
+	// leaves the ledger alone. For a one-off run only.
+	Rereview bool
 }
 
 func (o Options) withDefaults() Options {
@@ -141,8 +144,8 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		Timeout:        time.Duration(cfg.Defaults.ReviewTimeoutMinutes) * time.Minute,
 		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, RunChecks: cfg.Defaults.RunChecks, Log: o.Log,
 		// A dry run reviews even a head that already has a review; a real run
-		// does not post a second one.
-		SkipIfPosted: o.DryRun == nil,
+		// does not post a second one unless a re-review was asked for.
+		SkipIfPosted: o.DryRun == nil && !o.Rereview,
 		Secrets:      []string{token},
 	}
 	a := &App{
@@ -151,6 +154,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	}
 	a.poller = &poller.Poller{
 		Lister: lister, Store: store, Reviewer: reviewer,
+		Rereview:   o.Rereview,
 		SkipDrafts: cfg.Defaults.SkipDrafts, MaxConcurrent: cfg.Defaults.MaxConcurrentReviews,
 		OnCycle: a.hb.record, Log: o.Log,
 	}

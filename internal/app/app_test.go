@@ -422,3 +422,25 @@ func TestAReviewThatWouldPublishTheTokenIsNeverPosted(t *testing.T) {
 		t.Errorf("ledger rows = %d, want 0", got)
 	}
 }
+
+func TestRereviewPostsAgainOnAHeadThatAlreadyHasAReviewAndLeavesTheLedgerAlone(t *testing.T) {
+	e := newEnv(t)
+	e.gh.reviewsJSON = `[{"id":31,"state":"COMMENTED","body":"earlier\n\n<!-- reviewd:head=` + e.gh.headSHA + ` -->","commit_id":"` + e.gh.headSHA + `","user":{"login":"reviewd-bot"}}]`
+	// Without the option the marker makes the review a skip (the test above).
+	e.opts.Rereview = true
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	st, err := a.Once(context.Background())
+	if err != nil || st.Reviewed != 1 {
+		t.Fatalf("Once() = %+v, %v", st, err)
+	}
+	if reviews, _ := e.gh.snapshot(); len(reviews) != 1 {
+		t.Errorf("posted %d reviews, want 1: a re-review must not be skipped for the earlier marker", len(reviews))
+	}
+	if got := ledgerTotal(t, e.state); got != 0 {
+		t.Errorf("ledger rows = %d, want none written: the head's first review stays the record", got)
+	}
+}

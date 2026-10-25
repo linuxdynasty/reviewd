@@ -133,3 +133,10 @@ func TestDryRunWithPRReviewsExactlyThatPullRequestWithoutWriting(t *testing.T) {
 		t.Errorf("writes = %d, output:\n%s", writes, out)
 	}
 }
+
+func TestRereviewFlagStillPostsTheReview(t *testing.T) {
+	out, writes := runOnceE2E(t, "--rereview")
+	if writes != 2 {
+		t.Errorf("writes = %d, want 2 (review + reaction); output:\n%s", writes, out)
+	}
+}

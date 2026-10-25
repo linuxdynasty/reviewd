@@ -3,11 +3,27 @@ package poster
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"html"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
+
+// fragmentLen is how many consecutive letters and digits of a secret, in any of
+// its forms, count as a leak on their own. A reader who gets two or more runs of
+// this length can rebuild the secret, whatever order or markup they come in, so
+// the check does not depend on the pieces sitting next to each other. Eight
+// characters of a random token are about 47 bits, so ordinary text does not
+// contain them by chance. Pieces shorter than this are not found on their own;
+// they are found only when they sit together, in order or reversed.
+const fragmentLen = 8
 
 // leakNeedles holds every form of the known secrets that the guard refuses.
 type leakNeedles struct {
@@ -20,11 +36,39 @@ type leakNeedles struct {
 	// (reviewd drops control characters before posting, so a secret split by them
 	// would be posted whole).
 	squashed []string
+	// fragments are every fragmentLen-long run of each squashed form, and of each
+	// squashed form reversed.
+	fragments map[string]struct{}
 }
 
-// newLeakNeedles builds the needle forms for secrets once. It returns nil when
-// there is nothing to look for.
+// needleCache holds built needles by secret, because the log guard asks for
+// them on every record.
+var (
+	needleMu    sync.Mutex
+	needleCache = map[string]*leakNeedles{}
+)
+
+// maxCachedNeedles bounds needleCache; a daemon has one secret.
+const maxCachedNeedles = 32
+
+// newLeakNeedles returns the needle forms for secrets, built once. It returns
+// nil when there is nothing to look for.
 func newLeakNeedles(secrets []string) *leakNeedles {
+	key := strings.Join(secrets, "\x00")
+	needleMu.Lock()
+	defer needleMu.Unlock()
+	if n, ok := needleCache[key]; ok {
+		return n
+	}
+	n := buildLeakNeedles(secrets)
+	if len(needleCache) >= maxCachedNeedles {
+		clear(needleCache)
+	}
+	needleCache[key] = n
+	return n
+}
+
+func buildLeakNeedles(secrets []string) *leakNeedles {
 	direct, squashed := map[string]bool{}, map[string]bool{}
 	n := &leakNeedles{}
 	for _, s := range secrets {
@@ -68,7 +112,32 @@ func newLeakNeedles(secrets []string) *leakNeedles {
 	if len(n.direct) == 0 {
 		return nil
 	}
+	n.fragments = map[string]struct{}{}
+	for _, q := range n.squashed {
+		addFragments(n.fragments, q)
+		addFragments(n.fragments, reverseString(q))
+	}
 	return n
+}
+
+// addFragments adds every fragmentLen-long run of q to set, or q itself when it
+// is shorter.
+func addFragments(set map[string]struct{}, q string) {
+	if len(q) <= fragmentLen {
+		set[q] = struct{}{}
+		return
+	}
+	for i := 0; i+fragmentLen <= len(q); i++ {
+		set[q[i:i+fragmentLen]] = struct{}{}
+	}
+}
+
+func reverseString(s string) string {
+	b := []byte(s)
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
 }
 
 // percentEncodeAll encodes every byte as %XX, which is what an encoder that
@@ -103,20 +172,116 @@ func squash(s string) string {
 	}, s)
 }
 
-// in reports whether text contains any needle form.
+// in reports whether text contains any needle form, or a fragment of one. The
+// text is checked as it is and with its HTML entities and JSON escapes decoded,
+// because what GitHub renders and what a reader copies is the decoded form.
 func (n *leakNeedles) in(text string) bool {
-	for _, d := range n.direct {
-		if strings.Contains(text, d) {
-			return true
+	for _, v := range decodedForms(text) {
+		for _, d := range n.direct {
+			if strings.Contains(v, d) {
+				return true
+			}
 		}
-	}
-	sq := squash(text)
-	for _, d := range n.squashed {
-		if strings.Contains(sq, d) {
-			return true
+		sq := squash(norm.NFKC.String(v))
+		for _, d := range n.squashed {
+			if strings.Contains(sq, d) {
+				return true
+			}
+		}
+		for i := 0; i+fragmentLen <= len(sq); i++ {
+			if _, ok := n.fragments[sq[i:i+fragmentLen]]; ok {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// decodedForms returns text, then text with its JSON escapes decoded and then
+// its HTML entities, and text with its entities decoded and then its escapes.
+// Each composite also covers the single decoding, since a decoder leaves text
+// without that kind of escape as it is. A form equal to the text is left out.
+func decodedForms(text string) []string {
+	forms := []string{text}
+	for _, f := range []string{html.UnescapeString(jsonUnescape(text)), jsonUnescape(html.UnescapeString(text))} {
+		if f != forms[0] && (len(forms) == 1 || f != forms[1]) {
+			forms = append(forms, f)
+		}
+	}
+	return forms
+}
+
+// jsonUnescape decodes the escapes of a JSON string that are valid on their own
+// (\uXXXX with surrogate pairs, \n, \t, \r, \b, \f, \", \\ and \/) and leaves
+// everything else as it is. It never fails, so an engine cannot hide text behind
+// an escape that makes a whole-string decoder give up.
+func jsonUnescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		switch c := s[i+1]; c {
+		case 'u':
+			r, n := hexRune(s[i+2:])
+			if n == 0 {
+				b.WriteByte(s[i])
+				i++
+				continue
+			}
+			used := 2 + n
+			if utf16.IsSurrogate(r) {
+				if r2, n2 := lowSurrogate(s[i+used:]); n2 > 0 {
+					r, used = utf16.DecodeRune(r, r2), used+n2
+				} else {
+					r = utf8.RuneError
+				}
+			}
+			b.WriteRune(r)
+			i += used
+		case 'n', 't', 'r', 'b', 'f':
+			b.WriteByte(map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'b': '\b', 'f': '\f'}[c])
+			i += 2
+		case '"', '\\', '/':
+			b.WriteByte(c)
+			i += 2
+		default:
+			b.WriteByte(s[i])
+			i++
+		}
+	}
+	return b.String()
+}
+
+// hexRune reads four hex digits at the start of s and returns the rune and 4,
+// or 0 when s does not start with four hex digits.
+func hexRune(s string) (rune, int) {
+	if len(s) < 4 {
+		return 0, 0
+	}
+	v, err := strconv.ParseUint(s[:4], 16, 32)
+	if err != nil {
+		return 0, 0
+	}
+	return rune(v), 4
+}
+
+// lowSurrogate reads a following \uXXXX escape and returns its rune and its
+// length, or 0 when s does not start with one.
+func lowSurrogate(s string) (rune, int) {
+	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
+		return 0, 0
+	}
+	r, n := hexRune(s[2:])
+	if n == 0 {
+		return 0, 0
+	}
+	return r, 2 + n
 }
 
 // LeaksText reports whether text contains any secret in any of the forms the
@@ -127,15 +292,12 @@ func LeaksText(text string, secrets []string) bool {
 	return n != nil && n.in(text)
 }
 
-// maxJoinedTexts bounds how many texts LeaksTexts joins in every order: 6 texts
-// are 720 orderings.
-const maxJoinedTexts = 6
-
-// LeaksTexts reports whether any one of texts, or any ordering of them joined
-// into one string, holds a secret. Use it for texts that end up in the same
-// place, such as several fields of one log entry: a reader can put them side by
-// side in any order, so a secret split across two of them is whole. Past
-// maxJoinedTexts it checks the texts joined in the order given.
+// LeaksTexts reports whether any one of texts, or all of them read together,
+// holds a secret. Use it for texts that end up in the same place, such as
+// several fields of one log entry. Each text is checked alone, which finds any
+// piece of fragmentLen characters or more in any order, and the texts are also
+// checked joined in the order given and in reverse, which finds shorter pieces
+// that sit next to each other.
 func LeaksTexts(texts []string, secrets []string) bool {
 	n := newLeakNeedles(secrets)
 	if n == nil {
@@ -149,30 +311,11 @@ func LeaksTexts(texts []string, secrets []string) bool {
 	if len(texts) < 2 {
 		return false
 	}
-	if len(texts) > maxJoinedTexts {
-		reversed := make([]string, len(texts))
-		for i, t := range texts {
-			reversed[len(texts)-1-i] = t
-		}
-		return n.in(strings.Join(texts, "\n")) || n.in(strings.Join(reversed, "\n"))
+	reversed := make([]string, len(texts))
+	for i, t := range texts {
+		reversed[len(texts)-1-i] = t
 	}
-	return anyOrderLeaks(n, append([]string(nil), texts...), 0)
-}
-
-// anyOrderLeaks permutes texts in place and reports whether any ordering,
-// joined, holds a secret.
-func anyOrderLeaks(n *leakNeedles, texts []string, from int) bool {
-	if from == len(texts) {
-		return n.in(strings.Join(texts, "\n"))
-	}
-	for i := from; i < len(texts); i++ {
-		texts[from], texts[i] = texts[i], texts[from]
-		if anyOrderLeaks(n, texts, from+1) {
-			return true
-		}
-		texts[from], texts[i] = texts[i], texts[from]
-	}
-	return false
+	return n.in(strings.Join(texts, "\n")) || n.in(strings.Join(reversed, "\n"))
 }
 
 // leaksAny reports whether any engine-provided text contains a secret in any of

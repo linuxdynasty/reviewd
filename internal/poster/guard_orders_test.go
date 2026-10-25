@@ -13,7 +13,7 @@ const splitTok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
 
 func TestLeaksTextsFindsASecretSplitAcrossAnyTwoOfTheTextsInEitherOrder(t *testing.T) {
 	first, rest := splitTok[:20], splitTok[20:]
-	for n := 2; n <= maxJoinedTexts; n++ {
+	for n := 2; n <= 6; n++ {
 		for i := 0; i < n; i++ {
 			for j := 0; j < n; j++ {
 				if i == j {
@@ -41,7 +41,7 @@ func TestLeaksTextsChecksASingleTextAndIgnoresCleanOnes(t *testing.T) {
 	}
 }
 
-func TestLeaksTextsPastTheCapStillChecksReadingOrderForwardAndBackward(t *testing.T) {
+func TestLeaksTextsFindsPiecesShorterThanAFragmentWhenTheySitTogetherInOrderOrReversed(t *testing.T) {
 	first, rest := splitTok[:20], splitTok[20:]
 	texts := []string{"a", "b", "c", "d", "e", "f", "g"}
 	texts[2], texts[3] = "-/"+first, "-/"+rest
@@ -100,7 +100,7 @@ func TestLeaksTextsFindsASecretSplitThreeWaysAcrossTheTextsInAnyOrder(t *testing
 	a, b, c := splitTok[:13], splitTok[13:27], splitTok[27:]
 	parts := []string{a, b, c}
 	orders := [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
-	for n := 3; n <= maxJoinedTexts; n++ {
+	for n := 3; n <= 6; n++ {
 		for _, slots := range orders {
 			for s0 := 0; s0 < n; s0++ {
 				for s1 := 0; s1 < n; s1++ {
@@ -120,5 +120,27 @@ func TestLeaksTextsFindsASecretSplitThreeWaysAcrossTheTextsInAnyOrder(t *testing
 				}
 			}
 		}
+	}
+}
+
+func TestLeaksTextsFindsPiecesShorterThanAFragmentSittingTogether(t *testing.T) {
+	// Six pieces of six characters are each below fragmentLen, so only reading
+	// them together finds them.
+	var pieces []string
+	for i := 0; i < len(splitTok); i += 6 {
+		pieces = append(pieces, "-/"+splitTok[i:min(i+6, len(splitTok))])
+	}
+	if !LeaksTexts(pieces, []string{splitTok}) {
+		t.Error("short pieces in order were not found")
+	}
+	reversed := make([]string, len(pieces))
+	for i, p := range pieces {
+		reversed[len(pieces)-1-i] = p
+	}
+	if !LeaksTexts(reversed, []string{splitTok}) {
+		t.Error("short pieces in reverse order were not found")
+	}
+	if LeaksText(pieces[0], []string{splitTok}) {
+		t.Error("a piece shorter than a fragment was flagged on its own")
 	}
 }

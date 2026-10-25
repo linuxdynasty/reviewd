@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -228,5 +229,26 @@ func TestTheChangedPathWarningNamesAtMostSixPaths(t *testing.T) {
 	log := buf.String()
 	if !strings.Contains(log, "changed=8") || strings.Contains(log, "filexxxxxx.txt") {
 		t.Errorf("the warning should count 8 paths and name only 6:\n%s", log)
+	}
+}
+
+func TestAnEscapedTokenInTheRawExcerptsIsNotLogged(t *testing.T) {
+	// The excerpts are raw bytes, so a token written as \u escapes is not the
+	// token to a byte comparison, and is the token to whoever decodes it.
+	esc := ""
+	for _, c := range logToken {
+		esc += fmt.Sprintf(`\u%04x`, c)
+	}
+	raw := []byte(`{"verdict":"` + esc + `"} trailing`)
+	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
+	_, err := r.Review(context.Background(), job)
+	if err == nil {
+		t.Fatal("Review() accepted a report followed by text")
+	}
+	if strings.Contains(buf.String(), esc[:60]) || strings.Contains(err.Error(), esc[:60]) {
+		t.Errorf("the escaped token reached the log or the error:\n%s\n%v", buf.String(), err)
+	}
+	if !strings.Contains(buf.String(), "output_bytes=") {
+		t.Errorf("the log lost the size of the output:\n%s", buf.String())
 	}
 }

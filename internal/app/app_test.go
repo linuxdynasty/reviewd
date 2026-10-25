@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -476,5 +477,27 @@ func TestRereviewOfAHeadWithOnlyAPostedMarkerRecordsIt(t *testing.T) {
 	}
 	if got := ledgerTotal(t, e.state); got != 1 {
 		t.Errorf("ledger rows = %d, want 1: this head had no row, so the review just posted is its record", got)
+	}
+}
+
+func TestEveryLogRecordFromTheAppIsGuardedAgainstTheToken(t *testing.T) {
+	// The reviewer, the poller and the workspace manager all log through the
+	// logger the app builds, so one wrapper there covers a call site nobody
+	// guarded one by one.
+	e := newEnv(t)
+	var buf bytes.Buffer
+	e.opts.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	a.opts.Log.Info("a record", "path", "dir/"+testToken, "ok", "kept")
+	if strings.Contains(buf.String(), testToken) {
+		t.Errorf("the token reached the log:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "ok=kept") {
+		t.Errorf("an unrelated value was dropped:\n%s", buf.String())
 	}
 }

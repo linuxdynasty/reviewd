@@ -19,6 +19,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 	"github.com/linuxdynasty/reviewd/internal/lock"
+	"github.com/linuxdynasty/reviewd/internal/logguard"
 	"github.com/linuxdynasty/reviewd/internal/poller"
 	"github.com/linuxdynasty/reviewd/internal/review"
 	"github.com/linuxdynasty/reviewd/internal/targets"
@@ -95,6 +96,10 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Everything below logs through this handler, which withholds any value that
+	// holds the token. The engine's shell can read the token file, so text it
+	// controls (paths, errors, findings) can carry it into any log call.
+	o.Log = slog.New(logguard.New(o.Log.Handler(), []string{token}))
 	client := github.New(o.APIBase, token, nil)
 	login, err := client.Viewer(ctx)
 	if err != nil {

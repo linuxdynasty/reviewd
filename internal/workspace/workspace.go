@@ -233,7 +233,7 @@ func (m *Manager) sweepOne(work, name string, quarantine bool) {
 	}
 	dest := filepath.Join(work, quarantinePrefix+name)
 	if rerr := os.Rename(path, dest); rerr != nil {
-		m.log().Warn("stale workspace cannot be removed or moved aside; continuing", "path", path, "error", m.safe(err), "rename_error", m.safe(rerr))
+		m.log().Warn("stale workspace cannot be removed or moved aside; continuing", "path", path, "error", m.safe(err), "rename_error", rerr)
 		return
 	}
 	m.log().Warn("stale workspace cannot be removed; moved aside to retry at the next start", "path", path, "quarantined", dest, "error", m.safe(err))
@@ -241,13 +241,8 @@ func (m *Manager) sweepOne(work, name string, quarantine bool) {
 
 // safe returns err's text for a log line. A removal error names the file it
 // could not delete, and the engine's shell can read the token and create a file
-// named after it, so text that holds the token is withheld.
-func (m *Manager) safe(err error) string {
-	if m.Token != "" && poster.LeaksText(err.Error(), []string{m.Token}) {
-		return "(withheld: it contained a credential)"
-	}
-	return err.Error()
-}
+// named after it, so the text goes through redact.
+func (m *Manager) safe(err error) string { return m.redact(err.Error()) }
 
 func (m *Manager) remove(path string) error {
 	if m.removeAll != nil {
@@ -327,13 +322,22 @@ func httpsPrefix(remote string) (string, bool) {
 	return "https://" + host + "/", true
 }
 
+// redact removes the token from text that comes from git or the filesystem. The
+// literal token and the credential header are replaced, which keeps the rest of
+// the message readable. Text that still holds a form of the token after that,
+// such as a file the engine named after it with a separator in place of the
+// underscore, is withheld whole: git echoes a name it cannot read.
 func (m *Manager) redact(s string) string {
 	if m.Token == "" {
 		return s
 	}
 	cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
 	s = strings.ReplaceAll(s, m.Token, "[redacted]")
-	return strings.ReplaceAll(s, cred, "[redacted]")
+	s = strings.ReplaceAll(s, cred, "[redacted]")
+	if poster.LeaksText(s, []string{m.Token}) {
+		return "(withheld: it contained a credential)"
+	}
+	return s
 }
 
 // firstVerb returns the git subcommand from args, skipping --git-dir.

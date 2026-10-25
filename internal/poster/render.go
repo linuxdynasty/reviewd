@@ -26,15 +26,22 @@ var htmlOpen = regexp.MustCompile(`<([A-Za-z/!?])`)
 
 // clean defuses engine text before it is posted under reviewd's name. The text
 // derives from untrusted pull request content, so it must not notify people
-// (@mentions), load remote images (a data-exfiltration channel), or inject
-// HTML.
+// (@mentions), load remote images (a data-exfiltration channel), inject HTML,
+// or turn into other text when GitHub renders it. Every "&" is escaped, so no
+// entity, named or numeric, can decode to a character such as "@" or "_". A
+// reference-style link ("[text][label]" with "[label]: url") and inline math
+// ("$...$") are broken too: each shows different text than it contains, which
+// would hide part of a secret from the guard while a reader still sees it.
 func clean(s string) string {
 	s = strings.Map(dropControl, s)
 	s = redactSecrets(s)
+	s = strings.ReplaceAll(s, "&", "&amp;") // before the "&lt;" below, which must stay
 	s = htmlOpen.ReplaceAllString(s, "&lt;$1")
-	s = strings.ReplaceAll(s, "&#", "&amp;#") // a numeric entity could decode to "@"
 	s = suggestionFence.ReplaceAllString(s, "$1$2 $3")
 	s = strings.ReplaceAll(s, "](", "]"+zeroWidthSpace+"(") // no clickable links under the owner's name
+	s = strings.ReplaceAll(s, "][", "]"+zeroWidthSpace+"[")
+	s = strings.ReplaceAll(s, "]:", "]"+zeroWidthSpace+":")
+	s = strings.ReplaceAll(s, "$", "$"+zeroWidthSpace)
 	s = strings.ReplaceAll(s, "![", "!"+zeroWidthSpace+"[")
 	return strings.ReplaceAll(s, "@", "@"+zeroWidthSpace)
 }

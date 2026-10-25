@@ -382,3 +382,54 @@ func TestSweepDoesNotLogATokenNamedFileEither(t *testing.T) {
 		t.Errorf("Sweep logged the token:\n%s", logs.String())
 	}
 }
+
+func TestGitErrorTextThatNamesAFileLikeTheTokenIsWithheldNotJustRedacted(t *testing.T) {
+	// git echoes the name of a file it cannot read, and the engine can create
+	// one named after the token with a separator in place of the underscore, so
+	// replacing the literal token is not enough.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	m := &Manager{Token: tok}
+	got := m.redact("fatal: unable to stat 'ghp-Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6': No such file")
+	if strings.Contains(got, "Zx81QmN4") {
+		t.Errorf("redact kept a form of the token: %q", got)
+	}
+	if clean := m.redact("fatal: not a git repository"); clean != "fatal: not a git repository" {
+		t.Errorf("redact changed text that held no token: %q", clean)
+	}
+	if literal := m.redact("remote: " + tok); strings.Contains(literal, tok) {
+		t.Errorf("redact kept the literal token: %q", literal)
+	}
+}
+
+func TestEverySweepWarningWithholdsATokenNamedFile(t *testing.T) {
+	// One stale review directory and one quarantined directory, both stuck on a
+	// file named after the token, and a quarantine target that cannot be used.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	logs := &logBuffer{}
+	m := &Manager{Root: t.TempDir(), Token: tok, Log: slog.New(slog.NewTextHandler(logs, nil))}
+	work := filepath.Join(m.Root, "work")
+	for _, d := range []string{"review-1/repo", "quarantine-review-2/repo", "quarantine-review-1/repo"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// quarantine-review-1 is not empty, so review-1 cannot be moved there.
+	if err := os.WriteFile(filepath.Join(work, "quarantine-review-1", "repo", "x"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, tok), Err: syscall.EACCES}
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	out := logs.String()
+	if strings.Contains(out, tok) || strings.Contains(out, "Zx81QmN4") {
+		t.Errorf("Sweep logged the token:\n%s", out)
+	}
+	for _, want := range []string{"quarantined workspace still cannot be removed", "cannot be removed or moved aside"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Sweep did not log %q, so that path was not exercised:\n%s", want, out)
+		}
+	}
+}

@@ -56,6 +56,9 @@ func dropControl(r rune) rune {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return -1
 	}
+	if r >= 0xE0000 && r <= 0xE007F { // the tag block: invisible text that mirrors ASCII
+		return -1
+	}
 	return r
 }
 

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
@@ -171,5 +173,33 @@ func TestAValueThatPanicsWhilePrintingDoesNotCrashTheCaller(t *testing.T) {
 			}()
 			_ = buf
 		}
+	}
+}
+
+func TestTheWrappedHandlerKeepsLevelTimeAndSource(t *testing.T) {
+	var bare, guarded bytes.Buffer
+	opts := &slog.HandlerOptions{AddSource: true, Level: slog.LevelDebug}
+	h1, h2 := slog.NewJSONHandler(&bare, opts), New(slog.NewJSONHandler(&guarded, opts), []string{tok})
+	when := time.Date(2026, 10, 25, 1, 2, 3, 0, time.UTC)
+	var pcs [1]uintptr
+	runtime.Callers(1, pcs[:])
+	for _, h := range []slog.Handler{h1, h2} {
+		r := slog.NewRecord(when, slog.LevelWarn, "m", pcs[0])
+		r.AddAttrs(slog.String("k", "v"))
+		if err := h.Handle(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bare.String() != guarded.String() {
+		t.Errorf("the wrapped handler changed a clean record:\nbare:    %sguarded: %s", bare.String(), guarded.String())
+	}
+}
+
+func TestAChildLoggerKeepsCheckingForTheSecret(t *testing.T) {
+	l, buf := newLogger(tok)
+	child := l.With("a", 1).WithGroup("g").With("b", 2)
+	child.Info("m", "k", tok)
+	if strings.Contains(buf.String(), "Zx81QmN4") {
+		t.Errorf("a logger made with With and WithGroup stopped checking:\n%s", buf.String())
 	}
 }

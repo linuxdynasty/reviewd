@@ -103,6 +103,8 @@ func (t textOnly) MarshalText() ([]byte, error) { return []byte("v:" + t.T), nil
 
 type withPointer struct{ P *string }
 
+type hidden struct{ t string }
+
 type valuer struct{ T string }
 
 func (v valuer) LogValue() slog.Value { return slog.StringValue("lv:" + v.T) }
@@ -145,6 +147,7 @@ func TestWhatTheHandlersPrintIsWhatIsChecked(t *testing.T) {
 			"With key":            func(l *slog.Logger) { l.With(tok, 1).Info("m") },
 			"wrapped error":       func(l *slog.Logger) { l.Info("m", "e", fmt.Errorf("outer: %w", errors.New(tok))) },
 			"joined error":        func(l *slog.Logger) { l.Info("m", "e", errors.Join(errors.New("a"), errors.New(tok))) },
+			"unexported field":    func(l *slog.Logger) { l.Info("m", "v", hidden{t: tok}) },
 		} {
 			l, buf := mk()
 			log(l)

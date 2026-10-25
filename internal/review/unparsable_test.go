@@ -54,7 +54,7 @@ func TestACredentialSplitAcrossTheHeadAndTheTailIsNotLogged(t *testing.T) {
 	raw := []byte(head + strings.Repeat("m", 400) + tail)
 	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
 	_, _ = r.Review(context.Background(), job)
-	if log := buf.String(); strings.Contains(log, first) && strings.Contains(log, rest) {
+	if log := buf.String(); strings.Contains(log, first) || strings.Contains(log, rest) {
 		t.Errorf("the log carries both halves of the token:\n%s", log)
 	}
 	if !strings.Contains(buf.String(), "output_bytes=") {
@@ -114,7 +114,7 @@ func TestACredentialSplitBetweenTheHeadAndTheTailIsNotLoggedWhenTheFirstReportPa
 	raw := []byte(whole + "\n" + strings.Repeat("m", 800) + tail)
 	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
 	_, _ = r.Review(context.Background(), job)
-	if log := buf.String(); strings.Contains(log, first) && strings.Contains(log, rest) {
+	if log := buf.String(); strings.Contains(log, first) || strings.Contains(log, rest) {
 		t.Errorf("the log carries both halves of the token:\n%s", log)
 	}
 }
@@ -128,7 +128,7 @@ func TestACredentialSplitBetweenTheTailAndTheAfterReportExcerptIsNotLogged(t *te
 	raw := []byte(whole + "\n" + strings.Repeat("m", 3000) + "-/" + first)
 	r, _, buf := leakySetup(t, &recordingEngine{out: raw})
 	_, _ = r.Review(context.Background(), job)
-	if log := buf.String(); strings.Contains(log, first) && strings.Contains(log, rest) {
+	if log := buf.String(); strings.Contains(log, first) || strings.Contains(log, rest) {
 		t.Errorf("the log carries both halves of the token:\n%s", log)
 	}
 }
@@ -160,7 +160,7 @@ func TestARejectedFindingsSeverityAndTitleAreNotLoggedWhenTheyReadAsTheToken(t *
  "file":"missing.go","line":9,"quote":"nothing","contract":"c","verification":"v","fix":"f"}`
 	r, _, buf := leakySetup(t, &recordingEngine{out: report(bad)})
 	_, _ = r.Review(context.Background(), job)
-	if log := buf.String(); strings.Contains(log, first) && strings.Contains(log, rest) {
+	if log := buf.String(); strings.Contains(log, first) || strings.Contains(log, rest) {
 		t.Errorf("the log carries both halves of the token:\n%s", log)
 	}
 }
@@ -183,7 +183,7 @@ func TestChangedPathsThatReadAsTheTokenInAnyOrderAreNotLogged(t *testing.T) {
 	if _, err := r.Review(context.Background(), job); err != nil {
 		t.Fatalf("Review() error = %v", err)
 	}
-	if log := buf.String(); strings.Contains(log, first) && strings.Contains(log, rest) {
+	if log := buf.String(); strings.Contains(log, first) || strings.Contains(log, rest) {
 		t.Errorf("the log carries both halves of the token:\n%s", log)
 	}
 }

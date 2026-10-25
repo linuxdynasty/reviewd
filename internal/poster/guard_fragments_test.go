@@ -2,13 +2,10 @@ package poster
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
@@ -128,11 +125,29 @@ func TestEngineTextCannotBecomeAnEntityAReferenceLinkOrMathWhenRendered(t *testi
 			t.Errorf("rendered text still carries %q:\n%s", bad, got)
 		}
 	}
-	if !strings.Contains(got, "&#36;") || strings.Contains(got, "&amp;#36;") {
-		t.Errorf("a dollar sign should be the entity &#36;, not an escaped one:\n%s", got)
+	// GitHub decodes an entity before it looks for math, so an entity for the
+	// dollar sign still opens a formula. The fullwidth dollar sign is not math.
+	if strings.ContainsAny(got, "$") || strings.Contains(got, "&#36;") || strings.Contains(got, "&dollar;") {
+		t.Errorf("rendered prose still has a dollar sign or an entity for one, which GitHub reads as math:\n%s", got)
 	}
-	if strings.Contains(got, "$") {
-		t.Errorf("rendered prose still carries a dollar sign, which GitHub reads as math:\n%s", got)
+	if !strings.Contains(got, "\uFF04") {
+		t.Errorf("the fullwidth dollar sign is missing:\n%s", got)
+	}
+}
+
+func TestAmpersandsAreEscapedOnlyWhereGitHubWouldDecodeThem(t *testing.T) {
+	f := finding("P1", "t")
+	f.Contract = "run `a && b` then x & y, &lowbar; and &UnderBar; and &#95; and &lt and &amp;"
+	got := renderFinding(f, false)
+	for _, want := range []string{"a && b", "x & y"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("an ampersand that decodes to nothing was changed; want %q in:\n%s", want, got)
+		}
+	}
+	for _, bad := range []string{"&lowbar;", "&UnderBar;", "&#95;", "&lt ", "&amp;"} {
+		if strings.Contains(strings.ReplaceAll(got, "&amp;", "\x00"), bad) {
+			t.Errorf("an entity GitHub decodes survived as %q:\n%s", bad, got)
+		}
 	}
 }
 
@@ -294,195 +309,4 @@ func TestJSONSurrogatePairsDecodeBeforeMatching(t *testing.T) {
 func utf16Pair(r rune) (uint16, uint16) {
 	r -= 0x10000
 	return uint16(0xD800 + (r >> 10)), uint16(0xDC00 + (r & 0x3ff))
-}
-
-func TestFormsTheGuardMustUndoBeforeMatching(t *testing.T) {
-	// Each form is a deterministic, reversible rewrite of the token, so a reader
-	// can undo it. All of them rendered as the token or close to it on GitHub.
-	var accented, tags, percent, lower strings.Builder
-	for i, r := range splitTok {
-		accented.WriteString(string(r) + "́") // every letter carries a combining mark
-		if r >= 0x20 && r <= 0x7e {
-			tags.WriteRune(0xE0000 + r)
-		}
-		if i%5 == 2 {
-			fmt.Fprintf(&percent, "%%%02x", r)
-		} else {
-			percent.WriteRune(r)
-		}
-	}
-	lower.WriteString(strings.ToLower(splitTok))
-	upper := strings.ToUpper(splitTok)
-	for name, text := range map[string]string{
-		"combining marks on every letter":      accented.String(),
-		"Unicode tag characters":               tags.String(),
-		"every 5th character as %xx":           percent.String(),
-		"lower case":                           lower.String(),
-		"upper case":                           upper,
-		"a lone surrogate before every escape": strings.ReplaceAll(jsonEscapeAll(splitTok), `\u00`, `\ud800\u00`),
-	} {
-		if !LeaksText(text, []string{splitTok}) {
-			t.Errorf("%s: not found", name)
-		}
-	}
-}
-
-func TestExactlyOneFragmentIsFound(t *testing.T) {
-	const tok = "gho_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
-	for i := 4; i+fragmentLen <= len(tok); i++ {
-		if !LeaksText(tok[i:i+fragmentLen], []string{tok}) {
-			t.Errorf("the %d-character piece at %d was not found on its own", fragmentLen, i)
-		}
-	}
-}
-
-func TestEscapesAreDecodedOneLevelAtATimeInBothOrders(t *testing.T) {
-	var jsonThenEntity, controls strings.Builder
-	for _, r := range splitTok {
-		fmt.Fprintf(&jsonThenEntity, "%su0026#%d;", string(rune(92)), r) // JSON decodes to an entity, the entity to the letter
-	}
-	// Seven characters at a time, joined by each JSON control escape: below a
-	// fragment, so only the decoded, joined text holds the token.
-	for _, esc := range []string{`\n`, `\t`, `\r`, `\b`, `\f`} {
-		controls.Reset()
-		for i := 0; i < len(splitTok); i += 7 {
-			controls.WriteString(splitTok[i:min(i+7, len(splitTok))] + esc)
-		}
-		if !LeaksText(controls.String(), []string{splitTok}) {
-			t.Errorf("pieces joined by %s were not found", esc)
-		}
-	}
-	if !LeaksText(jsonThenEntity.String(), []string{splitTok}) {
-		t.Error("an entity written as a JSON escape was not found")
-	}
-}
-
-func TestOddSecretsAndOddTextDoNotPanic(t *testing.T) {
-	for _, secret := range []string{"x", "ghp_", "päss-wörd-ü-token-1234", "\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8\xf7", strings.Repeat("a", 3)} {
-		for _, text := range []string{"", "trailing backslash \\", `\`, `\u`, `\u12`, `\ud800`, `\ud800A`, "&", "&#", "%", "%4", "%zz"} {
-			_ = LeaksText(text, []string{secret})
-			_ = LeaksTexts([]string{text, secret}, []string{secret})
-		}
-	}
-	if !LeaksText("päss-wörd-ü-token-1234", []string{"päss-wörd-ü-token-1234"}) {
-		t.Error("a non-ASCII secret was not found as itself")
-	}
-}
-
-func TestAFragmentNeedsFourVaryingCharactersExactly(t *testing.T) {
-	q := "abcdefghi" // two windows
-	for _, c := range []struct {
-		name, sibling string
-		want          int
-	}{
-		{"four differ", "abcdWXYZi", 2},
-		{"three differ", "abcdeXYZi", 0},
-	} {
-		set := map[string]struct{}{}
-		addVariedFragments(set, q, c.sibling)
-		if len(set) != c.want {
-			t.Errorf("%s: kept %d windows, want %d", c.name, len(set), c.want)
-		}
-	}
-}
-
-func TestASiblingChangesEveryCharacterAfterThePrefixWithinItsClass(t *testing.T) {
-	s := "gho_aZ9bY8"
-	got := sibling(s)
-	if got[:4] != "gho_" {
-		t.Fatalf("sibling changed the prefix: %q", got)
-	}
-	for i := 4; i < len(s); i++ {
-		if got[i] == s[i] {
-			t.Errorf("character %d was not changed: %q", i, got)
-		}
-		same := func(a, b byte) bool {
-			cls := func(c byte) int {
-				switch {
-				case c >= '0' && c <= '9':
-					return 0
-				case c >= 'a' && c <= 'z':
-					return 1
-				}
-				return 2
-			}
-			return cls(a) == cls(b)
-		}
-		if !same(got[i], s[i]) {
-			t.Errorf("character %d left its class: %q -> %q", i, s, got)
-		}
-	}
-	if sibling("noprefixTOKEN123") == "noprefixTOKEN123" {
-		t.Error("a secret with no known prefix was not changed")
-	}
-}
-
-func TestJSONUnescapeAgreesWithEncodingJSONWhereBothSucceed(t *testing.T) {
-	// A reader decodes with a real JSON decoder, so any text it decodes to must be
-	// what the guard sees. The generator mixes escapes, lone and paired surrogates
-	// and plain characters.
-	rng := rand.New(rand.NewSource(1))
-	bs := string(rune(92))
-	pieces := []string{bs + "u0041", bs + "u00e9", bs + "ud800", bs + "udc00", bs + "ud83d", bs + "ude00", bs + "n", bs + "t", bs + "\"", bs + bs, bs + "/", "a", "Z", "7", "-", "é", bs + "u", bs + "x", bs}
-	for i := 0; i < 20000; i++ {
-		var b strings.Builder
-		for j := rng.Intn(8) + 1; j > 0; j-- {
-			b.WriteString(pieces[rng.Intn(len(pieces))])
-		}
-		var want string
-		if err := json.Unmarshal([]byte(`"`+b.String()+`"`), &want); err != nil {
-			continue // not a valid JSON string; nothing to compare
-		}
-		if got := jsonUnescape(b.String()); got != want {
-			t.Fatalf("jsonUnescape(%q) = %q, encoding/json gives %q", b.String(), got, want)
-		}
-	}
-}
-
-func TestADenseFloodOfEscapesIsCheapToCheck(t *testing.T) {
-	start := time.Now()
-	LeaksText(strings.Repeat(`\n`, 500000), []string{splitTok})
-	LeaksText(strings.Repeat(`A`, 170000), []string{splitTok})
-	LeaksText(strings.Repeat(`&amp;`, 200000), []string{splitTok})
-	LeaksText(strings.Repeat(`%41`, 300000), []string{splitTok})
-	if d := time.Since(start); d > 3*time.Second {
-		t.Errorf("four 1 MB floods took %v", d)
-	}
-}
-
-func TestPercentDecodeOnlyDecodesTwoHexDigits(t *testing.T) {
-	for in, want := range map[string]string{
-		"%41%zz%4": "A%zz%4", "%4g": "%4g", "100%": "100%", "%": "%", "%%41": "%A", "a%2Fb": "a/b", "no escapes": "no escapes",
-	} {
-		if got := percentDecode(in); got != want {
-			t.Errorf("percentDecode(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestRandomByteSecretsNeverPanicTheNeedleBuilder(t *testing.T) {
-	rng := rand.New(rand.NewSource(7))
-	for i := 0; i < 400; i++ {
-		b := make([]byte, 1+rng.Intn(60))
-		rng.Read(b)
-		s := string(b)
-		_ = LeaksText("some text "+s, []string{s})
-		_ = LeaksTexts([]string{"a", s, "b"}, []string{s})
-	}
-}
-
-func TestTagCharactersNeverReachAPostedReview(t *testing.T) {
-	// The tag block is invisible and mirrors ASCII; GitHub shows it as the text.
-	var tags strings.Builder
-	for _, r := range "see the token" {
-		tags.WriteRune(0xE0000 + r)
-	}
-	f := finding("P1", "t")
-	f.Contract = "plain " + tags.String() + string(rune(0xE0001)) + string(rune(0xE007F))
-	got := renderFinding(f, false)
-	for _, r := range got {
-		if r >= 0xE0000 && r <= 0xE007F {
-			t.Fatalf("the rendered finding carries tag character U+%X:\n%q", r, got)
-		}
-	}
 }

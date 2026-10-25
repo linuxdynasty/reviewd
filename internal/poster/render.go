@@ -27,22 +27,25 @@ var htmlOpen = regexp.MustCompile(`<([A-Za-z/!?])`)
 // clean defuses engine text before it is posted under reviewd's name. The text
 // derives from untrusted pull request content, so it must not notify people
 // (@mentions), load remote images (a data-exfiltration channel), inject HTML,
-// or turn into other text when GitHub renders it. Every "&" is escaped, so no
-// entity, named or numeric, can decode to a character such as "@" or "_". A
+// or turn into other text when GitHub renders it. An ampersand that starts an
+// entity is escaped, so no entity, named or numeric, can decode to a character
+// such as "@" or "_". A
 // reference-style link ("[text][label]"), math ("$...$", or a fence labelled
-// math) and a diagram fence are neutralized too: each shows different text than
+// math) and a diagram fence are neutralized too, and a dollar sign is replaced
+// by its fullwidth form, because no entity or escape stops GitHub reading it as
+// the start of a formula: each shows different text than
 // it contains, which would hide part of a secret from the guard while a reader
 // still sees it. Prose carries no code fence at all; code goes in the quote.
 func clean(s string) string {
 	s = strings.Map(dropControl, s)
 	s = redactSecrets(s)
-	s = strings.ReplaceAll(s, "&", "&amp;") // before the "&lt;" below, which must stay
+	s = ampersandStart.ReplaceAllString(s, "&amp;$1") // before the "&lt;" below, which must stay
 	s = htmlOpen.ReplaceAllString(s, "&lt;$1")
 	s = fenceRun.ReplaceAllStringFunc(s, func(run string) string { return strings.Join(strings.Split(run, ""), zeroWidthSpace) })
 	s = strings.ReplaceAll(s, "](", "]"+zeroWidthSpace+"(") // no clickable links under the owner's name
 	s = strings.ReplaceAll(s, "][", "]"+zeroWidthSpace+"[")
 	s = strings.ReplaceAll(s, "]:", "]"+zeroWidthSpace+":")
-	s = strings.ReplaceAll(s, "$", "&#36;") // after the "&" escape above; an entity cannot open math
+	s = strings.ReplaceAll(s, "$", fullwidthDollar) // GitHub decodes an entity before it looks for math
 	s = strings.ReplaceAll(s, "![", "!"+zeroWidthSpace+"[")
 	return strings.ReplaceAll(s, "@", "@"+zeroWidthSpace)
 }
@@ -56,7 +59,7 @@ func dropControl(r rune) rune {
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 		return -1
 	}
-	if r >= 0xE0000 && r <= 0xE007F { // the tag block: invisible text that mirrors ASCII
+	if r >= 0xE0000 && r <= 0xE007F { // the tag block mirrors ASCII and is invisible in most renderers
 		return -1
 	}
 	return r
@@ -77,6 +80,18 @@ var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)
 	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
 
 func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
+
+// ampersandStart matches an ampersand that begins an entity: one followed by a
+// letter or "#" (no entity name starts with a digit). Named references without a
+// semicolon are decoded too, so the name is not required to end in one. Any other ampersand, as in "a && b",
+// decodes to nothing and is left as written, which keeps code in a span readable.
+var ampersandStart = regexp.MustCompile(`&([A-Za-z#])`)
+
+// fullwidthDollar stands for a dollar sign. GitHub decodes an entity such as
+// &#36; before it looks for math, so an entity still opens a formula whose text
+// is not the text the guard saw. The fullwidth sign is not math, and NFKD folds
+// it back to the ASCII sign, which squash drops.
+var fullwidthDollar = string(rune(0xFF04))
 
 // fenceRun matches three or more backticks or tildes anywhere in prose, which
 // is how a fenced block starts at the front of a line, in a quote or in a list.

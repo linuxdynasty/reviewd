@@ -63,7 +63,7 @@ On a headless Linux host also run `loginctl enable-linger $USER` once.
 | Command | What it does |
 |---|---|
 | `daemon` | Poll until stopped. One daemon per state directory. |
-| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (post a fresh review on heads that already have one, and leave the ledger alone; stop the daemon first, since `once` takes the state lock). |
+| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (post a fresh review on heads that already have one, and leave the ledger alone for a head that has a row, while a head with no row gets one; stop the daemon first, since `once` takes the state lock). |
 | `validate` | Check this machine can run the config. Exit 1 on any failure. |
 | `status` | Running or not, last cycle, reviews recorded. Reads files only. |
 | `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |
@@ -118,8 +118,10 @@ in the file.
 
 Pull request text and code are untrusted input to the engine, which has a shell.
 
-- **The engine holds no GitHub credential.** Its environment is an allowlist
+- **The engine is not given a GitHub credential.** Its environment is an allowlist
   (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
+  Its shell can still read files your user can read, including `token_file`; see the
+  first known limit.
 - **Repository rules come from the base branch, and only the default branch.**
   With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
   commit into the workspace root and the engine runs trusted there. The pull
@@ -127,17 +129,26 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   request stacked on another branch gets no repository rules, and its review says so.
 - **Engine output is untrusted.** It is parsed strictly and every finding is checked
   against the reviewed commit. Before posting, control characters, `@mentions`, images,
-  links, numeric entities, suggestion blocks and HTML tag openers are defused and
-  secret-shaped strings are redacted. A review that contains the GitHub token (or
-  its base64, hex, percent-encoded or separator-split form) is refused outright and not
-  posted. A private-key block is redacted through its END marker.
+  links (inline and reference-style), math, code fences, HTML entities and HTML tag
+  openers are defused and secret-shaped strings are redacted. A review that contains
+  the GitHub token is refused outright and not posted. The check looks for any run of
+  eight letters or digits of the token that are not part of its fixed prefix, in its raw,
+  base64, hex or percent-encoded form, after decoding HTML entities and JSON escapes
+  and folding Unicode compatibility forms (fullwidth and mathematical letters), so
+  pieces posted in any order, or hidden behind markup, are found. It runs on the text
+  of each field and on the review as rendered. A private-key block is redacted through
+  its END marker. This is a backstop, not a boundary: see the first known limit.
+- **Every log record is checked too.** The app's logger withholds any value that holds
+  the token, whichever code logged it. The engine's shell can read the token file, and
+  the paths, errors and findings it controls reach the log.
 - **The model's shell runs with `--sandbox-network restricted`** and does not load
   your personal rules and skills, only the repository's. Muse's default network mode
   is an open proxy: a probe through it reached the internet and a listener on the
   host, so the flag matters.
 - **The token** reaches git only through its environment and is scoped to the https
   host being fetched. It is never sent to another host or scheme, and is redacted
-  from errors and logs. git ignores the host's global config and runs no hooks.
+  from errors and logs, including any message that still holds a form of it. git
+  ignores the host's global config and runs no hooks.
 - **Muse's own sandbox stays on**: its shell can write only to the workspace and
   `/tmp`. The engine's process group is killed when the review ends, but a process
   that starts its own session (`setsid`) can outlive it.
@@ -146,6 +157,18 @@ Pull request text and code are untrusted input to the engine, which has a shell.
 
 Known limits, so you can decide how to run it:
 
+- **The token check is a backstop, not a boundary.** The engine's shell can read the
+  token and rewrite it before it is posted. ROT13, base32, base85, decimal or binary
+  bytes, a letter between every few characters, pieces under eight characters in
+  neither reading order nor its reverse, and many other forms are not recognised, and
+  no matching scheme can recognise all of them. A prompt-injected engine only has to
+  follow an instruction to use one. What holds is limiting what a leaked token can do
+  and who can reach it. Use a fine-grained token limited to the repositories you
+  review, with only the permissions reviewd needs (pull requests: read and write,
+  contents: read). Do not reuse the token `gh auth login` stores; it usually carries
+  broad scopes. Run the engine as an operating-system user that cannot read the token.
+  On macOS an outer `sandbox-exec` around Muse does not work, because Muse's own
+  sandbox cannot start inside another one.
 - The engine's shell can read what your user can read, including `token_file` and
   the other repositories' clones in the state directory. The posting guard stops the
   token leaving in a review, but it cannot stop a model reading a private file and

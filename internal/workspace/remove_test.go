@@ -214,7 +214,7 @@ func TestSweepRetriesQuarantinedWorkspacesAtTheNextStart(t *testing.T) {
 	}
 }
 
-func TestRemoveTreeRetriesWhileADyingProcessIsStillWritingIntoIt(t *testing.T) {
+func TestRemoveTreeRetriesAfterTransientDirectoryNotEmptyErrors(t *testing.T) {
 	// A timed-out engine is killed with SIGKILL, which takes a moment to land.
 	// A build process can write one more file while the removal walks the
 	// directory, and RemoveAll then stops with "directory not empty". That is
@@ -279,5 +279,157 @@ func TestRemoveTreeReturnsTheErrorWhenTheDirectoryNeverEmpties(t *testing.T) {
 
 	if err := removeTree(dir); err == nil {
 		t.Fatal("removeTree() = nil, want the error after the retries run out")
+	}
+}
+
+func TestRemoveTreeStopsAfterTheRetriesAreSpent(t *testing.T) {
+	dir := t.TempDir()
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Microsecond
+
+	_ = removeTree(dir)
+	// The literal is the point: at the default delay 10 retries are about two
+	// seconds, and Close holds the per-repo lock for that long.
+	if calls != 11 {
+		t.Errorf("RemoveAll called %d times, want 11 (the first try and 10 retries): the wait is bounded", calls)
+	}
+}
+
+func TestRemoveTreeMakesTheTreeRemovableAgainOnEveryAttempt(t *testing.T) {
+	// A straggler can plant a directory with mode 000 between two attempts.
+	dir := filepath.Join(t.TempDir(), "review-1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		if calls == 1 {
+			trap := filepath.Join(p, "late")
+			if err := os.MkdirAll(trap, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(trap, "f"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(trap, 0); err != nil {
+				t.Fatal(err)
+			}
+			return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+		}
+		return real(p)
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Microsecond
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "late"), 0o755) })
+
+	if err := removeTree(dir); err != nil {
+		t.Fatalf("removeTree() error = %v, want the directory made removable before the second attempt", err)
+	}
+}
+
+func TestAFileNamedAfterTheTokenDoesNotReachTheLogThroughARemovalError(t *testing.T) {
+	// The engine's shell can read the token file and create a file named after it
+	// that cannot be deleted; the removal error then names it.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	r := newRemote(t)
+	sha := r.commit("7", map[string]string{"a.go": "x\n"})
+	logs := &logBuffer{}
+	m := newManager(t, r)
+	m.Token = tok
+	m.Log = slog.New(slog.NewTextHandler(logs, nil))
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, "repo", tok), Err: syscall.EACCES}
+	}
+	co, err := m.Checkout(context.Background(), "o/r", 7, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	co.Close()
+	if strings.Contains(logs.String(), tok) {
+		t.Errorf("Close logged the token:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), co.Dir) {
+		t.Errorf("Close lost the workspace path:\n%s", logs.String())
+	}
+	m.removeAll = nil
+	_ = removeTree(co.Dir)
+}
+
+func TestSweepDoesNotLogATokenNamedFileEither(t *testing.T) {
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	logs := &logBuffer{}
+	m := &Manager{Root: t.TempDir(), Token: tok, Log: slog.New(slog.NewTextHandler(logs, nil))}
+	if err := os.MkdirAll(filepath.Join(m.Root, "work", "review-1", "repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, tok), Err: syscall.EACCES}
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), tok) {
+		t.Errorf("Sweep logged the token:\n%s", logs.String())
+	}
+}
+
+func TestGitErrorTextThatNamesAFileLikeTheTokenIsWithheldNotJustRedacted(t *testing.T) {
+	// git echoes the name of a file it cannot read, and the engine can create
+	// one named after the token with a separator in place of the underscore, so
+	// replacing the literal token is not enough.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	m := &Manager{Token: tok}
+	got := m.redact("fatal: unable to stat 'ghp-Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6': No such file")
+	if strings.Contains(got, "Zx81QmN4") {
+		t.Errorf("redact kept a form of the token: %q", got)
+	}
+	if clean := m.redact("fatal: not a git repository"); clean != "fatal: not a git repository" {
+		t.Errorf("redact changed text that held no token: %q", clean)
+	}
+	if literal := m.redact("remote: " + tok); strings.Contains(literal, tok) {
+		t.Errorf("redact kept the literal token: %q", literal)
+	}
+}
+
+func TestEverySweepWarningWithholdsATokenNamedFile(t *testing.T) {
+	// One stale review directory and one quarantined directory, both stuck on a
+	// file named after the token, and a quarantine target that cannot be used.
+	const tok = "ghp_Zx81QmN4vT7bKd02LwRcYe5HsUa9FjXo3Pq6"
+	logs := &logBuffer{}
+	m := &Manager{Root: t.TempDir(), Token: tok, Log: slog.New(slog.NewTextHandler(logs, nil))}
+	work := filepath.Join(m.Root, "work")
+	for _, d := range []string{"review-1/repo", "quarantine-review-2/repo", "quarantine-review-1/repo"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// quarantine-review-1 is not empty, so review-1 cannot be moved there.
+	if err := os.WriteFile(filepath.Join(work, "quarantine-review-1", "repo", "x"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.removeAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(p, tok), Err: syscall.EACCES}
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	out := logs.String()
+	if strings.Contains(out, tok) || strings.Contains(out, "Zx81QmN4") {
+		t.Errorf("Sweep logged the token:\n%s", out)
+	}
+	for _, want := range []string{"quarantined workspace still cannot be removed", "cannot be removed or moved aside"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Sweep did not log %q, so that path was not exercised:\n%s", want, out)
+		}
 	}
 }

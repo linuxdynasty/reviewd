@@ -134,7 +134,10 @@ func TestDryRunWithPRReviewsExactlyThatPullRequestWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestRereviewFlagStillPostsTheReview(t *testing.T) {
+// TestRereviewFlagDoesNotBreakAFirstReview only shows that the flag leaves a
+// head with no earlier review working end to end. That the flag reaches the poller
+// and the reviewer is pinned in main_test.go and the app and poller tests.
+func TestRereviewFlagDoesNotBreakAFirstReview(t *testing.T) {
 	out, writes := runOnceE2E(t, "--rereview")
 	if writes != 2 {
 		t.Errorf("writes = %d, want 2 (review + reaction); output:\n%s", writes, out)

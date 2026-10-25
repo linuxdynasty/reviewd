@@ -5,9 +5,21 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+	"sync"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
 )
+
+// fragmentLen is how many consecutive letters and digits of a secret, in any of
+// its forms, count as a leak on their own. A reader who gets two or more runs of
+// this length can rebuild the secret, whatever order or markup they come in, so
+// the check does not depend on the pieces sitting next to each other. Eight
+// characters of a random token are about 47 bits, so ordinary text does not
+// contain them by chance. Pieces shorter than this are not found on their own;
+// they are found only when they sit together, in order or reversed.
+const fragmentLen = 8
 
 // leakNeedles holds every form of the known secrets that the guard refuses.
 type leakNeedles struct {
@@ -20,55 +32,176 @@ type leakNeedles struct {
 	// (reviewd drops control characters before posting, so a secret split by them
 	// would be posted whole).
 	squashed []string
+	// fragments are every fragmentLen-long run of each squashed form, and of each
+	// squashed form reversed.
+	fragments map[string]struct{}
 }
 
-// newLeakNeedles builds the needle forms for secrets once. It returns nil when
-// there is nothing to look for.
+// needleCache holds built needles by secret, because the log guard asks for
+// them on every record.
+var (
+	needleMu    sync.Mutex
+	needleCache = map[string]*leakNeedles{}
+)
+
+// maxCachedNeedles bounds needleCache; a daemon has one secret.
+const maxCachedNeedles = 32
+
+// newLeakNeedles returns the needle forms for secrets, built once. It returns
+// nil when there is nothing to look for.
 func newLeakNeedles(secrets []string) *leakNeedles {
+	key := strings.Join(secrets, "\x00")
+	needleMu.Lock()
+	defer needleMu.Unlock()
+	if n, ok := needleCache[key]; ok {
+		return n
+	}
+	n := buildLeakNeedles(secrets)
+	if len(needleCache) >= maxCachedNeedles {
+		clear(needleCache)
+	}
+	needleCache[key] = n
+	return n
+}
+
+func buildLeakNeedles(secrets []string) *leakNeedles {
 	direct, squashed := map[string]bool{}, map[string]bool{}
-	n := &leakNeedles{}
+	n := &leakNeedles{fragments: map[string]struct{}{}}
 	for _, s := range secrets {
 		if s == "" {
 			continue
 		}
-		for _, f := range base64Alignments(s) {
-			if q := squash(f); q != "" && !squashed[q] {
+		align, list := secretForms(s)
+		for _, f := range align {
+			if q := foldedSquash(f); q != "" && !squashed[q] {
 				squashed[q] = true
 				n.squashed = append(n.squashed, q)
 			}
 		}
-		hexLower := hex.EncodeToString([]byte(s))
-		for _, f := range []string{
-			s,
-			base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.RawStdEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.URLEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.RawURLEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.StdEncoding.EncodeToString([]byte(s)),
-			base64.RawStdEncoding.EncodeToString([]byte(s)),
-			base64.URLEncoding.EncodeToString([]byte(s)),
-			base64.RawURLEncoding.EncodeToString([]byte(s)),
-			hexLower,
-			strings.ToUpper(hexLower),
-			percentEncodeAll([]byte(s), false),
-			percentEncodeAll([]byte(s), true),
-			url.QueryEscape(s),
-			url.PathEscape(s),
-		} {
+		for _, f := range list {
 			if !direct[f] {
 				direct[f] = true
 				n.direct = append(n.direct, f)
 			}
-			if q := squash(f); q != "" && !squashed[q] {
+			if q := foldedSquash(f); q != "" && !squashed[q] {
 				squashed[q] = true
 				n.squashed = append(n.squashed, q)
 			}
 		}
+		addSecretFragments(n.fragments, s)
 	}
 	if len(n.direct) == 0 {
 		return nil
 	}
 	return n
+}
+
+// secretForms returns the forms of s the guard looks for: align are the base64
+// forms of s at each alignment inside a larger base64 text, which are matched
+// only with separators removed; list are the byte-for-byte forms (the secret
+// itself, its base64 form as git sends it, hex in both cases, and
+// percent-encoding). The order depends only on the length of s, so the forms of
+// two secrets of one length line up.
+func secretForms(s string) (align, list []string) {
+	hexLower := hex.EncodeToString([]byte(s))
+	return base64Alignments(s), []string{
+		s,
+		base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.RawStdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.URLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.RawURLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.StdEncoding.EncodeToString([]byte(s)),
+		base64.RawStdEncoding.EncodeToString([]byte(s)),
+		base64.URLEncoding.EncodeToString([]byte(s)),
+		base64.RawURLEncoding.EncodeToString([]byte(s)),
+		hexLower,
+		strings.ToUpper(hexLower),
+		percentEncodeAll([]byte(s), false),
+		percentEncodeAll([]byte(s), true),
+		url.QueryEscape(s),
+		url.PathEscape(s),
+	}
+}
+
+// minVaried is how many characters of a fragment must differ from the same
+// fragment of another secret of the same kind. A token's prefix (ghp_,
+// github_pat_), the fixed "x-access-token:" header of git's credential form, and
+// their hex and base64 forms are the same for every token and are not secret;
+// a fragment made of them would flag any text that talks about tokens. With four
+// varying characters, ordinary text matches a fragment about once in 15 million
+// mentions of the prefix.
+const minVaried = 4
+
+// tokenPrefixes are the prefixes GitHub puts on tokens, longest first.
+var tokenPrefixes = []string{"github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"}
+
+// sibling returns a secret of the same kind and length as s with every
+// character after the known prefix changed to another of its class.
+func sibling(s string) string {
+	keep := 0
+	for _, p := range tokenPrefixes {
+		if strings.HasPrefix(s, p) {
+			keep = len(p)
+			break
+		}
+	}
+	b := []byte(s)
+	for i := keep; i < len(b); i++ {
+		switch c := b[i]; {
+		case c >= '0' && c <= '9':
+			b[i] = '0' + (c-'0'+1)%10
+		case c >= 'a' && c <= 'z':
+			b[i] = 'a' + (c-'a'+1)%26
+		case c >= 'A' && c <= 'Z':
+			b[i] = 'A' + (c-'A'+1)%26
+		}
+	}
+	return string(b)
+}
+
+// addSecretFragments adds to set every fragmentLen-long run of each squashed form
+// of s, and of each squashed form reversed, that has at least minVaried
+// characters unlike the same run of a sibling secret.
+func addSecretFragments(set map[string]struct{}, s string) {
+	a1, l1 := secretForms(s)
+	a2, l2 := secretForms(sibling(s))
+	forms1, forms2 := append(a1, l1...), append(a2, l2...)
+	for i, f := range forms1 {
+		q, qs := foldedSquash(f), foldedSquash(forms2[i])
+		addVariedFragments(set, q, qs)
+		addVariedFragments(set, reverseString(q), reverseString(qs))
+	}
+}
+
+func addVariedFragments(set map[string]struct{}, q, qs string) {
+	if len(q) != len(qs) || len(q) <= fragmentLen {
+		set[q] = struct{}{} // too short to compare: keep it whole
+		return
+	}
+	for i := 0; i+fragmentLen <= len(q); i++ {
+		if varied(q[i:i+fragmentLen], qs[i:i+fragmentLen]) >= minVaried {
+			set[q[i:i+fragmentLen]] = struct{}{}
+		}
+	}
+}
+
+// varied counts the positions at which a and b, of equal length, differ.
+func varied(a, b string) int {
+	n := 0
+	for i := range a {
+		if a[i] != b[i] {
+			n++
+		}
+	}
+	return n
+}
+
+func reverseString(s string) string {
+	b := []byte(s)
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
 }
 
 // percentEncodeAll encodes every byte as %XX, which is what an encoder that
@@ -88,6 +221,32 @@ func percentEncodeAll(raw []byte, upper bool) string {
 	return b.String()
 }
 
+// foldedSquash is what the guard compares: s with Unicode tag characters
+// mapped to ASCII, compatibility forms folded and combining marks separated
+// (NFKD, which turns "Z" plus a combining acute back into "Z" and a mark that
+// squash drops; NFKC would compose them into one non-ASCII letter that squash
+// drops whole), then reduced to lower-case letters and digits. Case is dropped
+// because a reader can restore it, and it costs about one bit a character.
+func foldedSquash(s string) string {
+	return strings.ToLower(squash(norm.NFKD.String(foldTags(s))))
+}
+
+// foldTags maps the Unicode tag block (U+E0020 to U+E007E), which mirrors ASCII,
+// to that text, since a reader or another renderer may show it as such. The rest of the block is not a
+// letter or digit, so squash drops it.
+func foldTags(s string) string {
+	if !strings.ContainsFunc(s, func(r rune) bool { return r >= 0xE0000 && r <= 0xE007F }) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0xE0020 && r <= 0xE007E:
+			return r - 0xE0000
+		}
+		return r
+	}, s)
+}
+
 // squash keeps only the ASCII letters and digits of s. An engine can put almost
 // anything between a secret's characters: spaces, hyphens, dots, underscores,
 // control and format characters, combining marks, variation selectors, blank
@@ -103,17 +262,26 @@ func squash(s string) string {
 	}, s)
 }
 
-// in reports whether text contains any needle form.
+// in reports whether text contains any needle form, or a fragment of one. The
+// text is checked as it is and with its HTML entities and JSON escapes decoded,
+// because what GitHub renders and what a reader copies is the decoded form.
 func (n *leakNeedles) in(text string) bool {
-	for _, d := range n.direct {
-		if strings.Contains(text, d) {
-			return true
+	for _, v := range decodedForms(text) {
+		for _, d := range n.direct {
+			if strings.Contains(v, d) {
+				return true
+			}
 		}
-	}
-	sq := squash(text)
-	for _, d := range n.squashed {
-		if strings.Contains(sq, d) {
-			return true
+		sq := foldedSquash(v)
+		for _, d := range n.squashed {
+			if strings.Contains(sq, d) {
+				return true
+			}
+		}
+		for i := 0; i+fragmentLen <= len(sq); i++ {
+			if _, ok := n.fragments[sq[i:i+fragmentLen]]; ok {
+				return true
+			}
 		}
 	}
 	return false
@@ -125,6 +293,32 @@ func (n *leakNeedles) in(text string) bool {
 func LeaksText(text string, secrets []string) bool {
 	n := newLeakNeedles(secrets)
 	return n != nil && n.in(text)
+}
+
+// LeaksTexts reports whether any one of texts, or all of them read together,
+// holds a secret. Use it for texts that end up in the same place, such as
+// several fields of one log entry. Each text is checked alone, which finds any
+// piece of fragmentLen characters or more in any order, and the texts are also
+// checked joined in the order given and in reverse, which finds shorter pieces
+// that sit next to each other.
+func LeaksTexts(texts []string, secrets []string) bool {
+	n := newLeakNeedles(secrets)
+	if n == nil {
+		return false
+	}
+	for _, t := range texts {
+		if n.in(t) {
+			return true
+		}
+	}
+	if len(texts) < 2 {
+		return false
+	}
+	reversed := make([]string, len(texts))
+	for i, t := range texts {
+		reversed[len(texts)-1-i] = t
+	}
+	return n.in(strings.Join(texts, "\n")) || n.in(strings.Join(reversed, "\n"))
 }
 
 // leaksAny reports whether any engine-provided text contains a secret in any of
@@ -139,9 +333,12 @@ func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool 
 	all := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
 	for _, r := range chk.Rejected {
 		all = append(all, r.Finding)
+		// The reason names the field that was wrong, and a wrong field can be
+		// the credential itself.
+		texts = append(texts, r.Reason)
 	}
 	for _, f := range all {
-		texts = append(texts, f.Class, f.Title, f.File, f.Quote, f.Contract, f.Verification, f.Fix)
+		texts = append(texts, f.Severity, f.Confidence, f.Class, f.Title, f.File, f.Quote, f.Contract, f.Verification, f.Fix)
 	}
 	for _, t := range texts {
 		if needles.in(t) {
@@ -172,6 +369,9 @@ func base64Alignments(s string) []string {
 			continue
 		}
 		out = append(out, enc[lead[k]:len(enc)-2])
+		// A token that ends the text has no following byte, so its last group
+		// is complete and its tail is a needle of its own.
+		out = append(out, enc[lead[k]:])
 	}
 	return out
 }

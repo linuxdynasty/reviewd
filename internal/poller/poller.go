@@ -46,6 +46,9 @@ type Job struct {
 	// Engine and Model select the reviewer engine for this repository.
 	Engine string
 	Model  string
+	// Recorded is true when the ledger already has a row for this head, which
+	// only a re-review of a reviewed head can see.
+	Recorded bool
 }
 
 // Result is what a successful review reports back.
@@ -249,7 +252,7 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		<-slots
 		return
 	}
-	job := Job{Repo: r.FullName, PR: pr, Repush: repush, Engine: r.Engine, Model: r.Model}
+	job := Job{Repo: r.FullName, PR: pr, Repush: repush, Engine: r.Engine, Model: r.Model, Recorded: done}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -275,9 +278,10 @@ func (p *Poller) review(ctx context.Context, job Job, c *cycle) {
 		}
 		return
 	}
-	if p.Rereview {
+	if job.Recorded {
 		// The head already has its row. Writing nothing keeps the first
-		// review as the record and the daemon's skip of this head intact.
+		// review as the record and the daemon's skip of this head intact. A head
+		// with no row falls through and gets one.
 		c.update(func(s *Stats) { s.Reviewed++ })
 		log.Info("re-review posted; ledger unchanged", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2,
 			"duration", time.Since(began).Round(time.Millisecond).String())

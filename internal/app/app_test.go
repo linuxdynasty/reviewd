@@ -423,10 +423,44 @@ func TestAReviewThatWouldPublishTheTokenIsNeverPosted(t *testing.T) {
 	}
 }
 
-func TestRereviewPostsAgainOnAHeadThatAlreadyHasAReviewAndLeavesTheLedgerAlone(t *testing.T) {
+func TestRereviewPostsAgainOnAHeadTheLedgerAlreadyHasAndLeavesTheLedgerAlone(t *testing.T) {
+	e := newEnv(t)
+	first, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := first.Once(context.Background()); err != nil || st.Reviewed != 1 {
+		t.Fatalf("first Once() = %+v, %v", st, err)
+	}
+	first.Close()
+	if got := ledgerTotal(t, e.state); got != 1 {
+		t.Fatalf("ledger rows after the first review = %d, want 1", got)
+	}
+
+	e.opts.Rereview = true
+	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	st, err := a.Once(context.Background())
+	if err != nil || st.Reviewed != 1 {
+		t.Fatalf("rereview Once() = %+v, %v", st, err)
+	}
+	if reviews, _ := e.gh.snapshot(); len(reviews) != 2 {
+		t.Errorf("posted %d reviews, want 2: a re-review must not be skipped", len(reviews))
+	}
+	if got := ledgerTotal(t, e.state); got != 1 {
+		t.Errorf("ledger rows = %d, want 1: the head's first review stays the record", got)
+	}
+}
+
+func TestRereviewOfAHeadWithOnlyAPostedMarkerRecordsIt(t *testing.T) {
+	// A review is on GitHub but the ledger has no row for the head, for instance
+	// because the ledger write failed after the post. Without a row the daemon
+	// would skip the head by its marker and never count the review.
 	e := newEnv(t)
 	e.gh.reviewsJSON = `[{"id":31,"state":"COMMENTED","body":"earlier\n\n<!-- reviewd:head=` + e.gh.headSHA + ` -->","commit_id":"` + e.gh.headSHA + `","user":{"login":"reviewd-bot"}}]`
-	// Without the option the marker makes the review a skip (the test above).
 	e.opts.Rereview = true
 	a, err := New(context.Background(), testConfig(t, e.state, ""), e.opts)
 	if err != nil {
@@ -440,7 +474,7 @@ func TestRereviewPostsAgainOnAHeadThatAlreadyHasAReviewAndLeavesTheLedgerAlone(t
 	if reviews, _ := e.gh.snapshot(); len(reviews) != 1 {
 		t.Errorf("posted %d reviews, want 1: a re-review must not be skipped for the earlier marker", len(reviews))
 	}
-	if got := ledgerTotal(t, e.state); got != 0 {
-		t.Errorf("ledger rows = %d, want none written: the head's first review stays the record", got)
+	if got := ledgerTotal(t, e.state); got != 1 {
+		t.Errorf("ledger rows = %d, want 1: this head had no row, so the review just posted is its record", got)
 	}
 }

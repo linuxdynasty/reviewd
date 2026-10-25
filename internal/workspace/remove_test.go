@@ -214,7 +214,7 @@ func TestSweepRetriesQuarantinedWorkspacesAtTheNextStart(t *testing.T) {
 	}
 }
 
-func TestRemoveTreeRetriesWhileADyingProcessIsStillWritingIntoIt(t *testing.T) {
+func TestRemoveTreeRetriesAfterTransientDirectoryNotEmptyErrors(t *testing.T) {
 	// A timed-out engine is killed with SIGKILL, which takes a moment to land.
 	// A build process can write one more file while the removal walks the
 	// directory, and RemoveAll then stops with "directory not empty". That is
@@ -279,5 +279,60 @@ func TestRemoveTreeReturnsTheErrorWhenTheDirectoryNeverEmpties(t *testing.T) {
 
 	if err := removeTree(dir); err == nil {
 		t.Fatal("removeTree() = nil, want the error after the retries run out")
+	}
+}
+
+func TestRemoveTreeStopsAfterTheRetriesAreSpent(t *testing.T) {
+	dir := t.TempDir()
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Microsecond
+
+	_ = removeTree(dir)
+	// The literal is the point: at the default delay 10 retries are about two
+	// seconds, and Close holds the per-repo lock for that long.
+	if calls != 11 {
+		t.Errorf("RemoveAll called %d times, want 11 (the first try and 10 retries): the wait is bounded", calls)
+	}
+}
+
+func TestRemoveTreeMakesTheTreeRemovableAgainOnEveryAttempt(t *testing.T) {
+	// A straggler can plant a directory with mode 000 between two attempts.
+	dir := filepath.Join(t.TempDir(), "review-1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		if calls == 1 {
+			trap := filepath.Join(p, "late")
+			if err := os.MkdirAll(trap, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(trap, "f"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(trap, 0); err != nil {
+				t.Fatal(err)
+			}
+			return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+		}
+		return real(p)
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Microsecond
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "late"), 0o755) })
+
+	if err := removeTree(dir); err != nil {
+		t.Fatalf("removeTree() error = %v, want the directory made removable before the second attempt", err)
 	}
 }

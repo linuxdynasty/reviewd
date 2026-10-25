@@ -367,3 +367,21 @@ func TestRereviewWithoutThePollerFlagStillSkipsReviewedHeads(t *testing.T) {
 		t.Errorf("stats = %+v, jobs = %d, want the default behavior unchanged", st, len(rev.jobs))
 	}
 }
+
+func TestRereviewOfAHeadWithNoLedgerRowStillRecordsIt(t *testing.T) {
+	// --rereview leaves a head's first review as its record. A head that has no
+	// row yet has no first review, so the review posted now is the record.
+	store := newStore()
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(7, "aaa")}}}
+	rev := &fakeReviewer{result: Result{ReviewID: "42"}}
+	p := newPoller(lister, store, rev)
+	p.Rereview = true
+
+	st := p.PollOnce(context.Background(), repos("o/r"))
+	if st.Reviewed != 1 {
+		t.Fatalf("stats = %+v, want the head reviewed", st)
+	}
+	if len(store.records) != 1 {
+		t.Errorf("records = %d, want 1: the daemon and status must know this head was reviewed", len(store.records))
+	}
+}

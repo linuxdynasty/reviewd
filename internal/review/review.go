@@ -197,8 +197,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	r.warnIfModified(ctx, co, job.Repo, pr.Number)
 	rep, err := findings.Parse(raw)
 	if err != nil {
-		r.logUnusableOutput(job.Repo, pr.Number, raw, err)
-		return poller.Result{}, err
+		return poller.Result{}, r.logUnusableOutput(job.Repo, pr.Number, raw, err)
 	}
 	rep.NotChecked = append(rep.NotChecked, notes...)
 	if pk.DiffTruncated {
@@ -289,26 +288,32 @@ const excerptBytes = 600
 // for half an hour and then fail, and the output is gone once the run ends, so
 // the error alone cannot say whether the engine added text, repeated the report
 // or cut it short. The ends miss text in the middle of a long output, which is
-// where a second report or a closing remark would sit. The excerpts are model
-// output and the sandboxed shell can read the token file, so a credential in
-// any of them, or split across them, withholds all of them.
-func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr error) {
+// where a second report or a closing remark would sit.
+//
+// All of it is engine-controlled: the sandboxed shell can read the token file,
+// and the decoder's error repeats the engine's own text, such as the name of an
+// unknown field. The excerpts and the error are logged side by side and the
+// error is logged again by the caller, so a credential in any of them, or split
+// across them in any order, withholds all of them. It returns the error to hand
+// back: parseErr, or a fixed message when parseErr carries a credential.
+func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr error) error {
 	head, tail := raw, []byte(nil)
 	if len(raw) > 2*excerptBytes {
 		head, tail = raw[:excerptBytes], raw[len(raw)-excerptBytes:]
 	}
-	headText, tailText, afterText := string(head), string(tail), afterFirstValue(raw)
+	headText, tailText, afterText, errText := string(head), string(tail), afterFirstValue(raw), parseErr.Error()
 	const withheld = "(withheld: it contained a credential)"
-	if poster.LeaksText(headText, r.Secrets) || poster.LeaksText(tailText, r.Secrets) || poster.LeaksText(afterText, r.Secrets) ||
-		poster.LeaksText(headText+afterText+tailText, r.Secrets) {
-		headText, tailText, afterText = withheld, withheld, withheld
+	if poster.LeaksTexts([]string{headText, tailText, afterText, errText}, r.Secrets) {
+		headText, tailText, afterText, errText = withheld, withheld, withheld, withheld
+		parseErr = errors.New("findings: the engine output could not be parsed; the details were withheld because they contained a credential")
 	}
-	attrs := []any{"repo", repo, "pr", pr, "error", parseErr.Error(), "output_bytes", len(raw),
+	attrs := []any{"repo", repo, "pr", pr, "error", errText, "output_bytes", len(raw),
 		"output_head", headText, "output_tail", tailText}
 	if afterText != "" {
 		attrs = append(attrs, "output_after_report", afterText)
 	}
 	r.log().Error("engine output unusable", attrs...)
+	return parseErr
 }
 
 // afterFirstValue returns the bytes around the end of the first JSON value in

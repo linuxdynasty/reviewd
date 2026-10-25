@@ -127,6 +127,50 @@ func LeaksText(text string, secrets []string) bool {
 	return n != nil && n.in(text)
 }
 
+// maxJoinedTexts bounds how many texts LeaksTexts joins in every order: 6 texts
+// are 720 orderings.
+const maxJoinedTexts = 6
+
+// LeaksTexts reports whether any one of texts, or any ordering of them joined
+// into one string, holds a secret. Use it for texts that end up in the same
+// place, such as several fields of one log entry: a reader can put them side by
+// side in any order, so a secret split across two of them is whole. Past
+// maxJoinedTexts it checks the texts joined in the order given.
+func LeaksTexts(texts []string, secrets []string) bool {
+	n := newLeakNeedles(secrets)
+	if n == nil {
+		return false
+	}
+	for _, t := range texts {
+		if n.in(t) {
+			return true
+		}
+	}
+	if len(texts) < 2 {
+		return false
+	}
+	if len(texts) > maxJoinedTexts {
+		return n.in(strings.Join(texts, "\n"))
+	}
+	return anyOrderLeaks(n, append([]string(nil), texts...), 0)
+}
+
+// anyOrderLeaks permutes texts in place and reports whether any ordering,
+// joined, holds a secret.
+func anyOrderLeaks(n *leakNeedles, texts []string, from int) bool {
+	if from == len(texts) {
+		return n.in(strings.Join(texts, "\n"))
+	}
+	for i := from; i < len(texts); i++ {
+		texts[from], texts[i] = texts[i], texts[from]
+		if anyOrderLeaks(n, texts, from+1) {
+			return true
+		}
+		texts[from], texts[i] = texts[i], texts[from]
+	}
+	return false
+}
+
 // leaksAny reports whether any engine-provided text contains a secret in any of
 // the forms in leakNeedles. It does nothing when there are no secrets.
 func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool {
@@ -139,9 +183,12 @@ func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool 
 	all := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
 	for _, r := range chk.Rejected {
 		all = append(all, r.Finding)
+		// The reason names the field that was wrong, and a wrong field can be
+		// the credential itself.
+		texts = append(texts, r.Reason)
 	}
 	for _, f := range all {
-		texts = append(texts, f.Class, f.Title, f.File, f.Quote, f.Contract, f.Verification, f.Fix)
+		texts = append(texts, f.Severity, f.Confidence, f.Class, f.Title, f.File, f.Quote, f.Contract, f.Verification, f.Fix)
 	}
 	for _, t := range texts {
 		if needles.in(t) {

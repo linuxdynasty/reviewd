@@ -125,7 +125,7 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   commit into the workspace root and the engine runs trusted there. The pull
   request's code sits one level down, in `repo/`, and is read as data. A pull
   request stacked on another branch gets no repository rules, and its review says so.
-- **Engine output is untrusted.** It is parsed strictly and every finding is checked
+- **Engine output is untrusted.** It is parsed strictly (one report, or several complete reports in a row, of which the last is used; any other text is an error) and every finding is checked
   against the reviewed commit. Before posting, control characters, `@mentions`, images,
   links, numeric entities, suggestion blocks and HTML tag openers are defused and
   secret-shaped strings are redacted. A review that contains the GitHub token (or

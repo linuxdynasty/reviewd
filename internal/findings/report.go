@@ -46,23 +46,47 @@ type Report struct {
 	Findings   []Finding `json:"findings"`
 }
 
-// Parse decodes engine output strictly: one JSON object, no unknown fields, no
-// trailing text, and a verdict.
+// maxReports bounds how many reports one engine output may hold.
+const maxReports = 5
+
+// Parse decodes engine output strictly and returns the report: see ParseAll.
 func Parse(raw []byte) (Report, error) {
+	r, _, err := ParseAll(raw)
+	return r, err
+}
+
+// ParseAll decodes engine output strictly. The output is one report, or several
+// complete reports separated only by white space, and the last is the result: a
+// model that finishes a check after it has answered sends a revised report, and
+// the revised one is its final answer. Every report must be a JSON object with
+// no unknown fields and a verdict; any other text, before, between or after the
+// reports, is an error. It also returns how many reports there were.
+func ParseAll(raw []byte) (Report, int, error) {
 	if len(raw) > MaxReportBytes {
-		return Report{}, fmt.Errorf("findings: report is %d bytes, limit %d", len(raw), MaxReportBytes)
+		return Report{}, 0, fmt.Errorf("findings: report is %d bytes, limit %d", len(raw), MaxReportBytes)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var r Report
-	if err := dec.Decode(&r); err != nil {
-		return Report{}, fmt.Errorf("findings: decode report: %w", err)
+	var last Report
+	n := 0
+	for {
+		var r Report
+		err := dec.Decode(&r)
+		if errors.Is(err, io.EOF) && n > 0 {
+			return last, n, nil
+		}
+		if err != nil {
+			if n == 0 {
+				return Report{}, 0, fmt.Errorf("findings: decode report: %w", err)
+			}
+			return Report{}, 0, errors.New("findings: unexpected text after the report")
+		}
+		if r.Verdict == "" {
+			return Report{}, 0, errors.New("findings: report has no verdict")
+		}
+		if n++; n > maxReports {
+			return Report{}, 0, fmt.Errorf("findings: more than %d reports", maxReports)
+		}
+		last = r
 	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return Report{}, errors.New("findings: unexpected text after the report")
-	}
-	if r.Verdict == "" {
-		return Report{}, errors.New("findings: report has no verdict")
-	}
-	return r, nil
 }

@@ -195,10 +195,15 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		return poller.Result{}, err
 	}
 	r.warnIfModified(ctx, co, job.Repo, pr.Number)
-	rep, err := findings.Parse(raw)
+	rep, nReports, err := findings.ParseAll(raw)
 	if err != nil {
 		r.logUnusableOutput(job.Repo, pr.Number, raw, err)
 		return poller.Result{}, err
+	}
+	if nReports > 1 {
+		// The engine answered, finished a check, and sent a revised report. The
+		// last one is its final answer.
+		r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
 	}
 	rep.NotChecked = append(rep.NotChecked, notes...)
 	if pk.DiffTruncated {

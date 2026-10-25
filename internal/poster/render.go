@@ -29,19 +29,20 @@ var htmlOpen = regexp.MustCompile(`<([A-Za-z/!?])`)
 // (@mentions), load remote images (a data-exfiltration channel), inject HTML,
 // or turn into other text when GitHub renders it. Every "&" is escaped, so no
 // entity, named or numeric, can decode to a character such as "@" or "_". A
-// reference-style link ("[text][label]" with "[label]: url") and inline math
-// ("$...$") are broken too: each shows different text than it contains, which
-// would hide part of a secret from the guard while a reader still sees it.
+// reference-style link ("[text][label]"), math ("$...$", or a fence labelled
+// math) and a diagram fence are neutralized too: each shows different text than
+// it contains, which would hide part of a secret from the guard while a reader
+// still sees it. Prose carries no code fence at all; code goes in the quote.
 func clean(s string) string {
 	s = strings.Map(dropControl, s)
 	s = redactSecrets(s)
 	s = strings.ReplaceAll(s, "&", "&amp;") // before the "&lt;" below, which must stay
 	s = htmlOpen.ReplaceAllString(s, "&lt;$1")
-	s = suggestionFence.ReplaceAllString(s, "$1$2 $3")
+	s = fenceRun.ReplaceAllStringFunc(s, func(run string) string { return strings.Join(strings.Split(run, ""), zeroWidthSpace) })
 	s = strings.ReplaceAll(s, "](", "]"+zeroWidthSpace+"(") // no clickable links under the owner's name
 	s = strings.ReplaceAll(s, "][", "]"+zeroWidthSpace+"[")
 	s = strings.ReplaceAll(s, "]:", "]"+zeroWidthSpace+":")
-	s = strings.ReplaceAll(s, "$", "$"+zeroWidthSpace)
+	s = strings.ReplaceAll(s, "$", "&#36;") // after the "&" escape above; an entity cannot open math
 	s = strings.ReplaceAll(s, "![", "!"+zeroWidthSpace+"[")
 	return strings.ReplaceAll(s, "@", "@"+zeroWidthSpace)
 }
@@ -74,9 +75,12 @@ var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)
 
 func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
 
-// suggestionFence matches a code fence that GitHub would turn into a "Commit
-// suggestion" button.
-var suggestionFence = regexp.MustCompile("(?m)^([ \t]*)(`{3,}|~{3,})[ \t]*(suggestion)")
+// fenceRun matches three or more backticks or tildes anywhere in prose, which
+// is how a fenced block starts at the front of a line, in a quote or in a list.
+// GitHub renders fences labelled math, mermaid, geojson, topojson and stl as
+// something other than the text they hold, and turns a suggestion fence into a
+// "Commit suggestion" button. Breaking every run covers all of them.
+var fenceRun = regexp.MustCompile("`{3,}|~{3,}")
 
 // fence wraps code in a Markdown fence longer than any backtick run inside it,
 // so the quote cannot close the fence and write Markdown outside it.

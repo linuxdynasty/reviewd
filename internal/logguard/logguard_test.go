@@ -90,3 +90,86 @@ func TestNoSecretsMeansNothingIsWithheld(t *testing.T) {
 		t.Errorf("a value was withheld although there was nothing to protect:\n%s", buf.String())
 	}
 }
+
+type jsonOnly struct{ T string }
+
+func (j jsonOnly) MarshalJSON() ([]byte, error) { return []byte(`{"t":"` + j.T + `"}`), nil }
+
+type textOnly struct{ T string }
+
+func (t textOnly) MarshalText() ([]byte, error) { return []byte("v:" + t.T), nil }
+
+type withPointer struct{ P *string }
+
+type valuer struct{ T string }
+
+func (v valuer) LogValue() slog.Value { return slog.StringValue("lv:" + v.T) }
+
+type panicky struct{}
+
+func (*panicky) String() string { panic("boom") }
+
+type nilDeref struct{ x string }
+
+func (n *nilDeref) Error() string { return n.x }
+
+func bothHandlers(secrets ...string) map[string]func() (*slog.Logger, *bytes.Buffer) {
+	mk := func(json bool) func() (*slog.Logger, *bytes.Buffer) {
+		return func() (*slog.Logger, *bytes.Buffer) {
+			var buf bytes.Buffer
+			var inner slog.Handler = slog.NewTextHandler(&buf, nil)
+			if json {
+				inner = slog.NewJSONHandler(&buf, nil)
+			}
+			return slog.New(New(inner, secrets)), &buf
+		}
+	}
+	return map[string]func() (*slog.Logger, *bytes.Buffer){"text": mk(false), "json": mk(true)}
+}
+
+func TestWhatTheHandlersPrintIsWhatIsChecked(t *testing.T) {
+	s := tok
+	for hname, mk := range bothHandlers(tok) {
+		for name, log := range map[string]func(*slog.Logger){
+			"bytes":               func(l *slog.Logger) { l.Info("m", "v", []byte(tok)) },
+			"MarshalJSON":         func(l *slog.Logger) { l.Info("m", "v", jsonOnly{tok}) },
+			"MarshalText":         func(l *slog.Logger) { l.Info("m", "v", textOnly{tok}) },
+			"pointer in a struct": func(l *slog.Logger) { l.Info("m", "v", withPointer{&s}) },
+			"map":                 func(l *slog.Logger) { l.Info("m", "v", map[string]string{"k": tok}) },
+			"LogValuer":           func(l *slog.Logger) { l.Info("m", "v", valuer{tok}) },
+			"key is the token":    func(l *slog.Logger) { l.Info("m", tok, 1) },
+			"group name":          func(l *slog.Logger) { l.Info("m", slog.Group(tok, slog.Int("n", 1))) },
+			"WithGroup name":      func(l *slog.Logger) { l.WithGroup(tok).Info("m", "n", 1) },
+			"With key":            func(l *slog.Logger) { l.With(tok, 1).Info("m") },
+			"wrapped error":       func(l *slog.Logger) { l.Info("m", "e", fmt.Errorf("outer: %w", errors.New(tok))) },
+			"joined error":        func(l *slog.Logger) { l.Info("m", "e", errors.Join(errors.New("a"), errors.New(tok))) },
+		} {
+			l, buf := mk()
+			log(l)
+			if out := buf.String(); strings.Contains(out, "Zx81QmN4") || strings.Contains(out, "LwRcYe5H") {
+				t.Errorf("%s/%s: the log holds the token:\n%s", hname, name, out)
+			}
+			if !strings.Contains(buf.String(), "INFO") && !strings.Contains(buf.String(), `"level":"INFO"`) {
+				t.Errorf("%s/%s: the record was dropped:\n%s", hname, name, buf.String())
+			}
+		}
+	}
+}
+
+func TestAValueThatPanicsWhilePrintingDoesNotCrashTheCaller(t *testing.T) {
+	var nilPtr *nilDeref
+	for hname, mk := range bothHandlers(tok) {
+		for name, v := range map[string]any{"panicking Stringer": &panicky{}, "typed nil error": nilPtr} {
+			l, buf := mk()
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Errorf("%s/%s: logging panicked: %v", hname, name, r)
+					}
+				}()
+				l.Info("m", "v", v, "after", "kept")
+			}()
+			_ = buf
+		}
+	}
+}

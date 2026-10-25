@@ -215,12 +215,10 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		"inline", len(checked.Inline), "body_only", len(checked.BodyOnly), "rejected", len(checked.Rejected),
 		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated)
 	for _, rej := range checked.Rejected {
-		// The fields logged side by side read as one string, in any order.
-		sev, title, reason := rej.Finding.Severity, rej.Finding.Title, rej.Reason
-		if poster.LeaksTexts([]string{sev, title, reason}, r.Secrets) {
-			sev, title, reason = withheldText, withheldText, withheldText
-		}
-		r.log().Warn("finding rejected", "repo", job.Repo, "pr", pr.Number, "severity", sev, "title", title, "reason", reason)
+		// PostGuarded has scanned every field printed here, and refuses to post a
+		// review that holds the token, so none of it can.
+		r.log().Warn("finding rejected", "repo", job.Repo, "pr", pr.Number, "severity", rej.Finding.Severity,
+			"title", rej.Finding.Title, "reason", rej.Reason)
 	}
 	if res.ReactionErr != nil {
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
@@ -231,9 +229,8 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 // withheldText stands in for engine text that held a credential.
 const withheldText = "(withheld: it contained a credential)"
 
-// maxLoggedPaths caps how many changed paths one warning names. It equals the
-// number of texts poster.LeaksTexts joins in every order, so the paths shown are
-// checked in any order a reader could put them side by side.
+// maxLoggedPaths caps how many changed paths one warning names; the count of all
+// of them is always logged.
 const maxLoggedPaths = 6
 
 // warnIfModified logs when the engine, or a tool it ran, changed the checkout.
@@ -261,7 +258,7 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 			shown = append(shown, p)
 		}
 	}
-	// Names printed side by side read as one string, in any order.
+	// Names printed side by side read as one string.
 	list := strings.Join(shown, ", ")
 	if poster.LeaksTexts(shown, r.Secrets) {
 		list, withheld = "", len(paths)

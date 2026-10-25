@@ -106,7 +106,7 @@ func TestACredentialAsAJSONKeyIsNotLoggedOrReturned(t *testing.T) {
 
 func TestACredentialSplitBetweenTheHeadAndTheTailIsNotLoggedWhenTheFirstReportParses(t *testing.T) {
 	// With a complete first report the log also carries a third excerpt, and
-	// the check must join the excerpts in every order a reader could.
+	// the check must also read the excerpts together.
 	first, rest := logToken[:20], logToken[20:]
 	body := `{"verdict":"` + strings.Repeat("h", excerptBytes-len("-/")-len(first)-len(`{"verdict":"`)) + "-/" + first
 	whole := body + strings.Repeat("v", 400) + `","proof_tier":"t","summary":[],"not_checked":[],"findings":[]}`
@@ -217,8 +217,8 @@ func TestAHugeDecoderErrorIsBoundedInTheLogAndInTheReturnedError(t *testing.T) {
 }
 
 func TestTheChangedPathWarningNamesAtMostSixPaths(t *testing.T) {
-	// Six is the number of texts the credential check joins in every order, so
-	// naming more would leave some orders unchecked.
+	// The warning names a few paths and counts the rest, so a directory that the
+	// engine filled does not flood the log.
 	r, ws, buf := leakySetup(t, &recordingEngine{out: report("")})
 	for i := 0; i < 8; i++ {
 		ws.modified = append(ws.modified, "dir/file"+strings.Repeat("x", i)+".txt")

@@ -2,6 +2,7 @@ package logguard
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 
@@ -52,12 +53,22 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 // WithGroup returns a handler that opens a group.
 func (h *Handler) WithGroup(name string) slog.Handler {
-	return &Handler{inner: h.inner.WithGroup(name), secrets: h.secrets}
+	return &Handler{inner: h.inner.WithGroup(h.name(name)), secrets: h.secrets}
 }
 
-// attr returns a with its value replaced when it holds a secret. A group is
-// checked member by member so one dirty member does not hide the others.
+// name returns an attribute key or group name, or a note when it holds a secret.
+func (h *Handler) name(key string) string {
+	if poster.LeaksText(key, h.secrets) {
+		return "(withheld)"
+	}
+	return key
+}
+
+// attr returns a with its key and value replaced when they hold a secret. A
+// group is checked member by member so one dirty member does not hide the
+// others.
 func (h *Handler) attr(a slog.Attr) slog.Attr {
+	key := h.name(a.Key)
 	v := a.Value.Resolve()
 	switch v.Kind() {
 	case slog.KindGroup:
@@ -66,27 +77,37 @@ func (h *Handler) attr(a slog.Attr) slog.Attr {
 		for i, m := range members {
 			checked[i] = h.attr(m)
 		}
-		return slog.Group(a.Key, checked...)
+		return slog.Group(key, checked...)
 	case slog.KindString:
 		if poster.LeaksText(v.String(), h.secrets) {
-			return slog.String(a.Key, Withheld)
+			return slog.String(key, Withheld)
 		}
 	case slog.KindAny:
-		if poster.LeaksText(anyText(v.Any()), h.secrets) {
-			return slog.String(a.Key, Withheld)
+		if poster.LeaksTexts(printed(v.Any()), h.secrets) {
+			return slog.String(key, Withheld)
 		}
 	}
-	return slog.Attr{Key: a.Key, Value: v}
+	return slog.Attr{Key: key, Value: v}
 }
 
-// anyText is the text a handler would print for x.
-func anyText(x any) string {
+// printed returns every text a handler could print for x: the text of an error
+// or a Stringer; the JSON encoding the JSON handler uses, which also covers a
+// text marshaler and the base64 form of a []byte; and fmt's %+v, which the text
+// handler falls back to. A probe that panics is skipped: fmt recovers from a
+// panic in a method, and the handler that prints x does the same.
+func printed(x any) []string {
+	var out []string
+	probe := func(f func() string) {
+		defer func() { _ = recover() }()
+		out = append(out, f())
+	}
 	switch t := x.(type) {
 	case error:
-		return t.Error()
+		probe(t.Error)
 	case fmt.Stringer:
-		return t.String()
-	default:
-		return fmt.Sprintf("%+v", x)
+		probe(t.String)
 	}
+	probe(func() string { b, _ := json.Marshal(x); return string(b) })
+	probe(func() string { return fmt.Sprintf("%+v", x) })
+	return out
 }

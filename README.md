@@ -118,8 +118,10 @@ in the file.
 
 Pull request text and code are untrusted input to the engine, which has a shell.
 
-- **The engine holds no GitHub credential.** Its environment is an allowlist
+- **The engine is not given a GitHub credential.** Its environment is an allowlist
   (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
+  Its shell can still read files your user can read, including `token_file`; see the
+  first known limit.
 - **Repository rules come from the base branch, and only the default branch.**
   With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
   commit into the workspace root and the engine runs trusted there. The pull
@@ -127,14 +129,15 @@ Pull request text and code are untrusted input to the engine, which has a shell.
   request stacked on another branch gets no repository rules, and its review says so.
 - **Engine output is untrusted.** It is parsed strictly and every finding is checked
   against the reviewed commit. Before posting, control characters, `@mentions`, images,
-  links (inline and reference-style), math, HTML entities, suggestion blocks and HTML
-  tag openers are defused and secret-shaped strings are redacted. A review that
-  contains the GitHub token is refused outright and not posted. The check looks for
-  any run of eight letters or digits of the token, in its raw, base64, hex or
-  percent-encoded form, after decoding HTML entities and JSON escapes and folding
-  Unicode compatibility forms (fullwidth and mathematical letters), so pieces posted
-  in any order, or hidden behind markup, are found. It runs on the text of each field
-  and on the review as rendered. A private-key block is redacted through its END marker.
+  links (inline and reference-style), math, code fences, HTML entities and HTML tag
+  openers are defused and secret-shaped strings are redacted. A review that contains
+  the GitHub token is refused outright and not posted. The check looks for any run of
+  eight letters or digits of the token that are not part of its fixed prefix, in its raw,
+  base64, hex or percent-encoded form, after decoding HTML entities and JSON escapes
+  and folding Unicode compatibility forms (fullwidth and mathematical letters), so
+  pieces posted in any order, or hidden behind markup, are found. It runs on the text
+  of each field and on the review as rendered. A private-key block is redacted through
+  its END marker. This is a backstop, not a boundary: see the first known limit.
 - **Every log record is checked too.** The app's logger withholds any value that holds
   the token, whichever code logged it. The engine's shell can read the token file, and
   the paths, errors and findings it controls reach the log.
@@ -154,15 +157,23 @@ Pull request text and code are untrusted input to the engine, which has a shell.
 
 Known limits, so you can decide how to run it:
 
+- **The token check is a backstop, not a boundary.** The engine's shell can read the
+  token and rewrite it before it is posted. ROT13, base32, base85, decimal or binary
+  bytes, a letter between every few characters, pieces under eight characters in
+  neither reading order nor its reverse, and many other forms are not recognised, and
+  no matching scheme can recognise all of them. A prompt-injected engine only has to
+  follow an instruction to use one. What holds is limiting what a leaked token can do
+  and who can reach it. Use a fine-grained token limited to the repositories you
+  review, with only the permissions reviewd needs (pull requests: read and write,
+  contents: read). Do not reuse the token `gh auth login` stores; it usually carries
+  broad scopes. Run the engine as an operating-system user that cannot read the token.
+  On macOS an outer `sandbox-exec` around Muse does not work, because Muse's own
+  sandbox cannot start inside another one.
 - The engine's shell can read what your user can read, including `token_file` and
   the other repositories' clones in the state directory. The posting guard stops the
   token leaving in a review, but it cannot stop a model reading a private file and
   paraphrasing it. If you watch repositories with different trust levels, run one
   reviewd per level, each as its own user.
-- The token check cannot see a token cut into pieces shorter than eight characters
-  and scattered over a review in neither reading order nor its reverse. Finding that
-  would also flag ordinary text. A model that has read the token could only do this
-  on purpose, and someone would then have to put the pieces back together.
 - **`run_checks` runs the pull request's code.** It is off by default. When it is on,
   the engine runs the change's own tests and build inside Muse's sandbox, which stops
   writes outside the workspace and `/tmp` and (with the restricted network) stops

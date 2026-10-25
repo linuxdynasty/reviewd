@@ -70,35 +70,19 @@ func newLeakNeedles(secrets []string) *leakNeedles {
 
 func buildLeakNeedles(secrets []string) *leakNeedles {
 	direct, squashed := map[string]bool{}, map[string]bool{}
-	n := &leakNeedles{}
+	n := &leakNeedles{fragments: map[string]struct{}{}}
 	for _, s := range secrets {
 		if s == "" {
 			continue
 		}
-		for _, f := range base64Alignments(s) {
+		align, list := secretForms(s)
+		for _, f := range align {
 			if q := squash(f); q != "" && !squashed[q] {
 				squashed[q] = true
 				n.squashed = append(n.squashed, q)
 			}
 		}
-		hexLower := hex.EncodeToString([]byte(s))
-		for _, f := range []string{
-			s,
-			base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.RawStdEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.URLEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.RawURLEncoding.EncodeToString([]byte("x-access-token:" + s)),
-			base64.StdEncoding.EncodeToString([]byte(s)),
-			base64.RawStdEncoding.EncodeToString([]byte(s)),
-			base64.URLEncoding.EncodeToString([]byte(s)),
-			base64.RawURLEncoding.EncodeToString([]byte(s)),
-			hexLower,
-			strings.ToUpper(hexLower),
-			percentEncodeAll([]byte(s), false),
-			percentEncodeAll([]byte(s), true),
-			url.QueryEscape(s),
-			url.PathEscape(s),
-		} {
+		for _, f := range list {
 			if !direct[f] {
 				direct[f] = true
 				n.direct = append(n.direct, f)
@@ -108,28 +92,112 @@ func buildLeakNeedles(secrets []string) *leakNeedles {
 				n.squashed = append(n.squashed, q)
 			}
 		}
+		addSecretFragments(n.fragments, s)
 	}
 	if len(n.direct) == 0 {
 		return nil
 	}
-	n.fragments = map[string]struct{}{}
-	for _, q := range n.squashed {
-		addFragments(n.fragments, q)
-		addFragments(n.fragments, reverseString(q))
-	}
 	return n
 }
 
-// addFragments adds every fragmentLen-long run of q to set, or q itself when it
-// is shorter.
-func addFragments(set map[string]struct{}, q string) {
-	if len(q) <= fragmentLen {
-		set[q] = struct{}{}
+// secretForms returns the forms of s the guard looks for: align are the base64
+// forms of s at each alignment inside a larger base64 text, which are matched
+// only with separators removed; list are the byte-for-byte forms (the secret
+// itself, its base64 form as git sends it, hex in both cases, and
+// percent-encoding). The order depends only on the length of s, so the forms of
+// two secrets of one length line up.
+func secretForms(s string) (align, list []string) {
+	hexLower := hex.EncodeToString([]byte(s))
+	return base64Alignments(s), []string{
+		s,
+		base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.RawStdEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.URLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.RawURLEncoding.EncodeToString([]byte("x-access-token:" + s)),
+		base64.StdEncoding.EncodeToString([]byte(s)),
+		base64.RawStdEncoding.EncodeToString([]byte(s)),
+		base64.URLEncoding.EncodeToString([]byte(s)),
+		base64.RawURLEncoding.EncodeToString([]byte(s)),
+		hexLower,
+		strings.ToUpper(hexLower),
+		percentEncodeAll([]byte(s), false),
+		percentEncodeAll([]byte(s), true),
+		url.QueryEscape(s),
+		url.PathEscape(s),
+	}
+}
+
+// minVaried is how many characters of a fragment must differ from the same
+// fragment of another secret of the same kind. A token's prefix (ghp_,
+// github_pat_), the fixed "x-access-token:" header of git's credential form, and
+// their hex and base64 forms are the same for every token and are not secret;
+// a fragment made of them would flag any text that talks about tokens. With four
+// varying characters, ordinary text matches a fragment about once in 15 million
+// mentions of the prefix.
+const minVaried = 4
+
+// tokenPrefixes are the prefixes GitHub puts on tokens, longest first.
+var tokenPrefixes = []string{"github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_"}
+
+// sibling returns a secret of the same kind and length as s with every
+// character after the known prefix changed to another of its class.
+func sibling(s string) string {
+	keep := 0
+	for _, p := range tokenPrefixes {
+		if strings.HasPrefix(s, p) {
+			keep = len(p)
+			break
+		}
+	}
+	b := []byte(s)
+	for i := keep; i < len(b); i++ {
+		switch c := b[i]; {
+		case c >= '0' && c <= '9':
+			b[i] = '0' + (c-'0'+1)%10
+		case c >= 'a' && c <= 'z':
+			b[i] = 'a' + (c-'a'+1)%26
+		case c >= 'A' && c <= 'Z':
+			b[i] = 'A' + (c-'A'+1)%26
+		}
+	}
+	return string(b)
+}
+
+// addSecretFragments adds to set every fragmentLen-long run of each squashed form
+// of s, and of each squashed form reversed, that has at least minVaried
+// characters unlike the same run of a sibling secret.
+func addSecretFragments(set map[string]struct{}, s string) {
+	a1, l1 := secretForms(s)
+	a2, l2 := secretForms(sibling(s))
+	forms1, forms2 := append(a1, l1...), append(a2, l2...)
+	for i, f := range forms1 {
+		q, qs := squash(f), squash(forms2[i])
+		addVariedFragments(set, q, qs)
+		addVariedFragments(set, reverseString(q), reverseString(qs))
+	}
+}
+
+func addVariedFragments(set map[string]struct{}, q, qs string) {
+	if len(q) != len(qs) || len(q) <= fragmentLen {
+		set[q] = struct{}{} // too short to compare: keep it whole
 		return
 	}
 	for i := 0; i+fragmentLen <= len(q); i++ {
-		set[q[i:i+fragmentLen]] = struct{}{}
+		if varied(q[i:i+fragmentLen], qs[i:i+fragmentLen]) >= minVaried {
+			set[q[i:i+fragmentLen]] = struct{}{}
+		}
 	}
+}
+
+// varied counts the positions at which a and b, of equal length, differ.
+func varied(a, b string) int {
+	n := 0
+	for i := range a {
+		if a[i] != b[i] {
+			n++
+		}
+	}
+	return n
 }
 
 func reverseString(s string) string {

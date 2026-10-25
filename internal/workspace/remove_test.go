@@ -11,7 +11,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // plantTraps leaves in dir what pull-request code can leave behind through the
@@ -209,5 +211,73 @@ func TestSweepRetriesQuarantinedWorkspacesAtTheNextStart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(old)); !os.IsNotExist(err) {
 		t.Errorf("Sweep left a quarantined workspace it created earlier: %v", err)
+	}
+}
+
+func TestRemoveTreeRetriesWhileADyingProcessIsStillWritingIntoIt(t *testing.T) {
+	// A timed-out engine is killed with SIGKILL, which takes a moment to land.
+	// A build process can write one more file while the removal walks the
+	// directory, and RemoveAll then stops with "directory not empty". That is
+	// transient, so the removal tries again.
+	dir := filepath.Join(t.TempDir(), "review-1")
+	if err := os.MkdirAll(filepath.Join(dir, "scratch", "gotmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		if calls <= 2 {
+			return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+		}
+		return real(p)
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Millisecond
+
+	if err := removeTree(dir); err != nil {
+		t.Fatalf("removeTree() error = %v, want the retry to succeed once the writer is gone", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the tree is still there: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("RemoveAll called %d times, want 3 (two transient failures, then success)", calls)
+	}
+}
+
+func TestRemoveTreeGivesUpOnAnErrorThatRetryingCannotFix(t *testing.T) {
+	dir := t.TempDir()
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	calls := 0
+	osRemoveAll = func(p string) error {
+		calls++
+		return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.EACCES}
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Millisecond
+
+	if err := removeTree(dir); err == nil {
+		t.Fatal("removeTree() = nil, want the permission error")
+	}
+	if calls != 1 {
+		t.Errorf("RemoveAll called %d times, want 1: a permission error does not heal", calls)
+	}
+}
+
+func TestRemoveTreeReturnsTheErrorWhenTheDirectoryNeverEmpties(t *testing.T) {
+	dir := t.TempDir()
+	real := osRemoveAll
+	defer func() { osRemoveAll = real }()
+	osRemoveAll = func(p string) error {
+		return &os.PathError{Op: "unlinkat", Path: p, Err: syscall.ENOTEMPTY}
+	}
+	defer func(d time.Duration) { removeRetryDelay = d }(removeRetryDelay)
+	removeRetryDelay = time.Millisecond
+
+	if err := removeTree(dir); err == nil {
+		t.Fatal("removeTree() = nil, want the error after the retries run out")
 	}
 }

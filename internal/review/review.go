@@ -286,21 +286,17 @@ const excerptBytes = 600
 // parse. A review can run for half an hour and then fail on its last bytes, and
 // the output is gone once the run ends, so the error alone cannot say whether
 // the engine added text, repeated the report or cut it short. The excerpts are
-// model output and the sandboxed shell can read the token file, so an excerpt
-// that carries a credential is withheld.
+// model output and the sandboxed shell can read the token file, so a credential
+// in either end, or split across the two, withholds both.
 func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr error) {
 	head, tail := raw, []byte(nil)
 	if len(raw) > 2*excerptBytes {
 		head, tail = raw[:excerptBytes], raw[len(raw)-excerptBytes:]
 	}
-	r.log().Error("engine output unusable", "repo", repo, "pr", pr, "error", parseErr.Error(), "output_bytes", len(raw),
-		"output_head", r.excerpt(head), "output_tail", r.excerpt(tail))
-}
-
-// excerpt returns b as text, or a note that it was withheld because it held a credential.
-func (r *Reviewer) excerpt(b []byte) string {
-	if poster.LeaksText(string(b), r.Secrets) {
-		return "(withheld: it contained a credential)"
+	headText, tailText := string(head), string(tail)
+	if poster.LeaksText(headText, r.Secrets) || poster.LeaksText(tailText, r.Secrets) || poster.LeaksText(headText+tailText, r.Secrets) {
+		headText, tailText = "(withheld: it contained a credential)", "(withheld: it contained a credential)"
 	}
-	return string(b)
+	r.log().Error("engine output unusable", "repo", repo, "pr", pr, "error", parseErr.Error(), "output_bytes", len(raw),
+		"output_head", headText, "output_tail", tailText)
 }

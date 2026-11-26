@@ -37,7 +37,7 @@ var catalog = []Requirement{
 	{"contention", "scaled or performance", "Concurrent producers/workers contend for the changed claim, lease, or queue path in a real-dependency test, proving ordering, idempotency, and no deadlock or starvation under a backlog.", []string{"contention", "race"}},
 	{"producer-consumer", "contract, golden, snapshot, or replay", "A producer-to-consumer proof: what the producer emits or re-emits (including duplicate and re-ingested input) converges to the consumer-visible result, and the system quiesces instead of re-enqueueing itself.", []string{"replay", "golden", "e2e", "ifa", "determinism"}},
 	{"scaled-perf", "scaled or performance", "Before/after measurement on the same input shape at production-like cardinality (hot key, fan-out, or backlog depth), with the budget it must stay inside.", []string{"bench", "scale", "latency"}},
-	{"contract-golden", "contract, golden, snapshot, or replay", "Committed contract, golden, or snapshot assertions pin the exact changed output shape and would fail on a drift.", []string{"golden", "contract", "openapi", "snapshot", "replay"}},
+	{"contract-golden", "contract, golden, snapshot, or replay", "Committed contract, golden, or snapshot assertions pin the exact changed output shape and would fail on a drift. When an API, MCP, or route surface changed, the committed contract (OpenAPI or equivalent) must cover the new or changed operations and shapes: evidence is the contract change in this diff, or a citation of the existing contract entry that already covers them.", []string{"golden", "contract", "openapi", "snapshot", "replay"}},
 	{"flow-diagram", "unit or static", "If the change alters flow topology (a stage, queue, store, ownership boundary, or producer/consumer edge), the owning flow diagram or architecture record changed with it; otherwise state why the topology is unchanged.", nil},
 }
 
@@ -100,7 +100,7 @@ func ForFiles(files []string) []Requirement {
 		if hot {
 			need["scaled-perf"] = true
 		}
-		if hasAny(lower, "openapi", "schema", "golden", "snapshot", "serial") {
+		if hasAny(lower, "openapi", "schema", "golden", "snapshot", "serial") || isAPISurface(lower) {
 			need["contract-golden"] = true
 		}
 		if flow {
@@ -120,6 +120,33 @@ func ForFiles(files []string) []Requirement {
 func ByID(id string) (Requirement, bool) {
 	r, ok := byID[id]
 	return r, ok
+}
+
+// ContractFiles returns the changed files that carry a consumer-facing
+// contract: an OpenAPI (or equivalent) spec, golden or snapshot outputs,
+// or an interface definition. A database schema is not a contract here.
+func ContractFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		lower := strings.ToLower(f)
+		if hasAny(lower, "openapi", "golden", "snapshot", "contract") || strings.HasSuffix(lower, ".proto") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// isAPISurface reports whether a path plausibly defines or serves a
+// consumer-facing API: route wiring, an api package, an MCP surface, or a
+// handler in an API-serving tree. A domain work handler (for example a
+// reducer handler) is not one.
+func isAPISurface(lower string) bool {
+	if strings.Contains(lower, "mcp") || strings.Contains(lower, "httpapi") ||
+		strings.Contains(lower, "/api/") || strings.HasPrefix(lower, "api/") ||
+		strings.Contains(lower, "/routes/") || hasAny(lower, "_router", "router_", "routes.go", "routes.ts", "routes.py") {
+		return true
+	}
+	return strings.Contains(lower, "handler") && hasAny(lower, "query", "api", "http")
 }
 
 // TestFiles returns the changed files that are tests or test fixtures.

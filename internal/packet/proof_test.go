@@ -46,6 +46,21 @@ func TestBuildWritesComputedProofRequirements(t *testing.T) {
 	}
 }
 
+func TestBuildProofListsContractFiles(t *testing.T) {
+	src := baseSource()
+	src.files = []github.File{
+		{Filename: "go/cmd/api/wiring_router.go", Status: "modified"},
+	}
+	_, dir := build(t, src)
+	proof := read(t, dir, "proof.md")
+	if !strings.Contains(proof, "Changed contract, golden, or snapshot files") {
+		t.Errorf("proof.md has no contract files section:\n%s", proof)
+	}
+	if !strings.Contains(proof, "contract-golden") {
+		t.Errorf("proof.md does not require contract proof for an API surface change:\n%s", proof)
+	}
+}
+
 func TestBuildProofForDocsOnlyChange(t *testing.T) {
 	src := baseSource()
 	src.files = []github.File{{Filename: "docs/guide.md", Status: "modified"}}

@@ -83,6 +83,35 @@ func TestPollerNeedsRaceButNotQueueContention(t *testing.T) {
 	}
 }
 
+func TestAPISurfaceNeedsContractProof(t *testing.T) {
+	// A new or changed API surface owes its contract even when no contract
+	// file is in the diff: that absence is exactly the gap being computed.
+	for _, f := range []string{
+		"go/cmd/api/wiring_router.go",
+		"go/internal/query/status_handler.go",
+		"go/internal/cli/localsupervisor/mcpbridge.go",
+		"internal/httpapi/server.go",
+	} {
+		if got := ids([]string{f}); !slices.Contains(got, "contract-golden") {
+			t.Errorf("%s: requirements = %v, want contract-golden", f, got)
+		}
+	}
+	// A domain handler that serves no API (a reducer work handler) is not
+	// an API surface and must not demand contract proof.
+	got := ids([]string{"go/internal/reducer/code_import_repo_edge_handler.go"})
+	if slices.Contains(got, "contract-golden") {
+		t.Errorf("reducer handler: requirements = %v, must not include contract-golden", got)
+	}
+}
+
+func TestContractFilesClassification(t *testing.T) {
+	files := []string{"a.go", "go/internal/query/openapi/spec.go", "api/v1.proto", "testdata/golden/out.json", "go/internal/storage/postgres/schema.go"}
+	got := ContractFiles(files)
+	if len(got) != 3 {
+		t.Errorf("ContractFiles = %v, want openapi, proto, and golden files only", got)
+	}
+}
+
 func TestRequirementsAreStableAndUnique(t *testing.T) {
 	files := []string{"a/reducer/x.go", "b/reducer/y.go", "c/postgres/z.go"}
 	got := ids(files)

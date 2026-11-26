@@ -28,6 +28,16 @@ documented as unblocked that blocks, and a block message that names three
 variables when the guard checks five are all real defects, and a file-extension
 rule would have wrongly downgraded each.
 
+The converse also holds, by subject rather than by file: when the subject of a
+finding is the prose itself — wording, a stale sentence, a derivable figure
+that changes no decision — it is **P3**, even when it is wrong and even in a
+code file's comments. When the subject is a falsifiable claim about code,
+performance, a gate, or ship ordering that happens to be written in Markdown
+(an evidence note claiming an unmeasured speedup, a plan that merges a
+retirement before its replacement is live), grade the claim; and when the
+claim is about code, anchor the finding on the code, test, or workflow line
+it misdescribes when one exists, so the thread lands where the fix belongs.
+
 ## When a P2 blocks
 
 A full review of a non-trivial change can nearly always produce another P2, and

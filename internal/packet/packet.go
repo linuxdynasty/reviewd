@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/github"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 // MaxDiffBytes caps the diff written to the packet. A larger diff is cut on a
@@ -51,6 +52,10 @@ type Packet struct {
 	DiffTruncated bool
 	// Reviews are the reviews already on the pull request.
 	Reviews []github.Review
+	// ProofRequirements is the proof computed from the changed paths. The
+	// engine accounts for each in its proof rows, and validation holds the
+	// review to them.
+	ProofRequirements []proofreq.Requirement
 }
 
 // Build fetches the packet for pull request number of repo and writes it to
@@ -93,11 +98,13 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if note != "" {
 		truncated = true
 	}
+	reqs := proofreq.ForFiles(filenames(files))
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,
 		"files.md":         renderFiles(files),
 		"checks.md":        renderChecks(checks),
+		"proof.md":         renderProof(files, checks, reqs),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
 	for name, body := range out {
@@ -105,7 +112,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when

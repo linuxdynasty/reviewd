@@ -9,6 +9,7 @@ package engine
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -57,7 +58,7 @@ func New(name, bin string) (Engine, error) {
 	case "muse":
 		return Muse{Bin: bin}, nil
 	case "echo":
-		return Echo{Report: []byte(`{"verdict":"echo engine: no review was performed","proof_tier":"none","summary":[],"not_checked":["everything"],"findings":[]}`)}, nil
+		return Echo{Report: []byte(`{"verdict":"echo engine: no review was performed","proof_tier":"none","summary":[],"not_checked":["everything"],"findings":[],"proof":[]}`)}, nil
 	}
 	return nil, fmt.Errorf("engine: unsupported engine %q (supported: %s)", name, strings.Join(Names(), ", "))
 }
@@ -152,7 +153,11 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		if stdout.overflow {
 			return nil, fmt.Errorf("engine: muse wrote more than %d bytes", MaxOutputBytes)
 		}
-		return nil, fmt.Errorf("engine: muse: %v: %s", err, strings.TrimSpace(stderr.String()))
+		msg := fmt.Sprintf("engine: muse: %v: %s", err, strings.TrimSpace(stderr.String()))
+		if after, ok := classifyTransient(stderr.String(), time.Now()); ok {
+			return nil, &TransientError{RetryAfter: after, Msg: msg}
+		}
+		return nil, errors.New(msg)
 	}
 	return []byte(strings.TrimSpace(stdout.String())), nil
 }

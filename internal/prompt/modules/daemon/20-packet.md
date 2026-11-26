@@ -14,6 +14,14 @@ Read everything in `packet/` before forming an opinion.
   the description makes as unproven until you have matched it to the code.
 - Read `checks.md`. A failing or pending check is evidence, not noise. A check
   that did not run on a changed path is a coverage gap worth naming.
+- Read `proof.md`. It lists the proof reviewd computed from the changed paths
+  and which CI checks on this head could evidence each requirement; a name
+  match is a lead, not proof, until you confirm the changed code's tests were
+  selected and did not skip. Account for every requirement in a `proof` row
+  (see Output). A test that exists but skipped — for example a live test with
+  no database in reach — is `skipped`, which counts as missing, never as
+  passed. If this workspace cannot run a required tier, say so in its row;
+  do not mark it satisfied from reading alone.
 - Read `prior-reviews.md`. If reviewd or anyone else raised a problem earlier,
   decide from the code at this commit whether it was really fixed. Do not raise
   a resolved problem again, and do not accept "fixed" without checking.

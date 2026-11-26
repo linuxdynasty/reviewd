@@ -75,8 +75,10 @@ func TestOnceReviewsTheOpenPullRequestAndRecordsIt(t *testing.T) {
 	if reviews[0]["event"] != "COMMENT" || reviews[0]["commit_id"] != e.gh.headSHA {
 		t.Errorf("review = %v, want a COMMENT review pinned to the reviewed head", reviews[0])
 	}
-	if reactions != 1 {
-		t.Errorf("reactions = %d, want the thumbs-up for a clean echo review", reactions)
+	// The echo engine performs no review and accounts for no proof, and this
+	// fixture PR changes Go code, which owes focused-tests proof: no thumbs-up.
+	if reactions != 0 {
+		t.Errorf("reactions = %d, want no thumbs-up while required proof is unaccounted for", reactions)
 	}
 
 	st, err = a.Once(context.Background())

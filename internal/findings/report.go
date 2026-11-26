@@ -34,6 +34,19 @@ type Finding struct {
 	Fix          string `json:"fix"`
 }
 
+// ProofRow is the reviewer's account of one proof requirement that reviewd
+// computed for this change (see packet/proof.md). Status is "satisfied"
+// (the proof ran, or the artifact is present), "missing", "skipped" (it
+// exists but did not run, for example a credential- or DSN-gated live test),
+// or "not_applicable". Evidence names what backs the status: the CI check and
+// its result, the command and its outcome, the artifact, or the reason the
+// requirement does not apply.
+type ProofRow struct {
+	Requirement string `json:"requirement"`
+	Status      string `json:"status"`
+	Evidence    string `json:"evidence"`
+}
+
 // Report is the complete engine output for one pull request.
 type Report struct {
 	// Verdict is a single line stating the outcome and what was proven.
@@ -44,6 +57,10 @@ type Report struct {
 	// would need.
 	NotChecked []string  `json:"not_checked"`
 	Findings   []Finding `json:"findings"`
+	// Proof accounts for every proof requirement reviewd computed for the
+	// change. A required row that is absent, un-evidenced, missing, or
+	// skipped leaves the review without an all-clear; see CheckWithProof.
+	Proof []ProofRow `json:"proof"`
 }
 
 // maxReports bounds how many reports one engine output may hold.

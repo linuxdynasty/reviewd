@@ -207,7 +207,7 @@ func TestMethodCoversEveryConceptTheReferenceReviewHas(t *testing.T) {
 	for concept, phrase := range map[string]string{
 		"production subject, not the helper":     "production subject",
 		"consumers outside the diff":             "outside the diff",
-		"exactly one proof tier":                 "exactly one tier",
+		"every tier its surfaces require":        "tiers the surfaces require",
 		"wrong tier is a finding":                "wrong tier",
 		"seeded violation for new gates":         "seeded violation",
 		"tautological guards":                    "tautological guard",

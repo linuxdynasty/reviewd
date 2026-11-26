@@ -1,0 +1,186 @@
+// Package proofreq computes, deterministically from the changed file paths,
+// which proof a pull request owes. It is the machine half of the proof-tier
+// rules: the reviewer engine still judges whether the evidence is sound, but
+// it no longer chooses whether a tier applies, so a required tier cannot be
+// talked away or silently deferred.
+//
+// The mapping is path-based and conservative in both directions: a surface
+// that can break under contention, at scale, or across a producer/consumer
+// boundary owes that proof, and a change that touches no such surface (for
+// example documentation only) owes none of it.
+package proofreq
+
+import (
+	"path"
+	"strings"
+)
+
+// Requirement is one proof row a change owes.
+type Requirement struct {
+	// ID is the stable name the engine reports back in its proof rows.
+	ID string
+	// Tier names the proof tier, in the vocabulary of the review method.
+	Tier string
+	// Why says what this proof must show for this change.
+	Why string
+	// CheckPatterns are lowercase substrings a CI check name may carry when
+	// it runs this proof. Empty means CI names cannot evidence it (the
+	// reviewer must run or read it itself).
+	CheckPatterns []string
+}
+
+// catalog is every requirement, in the order requirements are reported.
+var catalog = []Requirement{
+	{"focused-tests", "unit or static", "Focused tests for the changed packages ran and passed, and a new or changed test would fail on the bug or behavior it guards.", []string{"test", "core", "unit"}},
+	{"race", "integration against real dependencies", "The changed packages pass under the race detector; shared state touched by the change is exercised concurrently, not only sequentially.", []string{"race"}},
+	{"live-postgres", "integration against real dependencies", "Live tests against a real database ran (not DSN-skipped) for the changed SQL, schema, or storage behavior.", []string{"postgres", "live", "migration"}},
+	{"contention", "scaled or performance", "Concurrent producers/workers contend for the changed claim, lease, or queue path in a real-dependency test, proving ordering, idempotency, and no deadlock or starvation under a backlog.", []string{"contention", "race"}},
+	{"producer-consumer", "contract, golden, snapshot, or replay", "A producer-to-consumer proof: what the producer emits or re-emits (including duplicate and re-ingested input) converges to the consumer-visible result, and the system quiesces instead of re-enqueueing itself.", []string{"replay", "golden", "e2e", "ifa", "determinism"}},
+	{"scaled-perf", "scaled or performance", "Before/after measurement on the same input shape at production-like cardinality (hot key, fan-out, or backlog depth), with the budget it must stay inside.", []string{"bench", "scale", "latency"}},
+	{"contract-golden", "contract, golden, snapshot, or replay", "Committed contract, golden, or snapshot assertions pin the exact changed output shape and would fail on a drift.", []string{"golden", "contract", "openapi", "snapshot", "replay"}},
+	{"flow-diagram", "unit or static", "If the change alters flow topology (a stage, queue, store, ownership boundary, or producer/consumer edge), the owning flow diagram or architecture record changed with it; otherwise state why the topology is unchanged.", nil},
+}
+
+var byID = func() map[string]Requirement {
+	m := make(map[string]Requirement, len(catalog))
+	for _, r := range catalog {
+		m[r.ID] = r
+	}
+	return m
+}()
+
+// IDs returns the requirement ids, in catalog order.
+func IDs(reqs []Requirement) []string {
+	out := make([]string, len(reqs))
+	for i, r := range reqs {
+		out[i] = r.ID
+	}
+	return out
+}
+
+// ForFiles returns the proof the change described by files owes, in catalog
+// order with no duplicates. Pure documentation changes owe nothing.
+func ForFiles(files []string) []Requirement {
+	need := map[string]bool{}
+	for _, f := range files {
+		lower := strings.ToLower(f)
+		if isDoc(lower) {
+			// Markdown that a binary embeds or an agent loads at runtime
+			// (prompt modules, templates, skills) is behavior-bearing: it
+			// owes the tests that pin its contract, like code does.
+			if isBehaviorDoc(lower) {
+				need["focused-tests"] = true
+				need["contract-golden"] = true
+			}
+			continue
+		}
+		if isSource(lower) || isTest(lower) {
+			need["focused-tests"] = true
+		}
+		postgres := hasAny(lower, "postgres", "migration") || strings.HasSuffix(lower, ".sql")
+		// Queue-shaped surfaces owe real contention proof; merely
+		// concurrent in-process shared state (a poller, a worker pool)
+		// owes the race detector, not a queue contention suite.
+		queueish := hasAny(lower, "queue", "claim", "lease", "reducer", "projector")
+		racey := queueish || hasAny(lower, "poller", "worker", "concurr")
+		hot := hasAny(lower, "reducer", "projector", "materializ", "cypher", "queryplan", "storage/", "ingester")
+		flow := hasAny(lower, "queue", "reducer", "projector", "ingester", "pipeline", ".github/workflows/")
+		if postgres {
+			need["live-postgres"] = true
+		}
+		if racey {
+			need["race"] = true
+		}
+		if queueish {
+			need["contention"] = true
+		}
+		if hasAny(lower, "enqueue", "reducer", "projector", "ingester", "projection") {
+			need["producer-consumer"] = true
+		}
+		if hot {
+			need["scaled-perf"] = true
+		}
+		if hasAny(lower, "openapi", "schema", "golden", "snapshot", "serial") {
+			need["contract-golden"] = true
+		}
+		if flow {
+			need["flow-diagram"] = true
+		}
+	}
+	var out []Requirement
+	for _, r := range catalog {
+		if need[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// ByID returns the catalog requirement with that id.
+func ByID(id string) (Requirement, bool) {
+	r, ok := byID[id]
+	return r, ok
+}
+
+// TestFiles returns the changed files that are tests or test fixtures.
+func TestFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		if isTest(strings.ToLower(f)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// DiagramFiles returns the changed files that carry a flow diagram or an
+// architecture record.
+func DiagramFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		lower := strings.ToLower(f)
+		base := path.Base(lower)
+		if strings.Contains(lower, "diagram") || strings.HasSuffix(lower, ".mmd") ||
+			strings.HasSuffix(lower, ".puml") || strings.HasSuffix(lower, ".plantuml") ||
+			(strings.Contains(base, "architecture") && isDoc(lower)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func hasAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDoc(lower string) bool {
+	return hasAny(path.Ext(lower), ".md", ".markdown", ".rst", ".txt", ".adoc")
+}
+
+// isBehaviorDoc reports whether a documentation-extension file is loaded
+// as behavior at runtime: an embedded prompt module, a template, or a
+// skill/agent instruction file. Prose in a docs tree is not.
+func isBehaviorDoc(lower string) bool {
+	return hasAny(lower, "prompt", "template", "skill", "agent") || strings.Contains(lower, "/modules/")
+}
+
+var sourceExts = map[string]bool{
+	".go": true, ".py": true, ".js": true, ".ts": true, ".tsx": true, ".jsx": true,
+	".rs": true, ".java": true, ".c": true, ".cc": true, ".cpp": true, ".h": true,
+	".sh": true, ".sql": true, ".rb": true, ".php": true, ".kt": true, ".swift": true,
+}
+
+func isSource(lower string) bool { return sourceExts[path.Ext(lower)] && !isTest(lower) }
+
+func isTest(lower string) bool {
+	base := path.Base(lower)
+	return strings.HasSuffix(lower, "_test.go") || strings.Contains(lower, "/tests/") ||
+		strings.HasPrefix(lower, "tests/") || strings.Contains(lower, "testdata") ||
+		strings.Contains(base, "_test.") || strings.HasPrefix(base, "test_") ||
+		strings.Contains(base, ".test.")
+}

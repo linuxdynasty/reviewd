@@ -330,6 +330,12 @@ func leaksAny(rep findings.Report, chk findings.Checked, secrets []string) bool 
 	}
 	texts := append([]string{rep.Verdict, rep.ProofTier}, rep.Summary...)
 	texts = append(texts, rep.NotChecked...)
+	for _, p := range rep.Proof {
+		texts = append(texts, p.Requirement, p.Status, p.Evidence)
+	}
+	// MissingProof strings are built by reviewd but carry the engine's
+	// proof-row status verbatim, and they are posted.
+	texts = append(texts, chk.MissingProof...)
 	all := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
 	for _, r := range chk.Rejected {
 		all = append(all, r.Finding)

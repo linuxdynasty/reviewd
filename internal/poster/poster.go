@@ -82,7 +82,7 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 	}
 
 	res := Result{ReviewID: id, Counts: chk.Counts()}
-	if res.Counts.P0+res.Counts.P1 == 0 && chk.RejectedBlocking() == 0 {
+	if res.Counts.P0+res.Counts.P1 == 0 && chk.RejectedBlocking() == 0 && len(chk.MissingProof) == 0 {
 		res.ReactionErr = c.AddThumbsUp(ctx, repo, pr.Number)
 	}
 	return res, nil

@@ -54,6 +54,35 @@ func TestTestOnlyChangeStillNeedsItsTestsRun(t *testing.T) {
 	}
 }
 
+func TestEmbeddedPromptModulesAreBehaviorBearing(t *testing.T) {
+	// Markdown that is embedded or loaded at runtime (prompt modules,
+	// templates, skills) is behavior, not documentation: it owes the tests
+	// that pin its contract.
+	for _, f := range []string{
+		"internal/prompt/modules/core/40-proof.md",
+		"skills/eshu/debrief/SKILL.md",
+		"internal/service/templates/unit.md",
+	} {
+		got := ids([]string{f})
+		if !slices.Contains(got, "focused-tests") || !slices.Contains(got, "contract-golden") {
+			t.Errorf("%s: requirements = %v, want focused-tests and contract-golden", f, got)
+		}
+	}
+	if got := ids([]string{"docs/guide.md"}); len(got) != 0 {
+		t.Errorf("plain docs: requirements = %v, want none", got)
+	}
+}
+
+func TestPollerNeedsRaceButNotQueueContention(t *testing.T) {
+	got := ids([]string{"internal/poller/poller.go"})
+	if !slices.Contains(got, "race") {
+		t.Errorf("requirements = %v, want race for shared-state poller code", got)
+	}
+	if slices.Contains(got, "contention") {
+		t.Errorf("requirements = %v, in-process concurrency must not demand queue contention proof", got)
+	}
+}
+
 func TestRequirementsAreStableAndUnique(t *testing.T) {
 	files := []string{"a/reducer/x.go", "b/reducer/y.go", "c/postgres/z.go"}
 	got := ids(files)

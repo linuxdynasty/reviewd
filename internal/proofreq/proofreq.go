@@ -65,20 +65,33 @@ func ForFiles(files []string) []Requirement {
 	for _, f := range files {
 		lower := strings.ToLower(f)
 		if isDoc(lower) {
+			// Markdown that a binary embeds or an agent loads at runtime
+			// (prompt modules, templates, skills) is behavior-bearing: it
+			// owes the tests that pin its contract, like code does.
+			if isBehaviorDoc(lower) {
+				need["focused-tests"] = true
+				need["contract-golden"] = true
+			}
 			continue
 		}
 		if isSource(lower) || isTest(lower) {
 			need["focused-tests"] = true
 		}
 		postgres := hasAny(lower, "postgres", "migration") || strings.HasSuffix(lower, ".sql")
-		concurrent := hasAny(lower, "queue", "claim", "lease", "reducer", "projector", "worker", "concurr")
+		// Queue-shaped surfaces owe real contention proof; merely
+		// concurrent in-process shared state (a poller, a worker pool)
+		// owes the race detector, not a queue contention suite.
+		queueish := hasAny(lower, "queue", "claim", "lease", "reducer", "projector")
+		racey := queueish || hasAny(lower, "poller", "worker", "concurr")
 		hot := hasAny(lower, "reducer", "projector", "materializ", "cypher", "queryplan", "storage/", "ingester")
 		flow := hasAny(lower, "queue", "reducer", "projector", "ingester", "pipeline", ".github/workflows/")
 		if postgres {
 			need["live-postgres"] = true
 		}
-		if concurrent {
+		if racey {
 			need["race"] = true
+		}
+		if queueish {
 			need["contention"] = true
 		}
 		if hasAny(lower, "enqueue", "reducer", "projector", "ingester", "projection") {
@@ -147,6 +160,13 @@ func hasAny(s string, subs ...string) bool {
 
 func isDoc(lower string) bool {
 	return hasAny(path.Ext(lower), ".md", ".markdown", ".rst", ".txt", ".adoc")
+}
+
+// isBehaviorDoc reports whether a documentation-extension file is loaded
+// as behavior at runtime: an embedded prompt module, a template, or a
+// skill/agent instruction file. Prose in a docs tree is not.
+func isBehaviorDoc(lower string) bool {
+	return hasAny(lower, "prompt", "template", "skill", "agent") || strings.Contains(lower, "/modules/")
 }
 
 var sourceExts = map[string]bool{

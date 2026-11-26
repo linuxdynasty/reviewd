@@ -55,6 +55,7 @@ func renderProof(files []github.File, checks []github.CheckRun, reqs []proofreq.
 		b.WriteString("\n  A matching check name is a lead, not proof: confirm the changed code's tests were selected and not skipped.\n")
 	}
 	writeFileList(&b, "Changed test files", proofreq.TestFiles(names))
+	writeFileList(&b, "Changed contract, golden, or snapshot files", proofreq.ContractFiles(names))
 	writeFileList(&b, "Changed diagram or architecture files", proofreq.DiagramFiles(names))
 	return b.String()
 }

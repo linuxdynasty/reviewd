@@ -26,6 +26,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/poller"
 	"github.com/linuxdynasty/reviewd/internal/poster"
 	"github.com/linuxdynasty/reviewd/internal/prompt"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 	"github.com/linuxdynasty/reviewd/internal/workspace"
 )
 
@@ -209,7 +210,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if pk.DiffTruncated {
 		rep.NotChecked = append(rep.NotChecked, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}
-	checked := findings.Check(rep, findings.ParseDiff(pk.Diff), co)
+	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
 
 	res, err := poster.PostGuarded(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked, r.Secrets)
 	if err != nil {
@@ -218,6 +219,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	r.log().Info("review verdict",
 		"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "verdict", rep.Verdict, "proof_tier", rep.ProofTier,
 		"inline", len(checked.Inline), "body_only", len(checked.BodyOnly), "rejected", len(checked.Rejected),
+		"missing_proof", len(checked.MissingProof),
 		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated)
 	for _, rej := range checked.Rejected {
 		// PostGuarded has scanned every field printed here, and refuses to post a

@@ -27,3 +27,13 @@ Do not report style preferences the repository does not enforce. Do not repeat a
 problem that `prior-reviews.md` shows was resolved. A P2 blocks only under the
 merge bar in the severity section (it contradicts a claim the change makes, or it
 is cheap and in the same edit); otherwise it is advisory.
+
+A proof requirement from `packet/proof.md` that this change leaves `missing`
+or `skipped` is a finding, not only a row: **P1** on the nearest changed line
+of the touched surface, and **P0** when the unproven path could ship wrong
+stored data, wrong results, a re-ingestion loop, a deadlock, or data loss.
+It cannot be discharged by scheduling it later ("a follow-up lane will run
+it") or by a green check in which the changed code's tests skipped. Missing
+coverage on code this change does not touch is not that finding: name it in
+`summary` or as a P2, and do not block this author for the repository's
+history.

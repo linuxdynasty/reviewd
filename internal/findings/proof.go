@@ -1,0 +1,71 @@
+package findings
+
+import (
+	"fmt"
+	"strings"
+)
+
+// maxProofRows bounds how many proof rows are considered; reviewd computes
+// the requirements itself and there are only a handful, so a longer list is
+// the engine padding its answer.
+const maxProofRows = 32
+
+// missingProof returns, in required order, why each required proof row is
+// not discharged. A row discharges its requirement only when it is present,
+// its status is "satisfied" or "not_applicable", and it carries evidence:
+// the check or command and its result, or the reason it does not apply. A
+// skipped live test is a missing proof, not a passed one.
+func missingProof(rows []ProofRow, required []string) []string {
+	if len(rows) > maxProofRows {
+		rows = rows[:maxProofRows]
+	}
+	byReq := make(map[string]ProofRow, len(rows))
+	for _, r := range rows {
+		if _, ok := byReq[r.Requirement]; !ok {
+			byReq[r.Requirement] = r
+		}
+	}
+	var out []string
+	for _, id := range required {
+		r, ok := byReq[id]
+		switch {
+		case !ok:
+			out = append(out, fmt.Sprintf("%s: the review did not account for this required proof", id))
+		case r.Status != "satisfied" && r.Status != "not_applicable":
+			out = append(out, fmt.Sprintf("%s: required proof is %s", id, statusName(r.Status)))
+		case strings.TrimSpace(r.Evidence) == "":
+			out = append(out, fmt.Sprintf("%s: proof row claims %q with no evidence", id, r.Status))
+		}
+	}
+	return out
+}
+
+func statusName(s string) string {
+	if s == "" {
+		return "unreported"
+	}
+	return s
+}
+
+// proseClasses are finding classes whose subject is the prose itself. A
+// finding in one of these classes anchored on a Markdown file cannot block:
+// severity follows the subject, and prose that nobody acts on as a contract,
+// a measurement, or an instruction is a P3 at worst. A Markdown-anchored
+// finding in any other class (for example false-green-proof about an
+// evidence note's unmeasured claim) keeps its grade.
+var proseClasses = map[string]bool{
+	"documentation-drift": true,
+	"documentation":       true,
+	"wording":             true,
+	"typo":                true,
+	"formatting":          true,
+}
+
+// capMarkdownProse downgrades a prose finding on a Markdown file to P3.
+func capMarkdownProse(f Finding) Finding {
+	lower := strings.ToLower(f.File)
+	if (strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown")) && proseClasses[strings.ToLower(f.Class)] {
+		f.Severity = "P3"
+	}
+	return f
+}

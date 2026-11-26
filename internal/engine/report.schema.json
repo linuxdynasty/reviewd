@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "proof_tier", "summary", "not_checked", "findings"],
+  "required": ["verdict", "proof_tier", "summary", "not_checked", "findings", "proof"],
   "properties": {
     "verdict": {"type": "string"},
     "proof_tier": {"type": "string"},
@@ -24,6 +24,19 @@
           "contract": {"type": "string"},
           "verification": {"type": "string"},
           "fix": {"type": "string"}
+        }
+      }
+    },
+    "proof": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirement", "status", "evidence"],
+        "properties": {
+          "requirement": {"type": "string"},
+          "status": {"type": "string", "enum": ["satisfied", "missing", "skipped", "not_applicable"]},
+          "evidence": {"type": "string"}
         }
       }
     }

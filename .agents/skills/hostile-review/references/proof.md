@@ -2,10 +2,15 @@
 
 # Proof tiers, and what counts as evidence
 
-## Choose exactly one tier
+## Choose the tiers the surfaces require
 
-Select the one tier whose evidence actually covers every in-scope claim, and say
-why. A weaker test cannot stand in for a stronger tier that the change needs.
+Select every tier whose evidence is needed to cover the in-scope claims, one
+set per touched surface, and say why. A change can owe several tiers at once
+(a queue rewrite owes unit, race, live-database contention, and scaled proof
+together); satisfying one does not discharge another. A weaker test cannot
+stand in for a stronger tier that the change needs. When the review packet
+lists computed proof requirements, they are the floor, not a menu: account
+for each with evidence, or grade its absence below.
 
 | Tier | Use when |
 | --- | --- |

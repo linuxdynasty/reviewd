@@ -42,6 +42,10 @@ type Checked struct {
 	// caller the change broke, so they go in the review body.
 	BodyOnly []Finding
 	Rejected []Rejection
+	// MissingProof names the proof requirements (computed by reviewd, not
+	// chosen by the engine) that the report did not discharge. A review
+	// with any entry here is not an all-clear, whatever its counts say.
+	MissingProof []string
 }
 
 // Counts is the number of accepted findings per severity. P3 findings are
@@ -79,11 +83,21 @@ func (c Checked) RejectedBlocking() int {
 	return n
 }
 
-// Check validates every finding against the pull request. A finding is
-// accepted only if it is complete, its file is inside the checkout, and its
-// quote really appears near its line; engine output is untrusted text.
+// Check validates every finding against the pull request, with no proof
+// requirements. A finding is accepted only if it is complete, its file is
+// inside the checkout, and its quote really appears near its line; engine
+// output is untrusted text.
 func Check(r Report, diff DiffIndex, src Source) Checked {
+	return CheckWithProof(r, diff, src, nil)
+}
+
+// CheckWithProof is Check plus the proof-requirement accounting: required
+// lists the requirement ids reviewd computed for this change, and every one
+// the report does not discharge with an evidenced proof row lands in
+// Checked.MissingProof.
+func CheckWithProof(r Report, diff DiffIndex, src Source, required []string) Checked {
 	var out Checked
+	out.MissingProof = missingProof(r.Proof, required)
 	type candidate struct {
 		f      Finding
 		inline bool
@@ -91,6 +105,7 @@ func Check(r Report, diff DiffIndex, src Source) Checked {
 	var kept []candidate
 	seen := map[string]bool{}
 	for _, f := range r.Findings {
+		f = capMarkdownProse(f)
 		if reason := invalid(f, src); reason != "" {
 			out.Rejected = append(out.Rejected, Rejection{f, reason})
 			continue

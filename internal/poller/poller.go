@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 	"github.com/linuxdynasty/reviewd/internal/targets"
@@ -314,16 +315,21 @@ func (p *Poller) safeReview(ctx context.Context, job Job) (res Result, err error
 	return p.Reviewer.Review(ctx, job)
 }
 
-// noteRateLimit records a backoff if err is a rate limit and reports whether
-// it was one.
+// noteRateLimit records a backoff if err is a rate limit — GitHub's, or the
+// engine provider's (a quota or overload says nothing about the head, so it
+// must not count toward giving up on it) — and reports whether it was one.
 func (p *Poller) noteRateLimit(c *cycle, err error) bool {
 	var rl *github.RateLimitError
-	if !errors.As(err, &rl) {
+	after, engineTransient := engine.IsTransient(err)
+	switch {
+	case errors.As(err, &rl):
+		after = rl.RetryAfter
+	case !engineTransient:
 		return false
 	}
 	c.update(func(s *Stats) {
-		if rl.RetryAfter > s.Backoff {
-			s.Backoff = rl.RetryAfter
+		if after > s.Backoff {
+			s.Backoff = after
 		}
 	})
 	return true

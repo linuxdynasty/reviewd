@@ -17,8 +17,13 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
    requests of its targets and skips heads it has already reviewed (a SQLite
    ledger keyed by repo, PR, and head commit).
 2. For a new head it checks out the pull request into a throwaway worktree and
-   collects a packet: the description, diff, CI results, and earlier review
-   threads. reviewd fetches all of it, so the engine needs no GitHub token.
+   collects a packet: the description, diff, CI results, earlier review
+   threads, and `proof.md` — the proof requirements reviewd itself computed
+   from the changed paths (which surfaces owe focused tests, race, live
+   database, contention, producer-to-consumer, scaled, contract, or
+   flow-diagram proof), with the CI checks on the head that could evidence
+   each one and the gaps where none match. reviewd fetches all of it, so the
+   engine needs no GitHub token.
 3. It builds a prompt from the embedded method (learn the repo, bind the packet,
    trace the change through its callers, choose a proof tier, five passes,
    adversarial probes, a hostile read, failure classes, security checks, severity
@@ -33,8 +38,20 @@ static binary and one TOML file, and it installs as a launchd (macOS) or systemd
    reviewed commit (read from git, not from the working tree the engine can write;
    a changed working tree is logged as a warning).
    Findings that fail are dropped, and a dropped P0 or P1 withholds the all-clear.
+   It also holds the report to `proof.md`: the engine must account for every
+   computed requirement with an evidenced proof row, and a row that is absent,
+   `missing`, `skipped` (a skipped live test counts as missing), or given
+   without evidence is listed as missing required proof and withholds the
+   all-clear — the engine judges the evidence, but it does not choose whether
+   a tier applies, and it cannot defer one away. A finding whose subject is
+   prose itself (wording, typography, documentation drift) on a Markdown file
+   is downgraded to P3 in validation; a Markdown-anchored claim about code,
+   performance, or a gate keeps its grade.
 6. It posts one `COMMENT` review (never an approval or a request for changes), and
-   adds a thumbs-up when nothing blocking was found.
+   adds a thumbs-up when nothing blocking was found and no required proof is
+   missing. An engine quota or rate-limit failure is transient: it backs off
+   (until the reset the provider states, when it states one) and does not
+   count toward giving up on a head.
 7. Only then does it record the review. A failed review is never recorded, so the
    next cycle retries it, up to `3` attempts per head.
 

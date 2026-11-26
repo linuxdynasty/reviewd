@@ -81,6 +81,12 @@ func renderSummary(lines []string) string {
 // one short note), so the body can reserve it before it places any finding.
 func renderTail(notChecked []string, chk findings.Checked) string {
 	var b strings.Builder
+	if len(chk.MissingProof) > 0 {
+		b.WriteString("\n### Missing required proof (not an all-clear)\n\n")
+		for _, s := range chk.MissingProof {
+			fmt.Fprintf(&b, "- %s\n", truncateBytes(clean(s), maxNotCheckedBytes))
+		}
+	}
 	if len(notChecked) > 0 {
 		b.WriteString("\n### NOT_CHECKED (could not do)\n\n")
 		for i, s := range notChecked {

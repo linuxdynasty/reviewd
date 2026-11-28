@@ -1,0 +1,85 @@
+package poller
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/linuxdynasty/reviewd/internal/github"
+)
+
+// CheckLister lists the CI check runs of a commit. *github.Client implements it.
+type CheckLister interface {
+	ListCheckRuns(ctx context.Context, repo, sha string) ([]github.CheckRun, error)
+}
+
+func (p *Poller) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *Poller) checkWaitTimeout() time.Duration {
+	if p.WaitForChecksTimeout <= 0 {
+		return 30 * time.Minute
+	}
+	return p.WaitForChecksTimeout
+}
+
+// deferForPendingChecks reports whether a review should wait for active CI
+// checks on pr.HeadSHA to complete. Repos with zero check runs proceed at once.
+func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle) bool {
+	runs, err := p.Checks.ListCheckRuns(ctx, repo, pr.HeadSHA)
+	if err != nil {
+		p.log().Warn("list check runs failed; deferring review to next cycle",
+			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA, "error", err)
+		p.noteRateLimit(c, err)
+		c.update(func(s *Stats) { s.WaitingForChecks++ })
+		return true
+	}
+	pending := 0
+	for _, run := range runs {
+		if !strings.EqualFold(run.Status, "completed") {
+			pending++
+		}
+	}
+	if pending == 0 {
+		p.clearPending(key)
+		return false
+	}
+	now := p.now()
+	since := p.markPending(key, now)
+	waited := now.Sub(since)
+	timeout := p.checkWaitTimeout()
+	if waited >= timeout {
+		p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
+			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+			"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
+		return false
+	}
+	c.update(func(s *Stats) { s.WaitingForChecks++ })
+	p.log().Info("waiting for CI checks before review",
+		"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+		"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
+	return true
+}
+
+func (p *Poller) markPending(key string, now time.Time) time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.firstPending == nil {
+		p.firstPending = map[string]time.Time{}
+	}
+	if t, ok := p.firstPending[key]; ok {
+		return t
+	}
+	p.firstPending[key] = now
+	return now
+}
+
+func (p *Poller) clearPending(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.firstPending, key)
+}

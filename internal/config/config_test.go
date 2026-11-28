@@ -25,6 +25,12 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if !d.SkipDrafts {
 		t.Error("SkipDrafts = false, want true")
 	}
+	if !d.WaitForChecks {
+		t.Error("WaitForChecks = false, want true")
+	}
+	if d.WaitForChecksTimeoutMinutes != 30 {
+		t.Errorf("WaitForChecksTimeoutMinutes = %d, want 30", d.WaitForChecksTimeoutMinutes)
+	}
 	if d.TokenEnv != "GH_TOKEN" {
 		t.Errorf("TokenEnv = %q, want GH_TOKEN", d.TokenEnv)
 	}
@@ -229,7 +235,8 @@ func TestTheExampleConfigParsesAndShowsEveryDefaultKey(t *testing.T) {
 	// Documentation that is not tested drifts: every key the example sets must
 	// mean what the comment says it means.
 	d := cfg.Defaults
-	if d.PollSeconds != 90 || d.MaxConcurrentReviews != 1 || d.Engine != "muse" || !d.SkipDrafts || !d.LoadRepoSkills ||
+	if d.PollSeconds != 90 || d.MaxConcurrentReviews != 1 || d.Engine != "muse" || !d.SkipDrafts || !d.WaitForChecks ||
+		d.WaitForChecksTimeoutMinutes != 30 || !d.LoadRepoSkills ||
 		d.RunChecks || d.ReviewTimeoutMinutes != 30 || d.TokenEnv != "GH_TOKEN" || d.StateDir != "~/.local/state/reviewd" {
 		t.Errorf("example defaults = %+v", d)
 	}

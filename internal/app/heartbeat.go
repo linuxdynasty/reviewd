@@ -33,9 +33,10 @@ type cycle struct {
 	Repos           int    `json:"repos"`
 	PRsSeen         int    `json:"prs_seen"`
 	Reviewed        int    `json:"reviewed"`
-	AlreadyReviewed int    `json:"already_reviewed"`
-	Drafts          int    `json:"drafts"`
-	GivenUp         int    `json:"given_up"`
+	AlreadyReviewed  int    `json:"already_reviewed"`
+	Drafts           int    `json:"drafts"`
+	WaitingForChecks int    `json:"waiting_for_checks"`
+	GivenUp          int    `json:"given_up"`
 	Failed          int    `json:"failed"`
 	RepoErrors      int    `json:"repo_errors"`
 	RecordErrors    int    `json:"record_errors"`
@@ -57,7 +58,7 @@ func (h *heartbeat) record(st poller.Stats) {
 	b := beat{
 		PID: os.Getpid(), StartedAt: h.started, LastCycleAt: time.Now().UTC(), Cycles: h.cycles,
 		Last: cycle{Repos: st.Repos, PRsSeen: st.PRsSeen, Reviewed: st.Reviewed, AlreadyReviewed: st.AlreadyReviewed,
-			Drafts: st.Drafts, GivenUp: st.GivenUp, Failed: st.Failed, RepoErrors: st.RepoErrors,
+			Drafts: st.Drafts, WaitingForChecks: st.WaitingForChecks, GivenUp: st.GivenUp, Failed: st.Failed, RepoErrors: st.RepoErrors,
 			RecordErrors: st.RecordErrors, Backoff: st.Backoff.String()},
 	}
 	if err := writeAtomic(h.path, b); err != nil {

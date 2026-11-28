@@ -20,6 +20,11 @@ model = "muse-spark-1.3-contributor"
 # Leave draft pull requests alone.
 skip_drafts = true
 
+# Wait for pending CI check runs to complete before reviewing a head so reviews
+# see finished live/race CI results instead of flagging pending checks as proof gaps.
+wait_for_checks = true
+wait_for_checks_timeout_minutes = 30
+
 # Let the engine use the repository's own rules and skills (AGENTS.md,
 # .agents/). They are copied from the BASE branch, never from the pull
 # request, so an author cannot rewrite how their own change is reviewed.

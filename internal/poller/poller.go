@@ -73,6 +73,7 @@ const DefaultMaxAttempts = 3
 // Poller polls repositories and dispatches reviews.
 type Poller struct {
 	Lister   PRLister
+	Checks   CheckLister
 	Store    Store
 	Reviewer Reviewer
 	// Rereview reviews a head even if the ledger says it was reviewed. A head
@@ -83,6 +84,12 @@ type Poller struct {
 	Rereview bool
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool
+	// WaitForChecks defers reviewing a head while CI checks are pending on it.
+	WaitForChecks bool
+	// WaitForChecksTimeout bounds WaitForChecks per head (zero means 30m).
+	WaitForChecksTimeout time.Duration
+	// Now returns the current time; nil uses time.Now.
+	Now func() time.Time
 	// MaxConcurrent caps how many reviews run at once. Zero or less means 1.
 	MaxConcurrent int
 	// MaxAttempts is how many failed reviews of one head are tolerated before
@@ -97,17 +104,19 @@ type Poller struct {
 	// Log receives one line per decision. Nil uses slog.Default.
 	Log *slog.Logger
 
-	mu       sync.Mutex
-	failures map[string]int
+	mu           sync.Mutex
+	failures     map[string]int
+	firstPending map[string]time.Time
 }
 
 // Stats summarizes one polling cycle for the operator.
 type Stats struct {
-	Repos           int
-	PRsSeen         int
-	Reviewed        int
-	AlreadyReviewed int
-	Drafts          int
+	Repos            int
+	PRsSeen          int
+	Reviewed         int
+	AlreadyReviewed  int
+	Drafts           int
+	WaitingForChecks int
 	// GivenUp counts heads skipped because they failed MaxAttempts times.
 	GivenUp int
 	// Failed counts reviews that did not complete and will be retried.
@@ -201,7 +210,8 @@ func (p *Poller) PollOnce(ctx context.Context, repos []targets.Resolved) Stats {
 	}
 	p.log().Info("poll cycle finished",
 		"repos", st.Repos, "prs_seen", st.PRsSeen, "reviewed", st.Reviewed,
-		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts, "failed", st.Failed, "given_up", st.GivenUp,
+		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts, "waiting_for_checks", st.WaitingForChecks,
+		"failed", st.Failed, "given_up", st.GivenUp,
 		"repo_errors", st.RepoErrors, "record_errors", st.RecordErrors,
 		"max_concurrent", p.limit(), "backoff", st.Backoff.String(),
 		"duration", time.Since(start).Round(time.Millisecond).String())
@@ -235,6 +245,9 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	if n := p.failureCount(key); n >= p.maxAttempts() {
 		c.update(func(s *Stats) { s.GivenUp++ })
 		p.log().Warn("giving up on this head until it changes", "repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA, "failed_attempts", n)
+		return
+	}
+	if p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r.FullName, pr, key, c) {
 		return
 	}
 	repush, err := p.Store.HasPriorReview(ctx, r.FullName, pr.Number)
@@ -370,6 +383,11 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 	for k := range p.failures {
 		if !seen[k] {
 			delete(p.failures, k)
+		}
+	}
+	for k := range p.firstPending {
+		if !seen[k] {
+			delete(p.firstPending, k)
 		}
 	}
 }

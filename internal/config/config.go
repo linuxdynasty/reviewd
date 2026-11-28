@@ -49,6 +49,13 @@ type Defaults struct {
 	Model string `toml:"model"`
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool `toml:"skip_drafts"`
+	// WaitForChecks defers reviewing a head while GitHub reports pending CI
+	// check runs on it, up to WaitForChecksTimeoutMinutes, so reviews see
+	// completed CI evidence instead of flagging pending lanes as proof gaps.
+	WaitForChecks bool `toml:"wait_for_checks"`
+	// WaitForChecksTimeoutMinutes bounds how long reviewd waits for pending CI
+	// checks on one head before reviewing anyway.
+	WaitForChecksTimeoutMinutes int `toml:"wait_for_checks_timeout_minutes"`
 	// LoadRepoSkills lets the engine use the repository's own rules and skills
 	// (AGENTS.md, .agents/). They are copied from the base branch, never from
 	// the pull request, so an author cannot rewrite how their own change is
@@ -104,8 +111,10 @@ func defaults() Config {
 		PollSeconds:          90,
 		MaxConcurrentReviews: 1,
 		Engine:               "muse",
-		SkipDrafts:           true,
-		LoadRepoSkills:       true,
+		SkipDrafts:                  true,
+		WaitForChecks:               true,
+		WaitForChecksTimeoutMinutes: 30,
+		LoadRepoSkills:              true,
 		TokenEnv:             "GH_TOKEN",
 		ReviewTimeoutMinutes: 30,
 		StateDir:             "~/.local/state/reviewd",
@@ -164,6 +173,9 @@ func (c *Config) validate() error {
 	}
 	if n := c.Defaults.ReviewTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
 		return fmt.Errorf("review_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)
+	}
+	if n := c.Defaults.WaitForChecksTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
+		return fmt.Errorf("wait_for_checks_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)
 	}
 	if d := c.Defaults.StateDir; (!strings.HasPrefix(d, "~/") && !filepath.IsAbs(d)) || filepath.Clean(strings.TrimPrefix(d, "~")) == "/" || filepath.Clean(d) == "/" {
 		return fmt.Errorf("state_dir = %q, must be a dedicated directory: absolute or starting with ~/, and neither the home directory nor the root", d)

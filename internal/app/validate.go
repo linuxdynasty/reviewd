@@ -71,16 +71,16 @@ func Validate(ctx context.Context, cfg *config.Config, o Options) Report {
 	}
 
 	for _, name := range enginesInUse(cfg) {
-		if name == "muse" {
-			path, err := o.LookPath("muse")
-			if err != nil {
-				err = fmt.Errorf("muse is not on PATH; install it and run `muse login`")
-			}
-			r.add("engine muse", err, path)
+		if _, err := engine.New(name, ""); err != nil {
+			r.add("engine "+name, err, "")
 			continue
 		}
-		_, err := engine.New(name, "")
-		r.add("engine "+name, err, "available")
+		if bins := engine.Binaries(name); len(bins) > 0 {
+			path, err := lookEngineBinary(o.LookPath, name)
+			r.add("engine "+name, err, path)
+			continue
+		}
+		r.add("engine "+name, nil, "available")
 	}
 
 	stateDir := cfg.StateDirPath(o.Home)
@@ -155,4 +155,22 @@ func enginesInUse(cfg *config.Config) []string {
 		}
 	}
 	return out
+}
+
+// lookEngineBinary resolves the CLI binary for engine name using lookPath.
+// Built-in engines with no external binary return ("", nil).
+func lookEngineBinary(lookPath func(string) (string, error), name string) (string, error) {
+	bins := engine.Binaries(name)
+	if len(bins) == 0 {
+		return "", nil
+	}
+	var lastErr error
+	for _, b := range bins {
+		path, err := lookPath(b)
+		if err == nil {
+			return path, nil
+		}
+		lastErr = err
+	}
+	return "", fmt.Errorf("%s is not installed or not on PATH (tried %s): %w", name, strings.Join(bins, ", "), lastErr)
 }

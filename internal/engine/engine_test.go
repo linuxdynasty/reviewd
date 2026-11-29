@@ -164,8 +164,8 @@ func TestNewKnowsOnlyRealEngines(t *testing.T) {
 	if e, err := New("echo", ""); err != nil || e == nil {
 		t.Errorf("New(echo) = %v, %v", e, err)
 	}
-	if _, err := New("claude", ""); err == nil || !strings.Contains(err.Error(), "claude") {
-		t.Errorf("New(claude) error = %v, want it to name the unsupported engine", err)
+	if _, err := New("not-a-real-engine", ""); err == nil || !strings.Contains(err.Error(), "not-a-real-engine") {
+		t.Errorf("New(not-a-real-engine) error = %v, want it to name the unsupported engine", err)
 	}
 }
 

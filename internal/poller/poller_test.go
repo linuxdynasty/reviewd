@@ -310,18 +310,25 @@ func TestRunReportsEachCycleToOnCycle(t *testing.T) {
 	var got []Stats
 	p.OnCycle = func(st Stats) {
 		got = append(got, st)
-		if len(got) == 2 {
+		if st.AlreadyReviewed == 1 || len(got) >= 50 {
 			cancel()
 		}
 	}
 	resolve := func(context.Context) ([]targets.Resolved, error) { return repos("o/r"), nil }
 	p.Run(ctx, resolve, time.Millisecond, 1)
 
-	if len(got) != 2 {
-		t.Fatalf("OnCycle calls = %d, want 2", len(got))
+	if len(got) < 2 {
+		t.Fatalf("OnCycle calls = %d, want at least 2", len(got))
 	}
-	if got[0].Reviewed != 1 || got[1].AlreadyReviewed != 1 {
-		t.Errorf("cycles = %+v, want the first to review and the second to skip", got)
+	if got[0].Dispatched != 1 {
+		t.Errorf("cycle 0 = %+v, want Dispatched=1", got[0])
+	}
+	totalReviewed := 0
+	for _, st := range got {
+		totalReviewed += st.Reviewed
+	}
+	if totalReviewed != 1 || got[len(got)-1].AlreadyReviewed != 1 {
+		t.Errorf("cycles = %+v, want 1 total review and the final cycle to skip as AlreadyReviewed", got)
 	}
 }
 

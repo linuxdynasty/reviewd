@@ -24,8 +24,9 @@ skip_drafts = true
 # see finished live/race CI results instead of flagging pending checks as proof gaps.
 wait_for_checks = true
 wait_for_checks_timeout_minutes = 30
-# Optional case-insensitive check-run substrings to skip while waiting for CI,
-# so slow non-proof tail jobs do not delay reviews.
+# Optional case-insensitive check-run patterns to skip while waiting for CI
+# (exact name, " / " job suffix, or glob with *, ?, [), so slow non-proof tail
+# jobs do not delay reviews.
 wait_for_checks_ignore = []
 
 # Publish a GitHub commit status ("pending" while waiting/reviewing, "success"

@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"path"
 	"strings"
 	"time"
 
@@ -39,9 +40,13 @@ func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr gith
 		return true
 	}
 	pending := 0
+	pendingNames := make([]string, 0, 5)
 	for _, run := range runs {
 		if !strings.EqualFold(run.Status, "completed") && !p.isIgnoredCheck(run.Name) {
 			pending++
+			if len(pendingNames) < 5 {
+				pendingNames = append(pendingNames, run.Name)
+			}
 		}
 	}
 	if pending == 0 {
@@ -52,17 +57,20 @@ func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr gith
 	since := p.markPending(key, now)
 	waited := now.Sub(since)
 	timeout := p.checkWaitTimeout()
+	joinedPending := strings.Join(pendingNames, ", ")
 	if waited >= timeout {
 		p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
 			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
-			"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
+			"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
+			"waited", waited.Round(time.Second).String())
 		return false
 	}
 	p.publishStatus(ctx, repo, pr.HeadSHA, key, "pending", "waiting for CI checks", "")
 	c.update(func(s *Stats) { s.WaitingForChecks++ })
 	p.log().Info("waiting for CI checks before review",
 		"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
-		"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
+		"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
+		"waited", waited.Round(time.Second).String())
 	return true
 }
 
@@ -70,14 +78,48 @@ func (p *Poller) isIgnoredCheck(name string) bool {
 	if len(p.WaitForChecksIgnore) == 0 {
 		return false
 	}
-	low := strings.ToLower(name)
+	low := strings.ToLower(strings.TrimSpace(name))
 	for _, pat := range p.WaitForChecksIgnore {
-		pat = strings.TrimSpace(pat)
-		if pat != "" && strings.Contains(low, strings.ToLower(pat)) {
+		pat = strings.ToLower(strings.TrimSpace(pat))
+		if pat == "" {
+			continue
+		}
+		if matchCheckPattern(low, pat) {
 			return true
 		}
 	}
 	return false
+}
+
+// matchCheckPattern matches a lowercased check-run name against a lowercased
+// ignore pattern using exact match, any " / " job suffix (for reusable workflow
+// check names like "workflow / job"), or an explicit path.Match glob when pat
+// contains *, ?, or [.
+func matchCheckPattern(name, pat string) bool {
+	hasGlob := strings.ContainsAny(pat, "*?[")
+	match := func(candidate string) bool {
+		if candidate == pat {
+			return true
+		}
+		if hasGlob {
+			ok, err := path.Match(pat, candidate)
+			return err == nil && ok
+		}
+		return false
+	}
+	if match(name) {
+		return true
+	}
+	for rest := name; ; {
+		_, after, ok := strings.Cut(rest, " / ")
+		if !ok {
+			return false
+		}
+		if match(after) {
+			return true
+		}
+		rest = after
+	}
 }
 
 func (p *Poller) markPending(key string, now time.Time) time.Time {

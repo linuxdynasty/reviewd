@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"strings"
 )
 
 // Cursor runs Cursor Agent (`cursor-agent` / `agent`) headless in read-only
@@ -27,7 +28,6 @@ func (c Cursor) Review(ctx context.Context, req Request) ([]byte, error) {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	args = append(args, req.Prompt)
 
 	bin := c.Bin
 	if bin == "" {
@@ -38,6 +38,7 @@ func (c Cursor) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
+		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: []string{"CURSOR_"},
 	})
 	if err != nil {

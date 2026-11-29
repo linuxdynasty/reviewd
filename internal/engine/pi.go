@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"strings"
 )
 
 // Pi runs the Pi coding agent CLI (`pi -p`) headless with ephemeral sessions
@@ -31,7 +32,6 @@ func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	args = append(args, req.Prompt)
 
 	bin := p.Bin
 	if bin == "" {
@@ -43,6 +43,7 @@ func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
+		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: prefixes,
 	})
 }

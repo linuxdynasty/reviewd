@@ -31,7 +31,10 @@ type Request struct {
 	Prompt string
 	// Model is the engine-specific model id; empty means the engine default.
 	Model string
-	// Effort is the reasoning effort; empty means "high".
+	// Effort is the reasoning effort; empty means "high". Engines without a
+	// standalone effort CLI flag (opencode, cursor) ignore this field and
+	// configure reasoning effort through Model (e.g. provider/model#variant or
+	// model[effort=high]).
 	Effort string
 	// TrustWorkspace lets the engine load the rules and skills found at the
 	// workspace root. Set it only when everything at that root came from the

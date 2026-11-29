@@ -128,29 +128,35 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	ws := t.TempDir()
 	const report = `{"verdict":"clean","proof_tier":"unit","summary":[],"not_checked":[],"findings":[],"proof":[]}`
 
-	// OpenCode: injects read-only OPENCODE_CONFIG and unwraps NDJSON stream.
+	// OpenCode: injects read-only OPENCODE_CONFIG, passes prompt on stdin (not argv), unwraps NDJSON stream.
 	ocStream, _ := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": report}})
-	ocBin, ocLog := fakeCLI(t, "opencode", "printf '%s\\n' '"+string(ocStream)+"'")
-	out, err := OpenCode{Bin: ocBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "check", Model: "anthropic/claude-sonnet"})
+	ocBin, ocLog := fakeCLI(t, "opencode", "printf 'STDIN: %s\\n' \"$(cat)\" >> \"$(dirname \"$0\")/opencode.log\"; printf '%s\\n' '"+string(ocStream)+"'")
+	out, err := OpenCode{Bin: ocBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "secret-diff-prompt", Model: "anthropic/claude-sonnet"})
 	if err != nil || string(out) != report {
 		t.Fatalf("OpenCode.Review() = %q, %v; want %q, nil", out, err, report)
 	}
 	logBytes, _ := os.ReadFile(ocLog)
-	for _, want := range []string{"run --standalone --archived --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", `"write":"deny"`, `"bash":"deny"`} {
+	if strings.Contains(strings.Split(string(logBytes), "\n")[0], "secret-diff-prompt") {
+		t.Errorf("opencode must pass prompt on stdin, not argv:\n%s", logBytes)
+	}
+	for _, want := range []string{"run --standalone --archived --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", "STDIN: secret-diff-prompt", `"write":"deny"`, `"bash":"deny"`} {
 		if !strings.Contains(string(logBytes), want) {
 			t.Errorf("opencode log missing %q:\n%s", want, logBytes)
 		}
 	}
 
-	// Cursor: plan mode + sandbox enabled + unwraps result field.
+	// Cursor: plan mode + sandbox enabled + prompt on stdin (not argv) + unwraps result field.
 	curEnv, _ := json.Marshal(map[string]any{"result": report})
-	curBin, curLog := fakeCLI(t, "cursor-agent", "printf '%s\\n' '"+string(curEnv)+"'")
-	out, err = Cursor{Bin: curBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "check", Model: "gpt-5"})
+	curBin, curLog := fakeCLI(t, "cursor-agent", "printf 'STDIN: %s\\n' \"$(cat)\" >> \"$(dirname \"$0\")/cursor-agent.log\"; printf '%s\\n' '"+string(curEnv)+"'")
+	out, err = Cursor{Bin: curBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "secret-diff-prompt", Model: "gpt-5"})
 	if err != nil || string(out) != report {
 		t.Fatalf("Cursor.Review() = %q, %v; want %q, nil", out, err, report)
 	}
 	curBytes, _ := os.ReadFile(curLog)
-	for _, want := range []string{"--print --mode plan --sandbox enabled --output-format json --workspace " + ws, "--model gpt-5", "GH_TOKEN=\n"} {
+	if strings.Contains(strings.Split(string(curBytes), "\n")[0], "secret-diff-prompt") {
+		t.Errorf("cursor must pass prompt on stdin, not argv:\n%s", curBytes)
+	}
+	for _, want := range []string{"--print --mode plan --sandbox enabled --output-format json --workspace " + ws, "--model gpt-5", "GH_TOKEN=\n", "STDIN: secret-diff-prompt"} {
 		if !strings.Contains(string(curBytes), want) {
 			t.Errorf("cursor log missing %q:\n%s", want, curBytes)
 		}
@@ -159,14 +165,17 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 		t.Errorf("cursor should not pass --trust when TrustWorkspace=false:\n%s", curBytes)
 	}
 
-	// Pi: read-only tools when RunChecks=false, adds bash when RunChecks=true, surfaces transient rate limit.
-	piBin, piLog := fakeCLI(t, "pi", "printf '%s\\n' '"+report+"'")
-	out, err = Pi{Bin: piBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "check", Model: "sonnet"})
+	// Pi: read-only tools when RunChecks=false, prompt on stdin (not argv), surfaces transient rate limit.
+	piBin, piLog := fakeCLI(t, "pi", "printf 'STDIN: %s\\n' \"$(cat)\" >> \"$(dirname \"$0\")/pi.log\"; printf '%s\\n' '"+report+"'")
+	out, err = Pi{Bin: piBin}.Review(context.Background(), Request{Workspace: ws, Prompt: "secret-diff-prompt", Model: "sonnet"})
 	if err != nil || string(out) != report {
 		t.Fatalf("Pi.Review() = %q, %v; want %q, nil", out, err, report)
 	}
 	piBytes, _ := os.ReadFile(piLog)
-	for _, want := range []string{"-p --no-session --tools read,grep,find,ls", "--model sonnet", "GH_TOKEN=\n"} {
+	if strings.Contains(strings.Split(string(piBytes), "\n")[0], "secret-diff-prompt") {
+		t.Errorf("pi must pass prompt on stdin, not argv:\n%s", piBytes)
+	}
+	for _, want := range []string{"-p --no-session --tools read,grep,find,ls", "--model sonnet", "GH_TOKEN=\n", "STDIN: secret-diff-prompt"} {
 		if !strings.Contains(string(piBytes), want) {
 			t.Errorf("pi log missing %q:\n%s", want, piBytes)
 		}

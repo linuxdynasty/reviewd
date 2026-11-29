@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // OpenCode runs OpenCode (`opencode run`) headless in standalone archived mode
@@ -47,7 +48,6 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}
-	args = append(args, req.Prompt)
 
 	bin := o.Bin
 	if bin == "" {
@@ -59,6 +59,7 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
+		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: prefixes,
 		extraEnv:    []string{"OPENCODE_CONFIG=" + cfgFile},
 	})

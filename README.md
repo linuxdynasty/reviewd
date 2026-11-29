@@ -35,7 +35,7 @@ flowchart LR
 ```
 
 1. **Poll and deduplicate.** Every `poll_seconds` seconds, `reviewd` lists open pull requests across its configured targets and skips any `(repo, pr, head_sha)` already recorded in its local SQLite ledger.
-2. **Wait for workflows, CI, and maintainer triggers.** Drafts are skipped when `skip_drafts = true`. With `wait_for_checks = true`, PRs whose GitHub Actions workflows await "Approve and run" (`action_required`) hold indefinitely at `pending`, and running CI checks finish before the review starts so live and race jobs are visible in the packet. PRs from authors outside `auto_review_authors` hold at zero model cost until triggered.
+2. **Wait for workflows, CI, and maintainer triggers.** Drafts are skipped when `skip_drafts = true`. With `wait_for_checks = true`, PRs whose GitHub Actions workflows await "Approve and run" (`action_required`) hold indefinitely at `pending`, while running CI checks wait until completion or `wait_for_checks_timeout_minutes` (30 minutes by default) so finished live and race jobs appear in the packet; if checks remain pending past the timeout, `reviewd` proceeds with the check results available at that point. PRs from authors outside `auto_review_authors` hold at zero model cost until triggered.
 3. **Assemble the review packet.** `reviewd` checks out the head commit into a fresh worktree and collects the PR description, diff, CI check results, prior review threads, and `proof.md` (computed proof tiers matched against CI checks on that head). Because `reviewd` fetches everything upfront, the engine never receives a GitHub credential.
 4. **Run the engine under strict boundaries.** `reviewd` builds a prompt combining its embedded review method (repo orientation, caller tracing, five review passes, adversarial probes, hostile read, failure classes, security and severity rules) with repository rules copied from the default **base branch**. The engine runs read-only where supported, in its own process group, with a stripped environment allowlist and schema-checked output.
 5. **Validate findings and proof.** A finding posts only if it is complete, points inside the checkout, and quotes code that matches near the cited line in git. Markdown prose-only findings downgrade to `P3` (code, performance, and gate claims anchored in Markdown keep their grade). Every requirement in `proof.md` must have an evidenced proof row; absent, `missing`, or `skipped` rows withhold the all-clear. Before anything hits GitHub, unsafe Markdown/HTML is defused, secret-shaped strings are redacted, and any output containing the GitHub token is refused outright.
@@ -50,8 +50,8 @@ Because `reviewd` polls GitHub over outbound HTTPS and stores its state in a loc
 ### Quickstart
 
 ```sh
-# 1. Build (or download a release binary)
-go build -o reviewd ./cmd/reviewd
+# 1. Build (or download a release binary and place it on PATH)
+go build -o ./reviewd ./cmd/reviewd
 
 # 2. Create your config
 mkdir -p ~/.config/reviewd
@@ -62,16 +62,17 @@ muse login
 
 # 4. Configure auth: GitHub App (recommended, below) or a fine-grained PAT file
 printf '%s' "$TOKEN" > ~/.config/reviewd/token && chmod 600 ~/.config/reviewd/token
+# Then uncomment `token_file = "~/.config/reviewd/token"` in ~/.config/reviewd/config.toml
 
 # 5. Verify credentials, binaries, targets, and run one dry-run review
-reviewd validate
-reviewd once --repo owner/name --pr 123 --dry-run
+./reviewd validate
+./reviewd once --repo owner/name --pr 123 --dry-run
 
 # 6. Install as a background service (launchd on macOS, systemd user unit on Linux)
-reviewd install-service
+./reviewd install-service
 ```
 
-`install-service` writes the directories of `git`, `rg`, and every configured engine binary into the generated `launchd` plist or `systemd` unit so the service does not depend on an interactive shell `PATH`. On a headless Linux host, run `loginctl enable-linger $USER` once so the user unit starts at boot and survives logout.
+`install-service` embeds the absolute path of the `reviewd` binary you invoke (so move it to a permanent location such as `~/.local/bin/reviewd` first if you plan to delete the build checkout) along with the directories of `git`, `rg`, and every configured engine binary into the generated `launchd` plist or `systemd` unit. On a headless Linux host, run `loginctl enable-linger $USER` once so the user unit starts at boot and survives logout.
 
 ---
 

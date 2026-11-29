@@ -29,6 +29,22 @@ wait_for_checks_timeout_minutes = 30
 # jobs do not delay reviews.
 wait_for_checks_ignore = []
 
+# Optional PR-author allowlist for automatic reviews. When omitted, every open
+# PR auto-reviews (still respecting skip_drafts and wait_for_checks, including
+# holding PRs whose GitHub Actions workflows await "Approve and run"). When
+# set, entries may be GitHub logins or role tokens (@owner, @member,
+# @collaborator); an explicit [] requires a maintainer trigger on every PR.
+# auto_review_authors = ["@owner", "@member", "@collaborator"]
+#
+# How PRs from authors outside auto_review_authors are triggered:
+#   "comment"       — always wait for a maintainer `/reviewd` (or `/reviewd <sha7>`) comment
+#   "ci_or_comment" — run once workflow approval and at least one non-ignored CI
+#                     check complete, falling back to `/reviewd` when no CI exists
+# external_pr_trigger = "comment"
+#
+# Who may trigger a gated PR with `/reviewd` (default: @owner, @member, @collaborator).
+# trigger_authors = ["@owner", "@member", "@collaborator"]
+
 # Publish a GitHub commit status ("pending" while waiting/reviewing, "success"
 # when clean, "failure" when blocking, "error" on give-up) so merge gates and
 # PR watchers wait for reviewd instead of merging ahead of the review.

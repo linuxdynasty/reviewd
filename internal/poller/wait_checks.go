@@ -31,39 +31,56 @@ func (p *Poller) checkWaitTimeout() time.Duration {
 // deferForPendingChecks reports whether a review should wait for active CI
 // checks on pr.HeadSHA to complete. Repos with zero check runs proceed at once.
 func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle) bool {
+	deferred, _ := p.inspectCheckRuns(ctx, repo, pr, key, c, true)
+	return deferred
+}
+
+// checkRunsForGate checks CI runs for an external PR in ci_or_comment mode.
+// Unlike deferForPendingChecks, when CI is pending with zero completed
+// non-ignored runs it does not bypass the gate on timeout.
+func (p *Poller) checkRunsForGate(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle) (deferred bool, completedNonIgnored int) {
+	return p.inspectCheckRuns(ctx, repo, pr, key, c, false)
+}
+
+func (p *Poller) inspectCheckRuns(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle, allowTimeoutBypass bool) (deferred bool, completedNonIgnored int) {
 	runs, err := p.Checks.ListCheckRuns(ctx, repo, pr.HeadSHA)
 	if err != nil {
 		p.log().Warn("list check runs failed; deferring review to next cycle",
 			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA, "error", err)
 		p.noteRateLimit(c, err)
 		c.update(func(s *Stats) { s.WaitingForChecks++ })
-		return true
+		return true, 0
 	}
 	pending := 0
 	pendingNames := make([]string, 0, 5)
 	for _, run := range runs {
-		if !strings.EqualFold(run.Status, "completed") && !p.isIgnoredCheck(run.Name) {
-			pending++
-			if len(pendingNames) < 5 {
-				pendingNames = append(pendingNames, run.Name)
-			}
+		if p.isIgnoredCheck(run.Name) {
+			continue
+		}
+		if strings.EqualFold(run.Status, "completed") {
+			completedNonIgnored++
+			continue
+		}
+		pending++
+		if len(pendingNames) < 5 {
+			pendingNames = append(pendingNames, run.Name)
 		}
 	}
 	if pending == 0 {
 		p.clearPending(key)
-		return false
+		return false, completedNonIgnored
 	}
 	now := p.now()
 	since := p.markPending(key, now)
 	waited := now.Sub(since)
 	timeout := p.checkWaitTimeout()
 	joinedPending := strings.Join(pendingNames, ", ")
-	if waited >= timeout {
+	if waited >= timeout && (allowTimeoutBypass || completedNonIgnored > 0) {
 		p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
 			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
 			"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
 			"waited", waited.Round(time.Second).String())
-		return false
+		return false, completedNonIgnored
 	}
 	p.publishStatus(ctx, repo, pr.HeadSHA, key, "pending", "waiting for CI checks", "")
 	c.update(func(s *Stats) { s.WaitingForChecks++ })
@@ -71,7 +88,7 @@ func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr gith
 		"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
 		"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
 		"waited", waited.Round(time.Second).String())
-	return true
+	return true, completedNonIgnored
 }
 
 func (p *Poller) isIgnoredCheck(name string) bool {

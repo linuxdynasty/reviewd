@@ -107,6 +107,9 @@ func (g *fakeAppGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/check-runs"):
 		g.repoAuths = append(g.repoAuths, auth)
 		fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+	case strings.HasSuffix(r.URL.Path, "/actions/runs"):
+		g.repoAuths = append(g.repoAuths, auth)
+		fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
 	case r.URL.Path == "/repos/o/r/pulls/7/comments":
 		g.repoAuths = append(g.repoAuths, auth)
 		fmt.Fprint(w, `[]`)

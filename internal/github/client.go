@@ -36,12 +36,13 @@ const (
 
 // PullRequest is the subset of a pull request that the poller needs.
 type PullRequest struct {
-	Number  int
-	Title   string
-	Draft   bool
-	HeadSHA string
-	BaseRef string
-	Author  string
+	Number            int
+	Title             string
+	Draft             bool
+	HeadSHA           string
+	BaseRef           string
+	Author            string
+	AuthorAssociation string
 }
 
 // RateLimitError means GitHub asked the client to slow down.
@@ -193,6 +194,7 @@ func (c *Client) ListOpenPRs(ctx context.Context, repo string) ([]PullRequest, e
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
+		AuthorAssociation string `json:"author_association"`
 	}
 	raw, err := collectFor[prJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls?state=open&per_page=100")
 	if err != nil {
@@ -201,7 +203,8 @@ func (c *Client) ListOpenPRs(ctx context.Context, repo string) ([]PullRequest, e
 	prs := make([]PullRequest, len(raw))
 	for i, p := range raw {
 		prs[i] = PullRequest{Number: p.Number, Title: p.Title, Draft: p.Draft,
-			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, Author: p.User.Login}
+			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, Author: p.User.Login,
+			AuthorAssociation: p.AuthorAssociation}
 	}
 	return prs, nil
 }

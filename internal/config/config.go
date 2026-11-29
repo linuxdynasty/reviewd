@@ -61,6 +61,21 @@ type Defaults struct {
 	// suffixes (e.g. "workflow / job"), or globs (*, ?, [), so slow non-proof
 	// tail jobs do not delay reviews.
 	WaitForChecksIgnore []string `toml:"wait_for_checks_ignore"`
+	// AutoReviewAuthors controls which PR authors receive automatic reviews
+	// without waiting for an explicit maintainer trigger. When unset (nil),
+	// every PR author auto-reviews (backwards-compatible default). When set,
+	// entries may be GitHub logins or role tokens (@owner, @member,
+	// @collaborator); an explicit empty list [] requires a trigger on every PR.
+	AutoReviewAuthors *[]string `toml:"auto_review_authors"`
+	// ExternalPRTrigger selects how PRs from authors outside
+	// AutoReviewAuthors are triggered: "comment" (always wait for a maintainer
+	// `/reviewd` comment) or "ci_or_comment" (run once workflow approval and CI
+	// complete on repos with CI, falling back to `/reviewd` when no CI check
+	// runs exist). Defaults to "comment".
+	ExternalPRTrigger string `toml:"external_pr_trigger"`
+	// TriggerAuthors lists who may trigger a gated PR via a `/reviewd` comment.
+	// When unset (nil), defaults to ["@owner", "@member", "@collaborator"].
+	TriggerAuthors *[]string `toml:"trigger_authors"`
 	// PublishStatus publishes a GitHub commit status ("pending", "success",
 	// "failure", "error") on each PR head so agents and branch checks can wait
 	// for reviewd instead of merging before a review lands.
@@ -117,14 +132,25 @@ type Target struct {
 	Engine string `toml:"engine"`
 	// Model overrides Defaults.Model for this target.
 	Model string `toml:"model"`
+	// AutoReviewAuthors overrides Defaults.AutoReviewAuthors for this target
+	// when non-nil (an explicit [] forces manual triggers on this target).
+	AutoReviewAuthors *[]string `toml:"auto_review_authors"`
+	// ExternalPRTrigger overrides Defaults.ExternalPRTrigger when non-empty.
+	ExternalPRTrigger string `toml:"external_pr_trigger"`
+	// TriggerAuthors overrides Defaults.TriggerAuthors when non-nil.
+	TriggerAuthors *[]string `toml:"trigger_authors"`
 }
 
-// Effective is a target with its engine and model resolved against the
-// defaults.
+// Effective is a target with its engine, model, and PR-trigger policy resolved
+// against the defaults.
 type Effective struct {
-	Target Target
-	Engine string
-	Model  string
+	Target            Target
+	Engine            string
+	Model             string
+	AutoReviewGated   bool
+	AutoReviewAuthors []string
+	ExternalPRTrigger string
+	TriggerAuthors    []string
 }
 
 func defaults() Config {
@@ -135,6 +161,7 @@ func defaults() Config {
 		SkipDrafts:                  true,
 		WaitForChecks:               true,
 		WaitForChecksTimeoutMinutes: 30,
+		ExternalPRTrigger:           ExternalPRTriggerComment,
 		StatusContext:               "reviewd",
 		LoadRepoSkills:              true,
 		TokenEnv:                    "GH_TOKEN",
@@ -174,14 +201,41 @@ func Parse(data []byte) (*Config, error) {
 	return &cfg, nil
 }
 
-// Effective resolves a target's engine and model against the defaults.
+// Effective resolves a target's engine, model, and PR-trigger policy against
+// the defaults.
 func (c *Config) Effective(t Target) Effective {
-	e := Effective{Target: t, Engine: c.Defaults.Engine, Model: c.Defaults.Model}
+	e := Effective{
+		Target:            t,
+		Engine:            c.Defaults.Engine,
+		Model:             c.Defaults.Model,
+		ExternalPRTrigger: c.Defaults.ExternalPRTrigger,
+	}
+	if e.ExternalPRTrigger == "" {
+		e.ExternalPRTrigger = ExternalPRTriggerComment
+	}
 	if t.Engine != "" {
 		e.Engine = t.Engine
 	}
 	if t.Model != "" {
 		e.Model = t.Model
+	}
+	if t.ExternalPRTrigger != "" {
+		e.ExternalPRTrigger = t.ExternalPRTrigger
+	}
+	if t.AutoReviewAuthors != nil {
+		e.AutoReviewGated = true
+		e.AutoReviewAuthors = cloneStrings(*t.AutoReviewAuthors)
+	} else if c.Defaults.AutoReviewAuthors != nil {
+		e.AutoReviewGated = true
+		e.AutoReviewAuthors = cloneStrings(*c.Defaults.AutoReviewAuthors)
+	}
+	switch {
+	case t.TriggerAuthors != nil:
+		e.TriggerAuthors = cloneStrings(*t.TriggerAuthors)
+	case c.Defaults.TriggerAuthors != nil:
+		e.TriggerAuthors = cloneStrings(*c.Defaults.TriggerAuthors)
+	default:
+		e.TriggerAuthors = cloneStrings(DefaultTriggerAuthors)
 	}
 	return e
 }
@@ -203,6 +257,15 @@ func (c *Config) validate() error {
 		if strings.TrimSpace(pat) == "" {
 			return fmt.Errorf("wait_for_checks_ignore[%d] must not be empty", i)
 		}
+	}
+	if err := validateAuthorList("defaults.auto_review_authors", c.Defaults.AutoReviewAuthors); err != nil {
+		return err
+	}
+	if err := validateAuthorList("defaults.trigger_authors", c.Defaults.TriggerAuthors); err != nil {
+		return err
+	}
+	if err := validateExternalPRTrigger("defaults.external_pr_trigger", c.Defaults.ExternalPRTrigger, false); err != nil {
+		return err
 	}
 	if ctxName := c.Defaults.StatusContext; strings.TrimSpace(ctxName) == "" || strings.ContainsAny(ctxName, " \t\r\n") {
 		return fmt.Errorf("status_context = %q, must be non-empty without whitespace", ctxName)
@@ -246,6 +309,15 @@ func (c *Config) validate() error {
 
 // validate checks one target and returns its case-folded identity key.
 func (t Target) validate() (string, error) {
+	if err := validateAuthorList("auto_review_authors", t.AutoReviewAuthors); err != nil {
+		return "", err
+	}
+	if err := validateAuthorList("trigger_authors", t.TriggerAuthors); err != nil {
+		return "", err
+	}
+	if err := validateExternalPRTrigger("external_pr_trigger", t.ExternalPRTrigger, true); err != nil {
+		return "", err
+	}
 	hasOrg, hasRepo := t.Org != "", t.Repo != ""
 	if hasOrg == hasRepo {
 		return "", errors.New("set exactly one of org or repo")

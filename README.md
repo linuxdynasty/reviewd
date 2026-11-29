@@ -88,10 +88,11 @@ owner, and lets branch rulesets pin required status checks to the App's
    - **Webhook**: uncheck **Active** (`reviewd` polls GitHub; no inbound port is
      needed).
    - **Repository permissions**:
+     - **Actions**: Read-only (optional; lets `wait_for_checks` hold external PRs whose workflows await "Approve and run")
      - **Checks**: Read-only
      - **Commit statuses**: Read and write
      - **Contents**: Read-only
-     - **Issues**: Read and write (optional; required only for thumbs-up reactions on clean reviews)
+     - **Issues**: Read and write (optional; read is used for `/reviewd` comment triggers, write for thumbs-up reactions on clean reviews)
      - **Metadata**: Read-only (mandatory)
      - **Pull requests**: Read and write
    - **Where can this GitHub App be installed?**
@@ -140,6 +141,35 @@ blocking review threads remain open:
      (`required_review_thread_resolution`), so inline P0–P2 findings must be
      addressed and resolved before merge (P3 notes stay in the review body and
      never open blocking threads).
+
+### Controlling when reviewd runs on external PRs
+
+Every pull request still goes through the required `reviewd` check, while you
+control when credits are spent on outside contributors:
+
+```toml
+[defaults]
+# Authors who auto-review on push (logins or @owner / @member / @collaborator).
+# Omit to auto-review every PR; set [] to require a trigger on every PR.
+auto_review_authors = ["@owner", "@member", "@collaborator"]
+# "comment" = outside authors always wait for `/reviewd`
+# "ci_or_comment" = run after workflow approval + CI completes, or `/reviewd` when no CI exists
+external_pr_trigger = "comment"
+trigger_authors = ["@owner", "@member", "@collaborator"]
+
+[[targets]]
+repo = "your-user/your-repo"
+auto_review_authors = ["@owner", "@member", "@collaborator", "trusted-contributor"]
+```
+
+- While `wait_for_checks = true`, any PR whose GitHub Actions workflows are
+  paused in `action_required` ("Approve and run") is held at `pending`
+  (`waiting for workflow approval`) without timing out.
+- Gated PRs outside `auto_review_authors` hold at `pending`
+  (`awaiting maintainer: comment /reviewd <sha7>`) at zero token cost until an
+  authorized user comments `/reviewd` (or `/reviewd <sha7>`). Each approval is
+  bound to that exact head commit in the SQLite ledger so later pushes require
+  a fresh trigger.
 
 ## Commands
 

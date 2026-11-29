@@ -79,6 +79,8 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"filename":"a.go","status":"modified","additions":1,"deletions":0,"patch":"@@ -1 +1,2 @@\n package a\n+var added = 2"}]`)
 	case strings.HasSuffix(path, "/check-runs"):
 		fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+	case strings.HasSuffix(path, "/actions/runs"):
+		fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
 	case path == "/repos/o/r/pulls/7/comments":
 		fmt.Fprintf(w, `[{"id":10,"path":"a.go","line":2,"body":"P1: earlier finding","commit_id":"old","user":{"login":%q}}]`, g.login)
 	case path == "/repos/o/r/pulls/7/reviews" && r.Method == http.MethodGet:

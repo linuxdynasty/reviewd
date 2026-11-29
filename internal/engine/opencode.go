@@ -53,7 +53,10 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 	if bin == "" {
 		bin = "opencode"
 	}
-	prefixes := append([]string{"OPENCODE_"}, providerEnvPrefixes...)
+	prefixes := []string{"OPENCODE_"}
+	if p := modelProviderPrefix(req.Model); p != "" {
+		prefixes = append(prefixes, p)
+	}
 	stdout, err := runSubprocess(ctx, runSpec{
 		name:        "opencode",
 		bin:         bin,

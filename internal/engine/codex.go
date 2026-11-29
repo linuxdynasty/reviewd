@@ -58,7 +58,7 @@ func (c Codex) Review(ctx context.Context, req Request) ([]byte, error) {
 		args:        args,
 		dir:         req.Workspace,
 		stdin:       strings.NewReader(req.Prompt),
-		envPrefixes: []string{"OPENAI_", "CODEX_"},
+		envPrefixes: []string{"CODEX_", "OPENAI_"},
 	})
 	if err != nil {
 		return nil, err

@@ -64,8 +64,8 @@ func runSubprocess(ctx context.Context, spec runSpec) ([]byte, error) {
 }
 
 // engineEnv passes the engine only base POSIX/XDG variables and variables whose
-// name starts with one of extraPrefixes. GitHub tokens and every other
-// unrelated credential stay out of the engine environment.
+// name starts with one of extraPrefixes (the engine's own config/auth prefixes).
+// GitHub tokens, AWS credentials, and every other unrelated credential stay out.
 func engineEnv(extraPrefixes ...string) []string {
 	exact := map[string]bool{
 		"PATH": true, "HOME": true, "TMPDIR": true, "LANG": true, "LC_ALL": true,
@@ -87,6 +87,36 @@ func engineEnv(extraPrefixes ...string) []string {
 		}
 	}
 	return env
+}
+
+// modelProviderPrefix returns the single provider env-var prefix corresponding
+// to a "provider/model" identifier (for multi-provider CLIs like opencode and
+// pi), or "" when no known provider prefix is named so unrelated keys stay out.
+func modelProviderPrefix(model string) string {
+	prov, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(model)), "/")
+	if !ok {
+		return ""
+	}
+	switch prov {
+	case "anthropic":
+		return "ANTHROPIC_"
+	case "openai":
+		return "OPENAI_"
+	case "google", "gemini":
+		return "GEMINI_"
+	case "openrouter":
+		return "OPENROUTER_"
+	case "xai":
+		return "XAI_"
+	case "groq":
+		return "GROQ_"
+	case "mistral":
+		return "MISTRAL_"
+	case "deepseek":
+		return "DEEPSEEK_"
+	default:
+		return ""
+	}
 }
 
 // extractStructuredOrResult unwraps a single-object JSON envelope returned by
@@ -159,9 +189,4 @@ func extractOpenCodeJSONStream(raw []byte) []byte {
 		return []byte(strings.TrimSpace(strings.Join(parts, "\n")))
 	}
 	return []byte(trimmed)
-}
-
-var providerEnvPrefixes = []string{
-	"ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_",
-	"OPENROUTER_", "XAI_", "GROQ_", "MISTRAL_", "DEEPSEEK_",
 }

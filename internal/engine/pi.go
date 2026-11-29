@@ -37,7 +37,10 @@ func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
 	if bin == "" {
 		bin = "pi"
 	}
-	prefixes := append([]string{"PI_"}, providerEnvPrefixes...)
+	prefixes := []string{"PI_"}
+	if p := modelProviderPrefix(req.Model); p != "" {
+		prefixes = append(prefixes, p)
+	}
 	return runSubprocess(ctx, runSpec{
 		name:        "pi",
 		bin:         bin,

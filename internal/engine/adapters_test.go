@@ -19,6 +19,9 @@ func fakeCLI(t *testing.T, name, body string) (bin, logFile string) {
 		"{\n" +
 		"  printf 'ARGS: %s\\n' \"$*\"\n" +
 		"  printf 'GH_TOKEN=%s\\n' \"$GH_TOKEN\"\n" +
+		"  printf 'OPENAI_API_KEY=%s\\n' \"$OPENAI_API_KEY\"\n" +
+		"  printf 'ANTHROPIC_API_KEY=%s\\n' \"$ANTHROPIC_API_KEY\"\n" +
+		"  printf 'CURSOR_API_KEY=%s\\n' \"$CURSOR_API_KEY\"\n" +
 		"  printf 'OPENCODE_CONFIG=%s\\n' \"$OPENCODE_CONFIG\"\n" +
 		"  if [ -n \"$OPENCODE_CONFIG\" ] && [ -f \"$OPENCODE_CONFIG\" ]; then printf 'OPENCODE_CFG_BODY: %s\\n' \"$(cat \"$OPENCODE_CONFIG\")\"; fi\n" +
 		"} > " + logFile + "\n" +
@@ -51,6 +54,7 @@ func TestNewAndBinariesCoverAllSupportedEngines(t *testing.T) {
 func TestCodexAdapterRunsReadOnlySandboxAndReadsOutputFile(t *testing.T) {
 	t.Setenv("GH_TOKEN", "secret-gh-token")
 	t.Setenv("OPENAI_API_KEY", "sk-test-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-other")
 	ws := t.TempDir()
 	const wantJSON = `{"verdict":"clean","proof_tier":"unit","summary":[],"not_checked":[],"findings":[],"proof":[]}`
 	body := `
@@ -80,7 +84,7 @@ printf '%s\n' '` + wantJSON + `' > "$out"
 		t.Fatal(err)
 	}
 	got := string(logBytes)
-	for _, want := range []string{"exec --sandbox read-only", "--ephemeral", "-C " + ws, "-m gpt-5-codex", "GH_TOKEN=\n", "STDIN: review diff", "SCHEMA_OK: yes"} {
+	for _, want := range []string{"exec --sandbox read-only", "--ephemeral", "-C " + ws, "-m gpt-5-codex", "GH_TOKEN=\n", "OPENAI_API_KEY=sk-test-openai\n", "ANTHROPIC_API_KEY=\n", "STDIN: review diff", "SCHEMA_OK: yes"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("codex log missing %q:\n%s", want, got)
 		}
@@ -89,6 +93,8 @@ printf '%s\n' '` + wantJSON + `' > "$out"
 
 func TestClaudeAdapterEnforcesToolLimitsAndUnwrapsStructuredOutput(t *testing.T) {
 	t.Setenv("GH_TOKEN", "secret-gh-token")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
+	t.Setenv("CURSOR_API_KEY", "cur-secret")
 	ws := t.TempDir()
 	const report = `{"verdict":"clean","proof_tier":"unit","summary":[],"not_checked":[],"findings":[],"proof":[]}`
 	envelope := `{"type":"result","structured_output":` + report + `,"result":"ignored prose"}`
@@ -103,7 +109,7 @@ func TestClaudeAdapterEnforcesToolLimitsAndUnwrapsStructuredOutput(t *testing.T)
 		t.Fatalf("output = %s, want unwrapped structured_output %s", out, report)
 	}
 	got, _ := os.ReadFile(logFile)
-	for _, want := range []string{"--print", "--output-format json", "--permission-mode plan", "--tools Read,Grep,Glob", "Bash", "--setting-sources user", "GH_TOKEN=\n"} {
+	for _, want := range []string{"--print", "--output-format json", "--permission-mode plan", "--tools Read,Grep,Glob", "Bash", "--setting-sources user", "GH_TOKEN=\n", "ANTHROPIC_API_KEY=sk-ant-secret\n", "CURSOR_API_KEY=\n"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("claude log missing %q:\n%s", want, got)
 		}
@@ -125,6 +131,9 @@ func TestClaudeAdapterEnforcesToolLimitsAndUnwrapsStructuredOutput(t *testing.T)
 
 func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	t.Setenv("GH_TOKEN", "secret-gh-token")
+	t.Setenv("OPENAI_API_KEY", "sk-openai-other")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
+	t.Setenv("CURSOR_API_KEY", "cur-secret")
 	ws := t.TempDir()
 	const report = `{"verdict":"clean","proof_tier":"unit","summary":[],"not_checked":[],"findings":[],"proof":[]}`
 
@@ -139,7 +148,7 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	if strings.Contains(strings.Split(string(logBytes), "\n")[0], "secret-diff-prompt") {
 		t.Errorf("opencode must pass prompt on stdin, not argv:\n%s", logBytes)
 	}
-	for _, want := range []string{"run --standalone --archived --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", "STDIN: secret-diff-prompt", `"write":"deny"`, `"bash":"deny"`} {
+	for _, want := range []string{"run --standalone --archived --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", "ANTHROPIC_API_KEY=sk-ant-secret\n", "OPENAI_API_KEY=\n", "CURSOR_API_KEY=\n", "STDIN: secret-diff-prompt", `"write":"deny"`, `"bash":"deny"`} {
 		if !strings.Contains(string(logBytes), want) {
 			t.Errorf("opencode log missing %q:\n%s", want, logBytes)
 		}
@@ -156,7 +165,7 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	if strings.Contains(strings.Split(string(curBytes), "\n")[0], "secret-diff-prompt") {
 		t.Errorf("cursor must pass prompt on stdin, not argv:\n%s", curBytes)
 	}
-	for _, want := range []string{"--print --mode plan --sandbox enabled --output-format json --workspace " + ws, "--model gpt-5", "GH_TOKEN=\n", "STDIN: secret-diff-prompt"} {
+	for _, want := range []string{"--print --mode plan --sandbox enabled --output-format json --workspace " + ws, "--model gpt-5", "GH_TOKEN=\n", "CURSOR_API_KEY=cur-secret\n", "ANTHROPIC_API_KEY=\n", "STDIN: secret-diff-prompt"} {
 		if !strings.Contains(string(curBytes), want) {
 			t.Errorf("cursor log missing %q:\n%s", want, curBytes)
 		}
@@ -175,7 +184,7 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	if strings.Contains(strings.Split(string(piBytes), "\n")[0], "secret-diff-prompt") {
 		t.Errorf("pi must pass prompt on stdin, not argv:\n%s", piBytes)
 	}
-	for _, want := range []string{"-p --no-session --tools read,grep,find,ls", "--model sonnet", "GH_TOKEN=\n", "STDIN: secret-diff-prompt"} {
+	for _, want := range []string{"-p --no-session --tools read,grep,find,ls", "--model sonnet", "GH_TOKEN=\n", "ANTHROPIC_API_KEY=\n", "OPENAI_API_KEY=\n", "STDIN: secret-diff-prompt"} {
 		if !strings.Contains(string(piBytes), want) {
 			t.Errorf("pi log missing %q:\n%s", want, piBytes)
 		}

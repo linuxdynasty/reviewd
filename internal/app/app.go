@@ -102,12 +102,15 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		secretsForRepo func(context.Context, string) []string
 	)
 	if cfg.UsesGitHubApp() {
-		guard := logguard.New(o.Log.Handler(), nil)
-		o.Log = slog.New(guard)
-		appAuth, err := resolveAppAuth(cfg, o)
+		appAuth, pemSecret, err := resolveAppAuth(cfg, o)
 		if err != nil {
 			return nil, err
 		}
+		// Register the App private key body as a fixed (never-evicted) secret
+		// before any logging or posting, and append minted installation tokens
+		// dynamically via OnToken.
+		guard := logguard.New(o.Log.Handler(), []string{pemSecret})
+		o.Log = slog.New(guard)
 		appAuth.OnToken = guard.AddSecret
 		slug, err := appAuth.VerifyApp(ctx)
 		if err != nil {

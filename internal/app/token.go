@@ -1,6 +1,8 @@
 package app
 
 import (
+	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"strings"
@@ -39,29 +41,44 @@ func resolveToken(cfg *config.Config, o Options) (string, error) {
 }
 
 // resolveAppAuth reads the GitHub App private key PEM file (requiring mode
-// 0600 or stricter) and builds a github.AppAuth. Error text never echoes the
-// private key contents.
-func resolveAppAuth(cfg *config.Config, o Options) (*github.AppAuth, error) {
+// 0600 or stricter), builds a github.AppAuth, and returns the key's base64 DER
+// body for registration in log and posting guards (excluding the BEGIN/END
+// armor text so ordinary prose mentioning "private key" does not false-positive).
+// Error text never echoes the private key contents.
+func resolveAppAuth(cfg *config.Config, o Options) (*github.AppAuth, string, error) {
 	path := cfg.GitHubAppPrivateKeyPath(o.Home)
 	if path == "" {
-		return nil, fmt.Errorf("github_app_private_key_file is not set")
+		return nil, "", fmt.Errorf("github_app_private_key_file is not set")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("GitHub App private key file: %w", err)
+		return nil, "", fmt.Errorf("GitHub App private key file: %w", err)
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("GitHub App private key file %s has permissions %04o; other users could read it, so run: chmod 600 %s",
+		return nil, "", fmt.Errorf("GitHub App private key file %s has permissions %04o; other users could read it, so run: chmod 600 %s",
 			path, info.Mode().Perm(), path)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("GitHub App private key file: %w", err)
+		return nil, "", fmt.Errorf("GitHub App private key file: %w", err)
 	}
 	if strings.TrimSpace(string(b)) == "" {
-		return nil, fmt.Errorf("GitHub App private key file %s is empty", path)
+		return nil, "", fmt.Errorf("GitHub App private key file %s is empty", path)
 	}
-	return github.NewAppAuth(o.APIBase, cfg.Defaults.GitHubAppID, b, nil)
+	auth, err := github.NewAppAuth(o.APIBase, cfg.Defaults.GitHubAppID, b, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	return auth, pemBodySecret(b), nil
+}
+
+// pemBodySecret returns the base64-encoded DER payload of the first PEM block.
+func pemBodySecret(pemBytes []byte) string {
+	block, _ := pem.Decode(pemBytes)
+	if block == nil || len(block.Bytes) == 0 {
+		return strings.TrimSpace(string(pemBytes))
+	}
+	return base64.StdEncoding.EncodeToString(block.Bytes)
 }
 
 // matchesAppUser reports whether want matches a GitHub App's slug or its bot

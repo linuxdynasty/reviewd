@@ -91,6 +91,7 @@ owner, and lets branch rulesets pin required status checks to the App's
      - **Checks**: Read-only
      - **Commit statuses**: Read and write
      - **Contents**: Read-only
+     - **Issues**: Read and write (optional; required only for thumbs-up reactions on clean reviews)
      - **Metadata**: Read-only (mandatory)
      - **Pull requests**: Read and write
    - **Where can this GitHub App be installed?**

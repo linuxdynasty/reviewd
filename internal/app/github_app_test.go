@@ -269,3 +269,79 @@ func TestAppNewAndOnceWithGitHubAppAuthAndRedaction(t *testing.T) {
 		t.Errorf("logs leaked installation token:\n%s", logBuf.String())
 	}
 }
+
+func TestAppPrivateKeyIsWithheldFromReviewsAndLogs(t *testing.T) {
+	remote, baseSHA, headSHA := gitRemote(t)
+	gh := newFakeAppGitHub(t, baseSHA, headSHA)
+	pemPath, pemBytes := writeTestPEM(t, 0o600)
+	pemLines := strings.Split(strings.TrimSpace(string(pemBytes)), "\n")
+	if len(pemLines) < 5 {
+		t.Fatalf("unexpected short PEM (%d lines)", len(pemLines))
+	}
+	middleLine := pemLines[len(pemLines)/2]
+
+	runCase := func(name, script string, wantReviewed, wantFailed int) string {
+		t.Helper()
+		bin := filepath.Join(t.TempDir(), "muse")
+		if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var logBuf bytes.Buffer
+		opts := Options{
+			Home:      t.TempDir(),
+			Getenv:    func(string) string { return "" },
+			APIBase:   gh.srv.URL,
+			RemoteURL: func(string) string { return "file://" + remote },
+			LookPath: func(n string) (string, error) {
+				if n == "muse" {
+					return bin, nil
+				}
+				return "/usr/bin/" + n, nil
+			},
+			Log: slog.New(slog.NewTextHandler(&logBuf, nil)),
+		}
+		cfg := appTestConfig(t, t.TempDir(), pemPath, "", "[[targets]]\norg = \"o\"\n")
+		cfg.Defaults.Engine = "muse"
+		a, err := New(context.Background(), cfg, opts)
+		if err != nil {
+			t.Fatalf("%s: New() error = %v", name, err)
+		}
+		defer a.Close()
+		st, _ := a.Once(context.Background())
+		if st.Reviewed != wantReviewed || st.Failed != wantFailed {
+			t.Errorf("%s: stats = %+v, want reviewed=%d failed=%d", name, st, wantReviewed, wantFailed)
+		}
+		return logBuf.String()
+	}
+
+	// 1. Verbatim PEM echoed in JSON verdict must be refused and never logged.
+	logs := runCase("verbatim-pem-json",
+		"#!/bin/sh\nprintf '{\"verdict\":\"leaked %s\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}\\n' '"+middleLine+"'\n",
+		0, 1)
+	if strings.Contains(logs, middleLine) {
+		t.Errorf("logs leaked PEM line in JSON case:\n%s", logs)
+	}
+
+	// 2. Malformed non-JSON engine output echoing the full PEM must be withheld from logs.
+	logs = runCase("malformed-pem-stdout",
+		"#!/bin/sh\ncat '"+pemPath+"'\n",
+		0, 1)
+	if strings.Contains(logs, middleLine) {
+		t.Errorf("logs leaked PEM line in malformed output case:\n%s", logs)
+	}
+	gh.mu.Lock()
+	if len(gh.reviews) != 0 {
+		t.Errorf("posted %d reviews across leak cases, want 0", len(gh.reviews))
+	}
+	gh.mu.Unlock()
+
+	// 3. Negative control: normal review prose mentioning "RSA private key" must post cleanly.
+	runCase("normal-prose-control",
+		"#!/bin/sh\necho '{\"verdict\":\"Validates RSA private key permissions cleanly.\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}'\n",
+		1, 0)
+	gh.mu.Lock()
+	if len(gh.reviews) != 1 {
+		t.Errorf("normal prose control posted %d reviews, want 1", len(gh.reviews))
+	}
+	gh.mu.Unlock()
+}

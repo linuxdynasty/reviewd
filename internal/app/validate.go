@@ -96,7 +96,7 @@ func Validate(ctx context.Context, cfg *config.Config, o Options) Report {
 
 	var client *github.Client
 	if cfg.UsesGitHubApp() {
-		appAuth, err := resolveAppAuth(cfg, o)
+		appAuth, _, err := resolveAppAuth(cfg, o)
 		if err != nil {
 			r.add("GitHub App", err, "")
 			return r

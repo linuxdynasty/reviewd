@@ -59,12 +59,24 @@ func authorMatches(login, association string, rules []string) bool {
 }
 
 // parseTriggerCommand scans a PR comment body for a standalone `/reviewd` or
-// `/reviewd <sha-prefix>` line. Markdown blockquotes (`> /reviewd`) and inline
-// prose mentions do not match.
+// `/reviewd <sha-prefix>` line. Markdown blockquotes (`> /reviewd`), fenced
+// code blocks (``` / ~~~), and inline prose mentions do not match.
 func parseTriggerCommand(body string) (matched bool, shaPrefix string) {
+	var fence byte
+	var fenceLen int
 	for _, line := range strings.Split(body, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, ">") {
+		if fch, flen := fenceMarker(trimmed); flen >= 3 {
+			if fence == 0 {
+				fence, fenceLen = fch, flen
+				continue
+			}
+			if fch == fence && flen >= fenceLen && strings.TrimSpace(trimmed[flen:]) == "" {
+				fence, fenceLen = 0, 0
+				continue
+			}
+		}
+		if fence != 0 || trimmed == "" || strings.HasPrefix(trimmed, ">") {
 			continue
 		}
 		fields := strings.Fields(trimmed)
@@ -79,6 +91,21 @@ func parseTriggerCommand(body string) (matched bool, shaPrefix string) {
 		}
 	}
 	return false, ""
+}
+
+func fenceMarker(trimmed string) (byte, int) {
+	if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
+		return 0, 0
+	}
+	ch := trimmed[0]
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if ch == '`' && strings.ContainsRune(trimmed[n:], '`') {
+		return 0, 0
+	}
+	return ch, n
 }
 
 func isHexSHAPrefix(s string) bool {

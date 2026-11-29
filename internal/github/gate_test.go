@@ -3,26 +3,41 @@ package github
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func fakeResponse(status int, body string, headers map[string]string) *http.Response {
+	h := make(http.Header)
+	for k, v := range headers {
+		h.Set(k, v)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     h,
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
+
 func TestListOpenPRsAndGetPullMapAuthorAssociation(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/repos/o/r/pulls":
-			fmt.Fprint(w, `[{"number":9,"title":"t","draft":false,"author_association":"FIRST_TIME_CONTRIBUTOR","head":{"sha":"abc"},"base":{"ref":"main"},"user":{"login":"ext"}}]`)
+			return fakeResponse(200, `[{"number":9,"title":"t","draft":false,"author_association":"FIRST_TIME_CONTRIBUTOR","head":{"sha":"abc"},"base":{"ref":"main"},"user":{"login":"ext"}}]`, nil), nil
 		case "/repos/o/r/pulls/9":
-			fmt.Fprint(w, `{"number":9,"title":"t","body":"b","state":"open","author_association":"COLLABORATOR","head":{"sha":"abc","repo":{"id":1}},"base":{"sha":"def","ref":"main","repo":{"id":1}},"user":{"login":"col"}}`)
+			return fakeResponse(200, `{"number":9,"title":"t","body":"b","state":"open","author_association":"COLLABORATOR","head":{"sha":"abc","repo":{"id":1}},"base":{"sha":"def","ref":"main","repo":{"id":1}},"user":{"login":"col"}}`, nil), nil
 		default:
-			http.NotFound(w, r)
+			return fakeResponse(404, `{"message":"not found"}`, nil), nil
 		}
-	}))
-	defer srv.Close()
+	})}
 
-	c := New(srv.URL, "tok", srv.Client())
+	c := New("https://api.example.test", "tok", hc)
 	prs, err := c.ListOpenPRs(context.Background(), "o/r")
 	if err != nil || len(prs) != 1 || prs[0].AuthorAssociation != "FIRST_TIME_CONTRIBUTOR" {
 		t.Fatalf("ListOpenPRs() = %+v, %v; want AuthorAssociation=FIRST_TIME_CONTRIBUTOR", prs, err)
@@ -34,23 +49,21 @@ func TestListOpenPRsAndGetPullMapAuthorAssociation(t *testing.T) {
 }
 
 func TestListIssueCommentsPaginatesAndMapsFields(t *testing.T) {
-	var srvURL string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	const base = "https://api.example.test"
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/repos/o/r/issues/12/comments" {
-			http.NotFound(w, r)
-			return
+			return fakeResponse(404, `{"message":"not found"}`, nil), nil
 		}
 		if r.URL.Query().Get("page") == "2" {
-			fmt.Fprint(w, `[{"id":20,"body":"/reviewd","author_association":"OWNER","created_at":"2026-11-29T12:05:00Z","user":{"login":"maint"}}]`)
-			return
+			return fakeResponse(200, `[{"id":20,"body":"/reviewd","author_association":"OWNER","created_at":"2026-11-29T12:05:00Z","user":{"login":"maint"}}]`, nil), nil
 		}
-		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/issues/12/comments?page=2>; rel="next"`, srvURL))
-		fmt.Fprint(w, `[{"id":10,"body":"looks interesting","author_association":"NONE","created_at":"2026-11-29T12:00:00Z","user":{"login":"ext"}}]`)
-	}))
-	defer srv.Close()
-	srvURL = srv.URL
+		return fakeResponse(200,
+			`[{"id":10,"body":"looks interesting","author_association":"NONE","created_at":"2026-11-29T12:00:00Z","user":{"login":"ext"}}]`,
+			map[string]string{"Link": `<` + base + `/repos/o/r/issues/12/comments?page=2>; rel="next"`},
+		), nil
+	})}
 
-	c := New(srv.URL, "tok", srv.Client())
+	c := New(base, "tok", hc)
 	got, err := c.ListIssueComments(context.Background(), "o/r", 12)
 	if err != nil {
 		t.Fatalf("ListIssueComments() error = %v", err)
@@ -74,19 +87,17 @@ func TestHasActionRequiredWorkflows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Path != "/repos/o/r/actions/runs" ||
 					r.URL.Query().Get("head_sha") != "deadbeef" ||
-					r.URL.Query().Get("status") != "action_required" {
+					r.URL.Query().Get("status") != "action_required" ||
+					r.URL.Query().Get("per_page") != "1" {
 					t.Errorf("unexpected query: %s", r.URL.String())
-					http.NotFound(w, r)
-					return
+					return fakeResponse(404, `{"message":"not found"}`, nil), nil
 				}
-				w.WriteHeader(tc.status)
-				fmt.Fprint(w, tc.body)
-			}))
-			defer srv.Close()
-			c := New(srv.URL, "tok", srv.Client())
+				return fakeResponse(tc.status, tc.body, nil), nil
+			})}
+			c := New("https://api.example.test", "tok", hc)
 			got, err := c.HasActionRequiredWorkflows(context.Background(), "o/r", "deadbeef")
 			if tc.wantCode != 0 {
 				var api *APIError

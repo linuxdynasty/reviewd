@@ -58,6 +58,12 @@ type Result struct {
 	ReviewID string
 	// P0, P1 and P2 count the posted findings by severity.
 	P0, P1, P2 int
+	// MissingProof counts required proof tiers that were absent or unevidenced.
+	MissingProof int
+	// RejectedBlocking counts P0/P1 findings dropped by validation.
+	RejectedBlocking int
+	// Blocking is true when the review withholds the all-clear.
+	Blocking bool
 }
 
 // Reviewer reviews one pull request head and posts the result. It returns an
@@ -74,6 +80,7 @@ const DefaultMaxAttempts = 3
 type Poller struct {
 	Lister   PRLister
 	Checks   CheckLister
+	Statuses StatusPublisher
 	Store    Store
 	Reviewer Reviewer
 	// Rereview reviews a head even if the ledger says it was reviewed. A head
@@ -88,6 +95,12 @@ type Poller struct {
 	WaitForChecks bool
 	// WaitForChecksTimeout bounds WaitForChecks per head (zero means 30m).
 	WaitForChecksTimeout time.Duration
+	// WaitForChecksIgnore skips pending CI check runs whose names match any
+	// configured case-insensitive substring.
+	WaitForChecksIgnore []string
+	// StatusContext names the GitHub commit status context when Statuses is set.
+	// Empty defaults to "reviewd".
+	StatusContext string
 	// Now returns the current time; nil uses time.Now.
 	Now func() time.Time
 	// MaxConcurrent caps how many reviews run at once. Zero or less means 1.
@@ -107,6 +120,7 @@ type Poller struct {
 	mu           sync.Mutex
 	failures     map[string]int
 	firstPending map[string]time.Time
+	lastStatus   map[string]string
 }
 
 // Stats summarizes one polling cycle for the operator.
@@ -281,18 +295,23 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 // review runs one dispatched review and records it on success.
 func (p *Poller) review(ctx context.Context, job Job, c *cycle) {
 	pr := job.PR
+	key := headKey(job.Repo, pr)
 	log := p.log().With("repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "repush", job.Repush, "engine", job.Engine)
 	log.Info("dispatching review")
+	p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "pending", "reviewing changes", "")
 	began := time.Now()
 	res, err := p.safeReview(ctx, job)
 	if err != nil {
 		c.update(func(s *Stats) { s.Failed++ })
 		log.Error("review failed; not recorded, will retry", "error", err, "duration", time.Since(began).Round(time.Millisecond).String())
 		if !p.noteRateLimit(c, err) {
-			p.noteFailure(headKey(job.Repo, pr))
+			if n := p.noteFailure(key); n >= p.maxAttempts() {
+				p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "error", fmt.Sprintf("reviewd gave up after %d failed attempts", n), "")
+			}
 		}
 		return
 	}
+	p.publishReviewOutcome(ctx, job, res)
 	if job.Recorded {
 		// The head already has its row. Writing nothing keeps the first
 		// review as the record and the daemon's skip of this head intact. A head
@@ -365,13 +384,14 @@ func (p *Poller) failureCount(key string) int {
 	return p.failures[key]
 }
 
-func (p *Poller) noteFailure(key string) {
+func (p *Poller) noteFailure(key string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failures == nil {
 		p.failures = map[string]int{}
 	}
 	p.failures[key]++
+	return p.failures[key]
 }
 
 // forgetUnseen drops failure counts for heads that are no longer open (closed,
@@ -388,6 +408,11 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 	for k := range p.firstPending {
 		if !seen[k] {
 			delete(p.firstPending, k)
+		}
+	}
+	for k := range p.lastStatus {
+		if !seen[k] {
+			delete(p.lastStatus, k)
 		}
 	}
 }

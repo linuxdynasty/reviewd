@@ -40,7 +40,7 @@ func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr gith
 	}
 	pending := 0
 	for _, run := range runs {
-		if !strings.EqualFold(run.Status, "completed") {
+		if !strings.EqualFold(run.Status, "completed") && !p.isIgnoredCheck(run.Name) {
 			pending++
 		}
 	}
@@ -58,11 +58,26 @@ func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr gith
 			"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
 		return false
 	}
+	p.publishStatus(ctx, repo, pr.HeadSHA, key, "pending", "waiting for CI checks", "")
 	c.update(func(s *Stats) { s.WaitingForChecks++ })
 	p.log().Info("waiting for CI checks before review",
 		"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
 		"pending_checks", pending, "total_checks", len(runs), "waited", waited.Round(time.Second).String())
 	return true
+}
+
+func (p *Poller) isIgnoredCheck(name string) bool {
+	if len(p.WaitForChecksIgnore) == 0 {
+		return false
+	}
+	low := strings.ToLower(name)
+	for _, pat := range p.WaitForChecksIgnore {
+		pat = strings.TrimSpace(pat)
+		if pat != "" && strings.Contains(low, strings.ToLower(pat)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Poller) markPending(key string, now time.Time) time.Time {

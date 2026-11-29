@@ -132,9 +132,9 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		return poller.Result{}, err
 	}
 	if r.SkipIfPosted {
-		if id, ok := alreadyPosted(pk.Reviews, r.Self, pr.HeadSHA); ok {
+		if id, blocking, ok := alreadyPosted(pk.Reviews, r.Self, pr.HeadSHA); ok {
 			r.log().Info("this head already has a reviewd review; not reviewing again", "repo", job.Repo, "pr", pr.Number, "review_id", id)
-			return poller.Result{ReviewID: id}, nil
+			return poller.Result{ReviewID: id, Blocking: blocking}, nil
 		}
 	}
 
@@ -230,7 +230,15 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if res.ReactionErr != nil {
 		r.log().Warn("review posted but the thumbs-up failed", "repo", job.Repo, "pr", pr.Number, "error", res.ReactionErr)
 	}
-	return poller.Result{ReviewID: strconv.FormatInt(res.ReviewID, 10), P0: res.Counts.P0, P1: res.Counts.P1, P2: res.Counts.P2}, nil
+	return poller.Result{
+		ReviewID:         strconv.FormatInt(res.ReviewID, 10),
+		P0:               res.Counts.P0,
+		P1:               res.Counts.P1,
+		P2:               res.Counts.P2,
+		MissingProof:     res.MissingProof,
+		RejectedBlocking: res.RejectedBlocking,
+		Blocking:         res.Blocking,
+	}, nil
 }
 
 // withheldText stands in for engine text that held a credential.
@@ -275,14 +283,15 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 }
 
 // alreadyPosted finds a review by self carrying this head's marker. The marker
-// names the head, so a review on any other commit cannot match.
-func alreadyPosted(reviews []github.Review, self, head string) (id string, ok bool) {
+// names the head, so a review on any other commit cannot match. It also reports
+// whether the previously posted review recorded a blocking verdict.
+func alreadyPosted(reviews []github.Review, self, head string) (id string, blocking bool, ok bool) {
 	for _, rv := range reviews {
 		if strings.EqualFold(rv.Author, self) && strings.Contains(rv.Body, poster.Marker(head)) {
-			return strconv.FormatInt(rv.ID, 10), true
+			return strconv.FormatInt(rv.ID, 10), strings.Contains(rv.Body, "<!-- reviewd:verdict=blocking "), true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 func (r *Reviewer) log() *slog.Logger {

@@ -56,6 +56,17 @@ type Defaults struct {
 	// WaitForChecksTimeoutMinutes bounds how long reviewd waits for pending CI
 	// checks on one head before reviewing anyway.
 	WaitForChecksTimeoutMinutes int `toml:"wait_for_checks_timeout_minutes"`
+	// WaitForChecksIgnore lists case-insensitive check-run name substrings to
+	// ignore while waiting for pending CI checks, so slow non-proof tail jobs do
+	// not delay reviews.
+	WaitForChecksIgnore []string `toml:"wait_for_checks_ignore"`
+	// PublishStatus publishes a GitHub commit status ("pending", "success",
+	// "failure", "error") on each PR head so agents and branch checks can wait
+	// for reviewd instead of merging before a review lands.
+	PublishStatus bool `toml:"publish_status"`
+	// StatusContext names the GitHub commit status context published when
+	// PublishStatus is true. Default is "reviewd".
+	StatusContext string `toml:"status_context"`
 	// LoadRepoSkills lets the engine use the repository's own rules and skills
 	// (AGENTS.md, .agents/). They are copied from the base branch, never from
 	// the pull request, so an author cannot rewrite how their own change is
@@ -108,16 +119,17 @@ type Effective struct {
 
 func defaults() Config {
 	return Config{Defaults: Defaults{
-		PollSeconds:          90,
-		MaxConcurrentReviews: 1,
-		Engine:               "muse",
+		PollSeconds:                 90,
+		MaxConcurrentReviews:        1,
+		Engine:                      "muse",
 		SkipDrafts:                  true,
 		WaitForChecks:               true,
 		WaitForChecksTimeoutMinutes: 30,
+		StatusContext:               "reviewd",
 		LoadRepoSkills:              true,
-		TokenEnv:             "GH_TOKEN",
-		ReviewTimeoutMinutes: 30,
-		StateDir:             "~/.local/state/reviewd",
+		TokenEnv:                    "GH_TOKEN",
+		ReviewTimeoutMinutes:        30,
+		StateDir:                    "~/.local/state/reviewd",
 	}}
 }
 
@@ -176,6 +188,14 @@ func (c *Config) validate() error {
 	}
 	if n := c.Defaults.WaitForChecksTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
 		return fmt.Errorf("wait_for_checks_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)
+	}
+	for i, pat := range c.Defaults.WaitForChecksIgnore {
+		if strings.TrimSpace(pat) == "" {
+			return fmt.Errorf("wait_for_checks_ignore[%d] must not be empty", i)
+		}
+	}
+	if ctxName := c.Defaults.StatusContext; strings.TrimSpace(ctxName) == "" || strings.ContainsAny(ctxName, " \t\r\n") {
+		return fmt.Errorf("status_context = %q, must be non-empty without whitespace", ctxName)
 	}
 	if d := c.Defaults.StateDir; (!strings.HasPrefix(d, "~/") && !filepath.IsAbs(d)) || filepath.Clean(strings.TrimPrefix(d, "~")) == "/" || filepath.Clean(d) == "/" {
 		return fmt.Errorf("state_dir = %q, must be a dedicated directory: absolute or starting with ~/, and neither the home directory nor the root", d)

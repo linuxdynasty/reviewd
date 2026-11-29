@@ -158,12 +158,18 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		cfg: cfg, opts: o, stateDir: stateDir, client: client, ledger: led, ws: ws,
 		hb: &heartbeat{path: filepath.Join(stateDir, "status.json")},
 	}
+	var statuses poller.StatusPublisher
+	if cfg.Defaults.PublishStatus && o.DryRun == nil {
+		statuses = client
+	}
 	a.poller = &poller.Poller{
-		Lister: lister, Checks: client, Store: store, Reviewer: reviewer,
+		Lister: lister, Checks: client, Statuses: statuses, Store: store, Reviewer: reviewer,
 		Rereview:             o.Rereview,
 		SkipDrafts:           cfg.Defaults.SkipDrafts,
 		WaitForChecks:        cfg.Defaults.WaitForChecks && o.DryRun == nil && !o.Rereview,
 		WaitForChecksTimeout: time.Duration(cfg.Defaults.WaitForChecksTimeoutMinutes) * time.Minute,
+		WaitForChecksIgnore:  cfg.Defaults.WaitForChecksIgnore,
+		StatusContext:        cfg.Defaults.StatusContext,
 		MaxConcurrent:        cfg.Defaults.MaxConcurrentReviews,
 		OnCycle:              a.hb.record, Log: o.Log,
 	}

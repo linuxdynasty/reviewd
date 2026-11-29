@@ -1,339 +1,249 @@
 # reviewd
 
-A daemon that reviews GitHub pull requests the way a hostile, careful reviewer
-would. It reads the repository first, maps what a change touches, checks the
-pull request's claims against the code, and posts findings graded P0 to P3 that
-each carry the code they are about and how they were verified. Every review states
-its four counts; P0 to P2 findings are inline comments, and a P3 (which never
-blocks) is listed in the review body so it cannot open a thread that blocks a merge.
+**Self-hosted, evidence-first pull request reviews from any machine.**
 
-It watches one repository, a list of them, or a whole organization. It is one
-static binary and one TOML file, and it installs as a launchd (macOS) or systemd
-(Linux) service. There is no inbound port: it polls GitHub.
+`reviewd` is a single static Go binary that watches your GitHub repositories, checks out each pull request into a throwaway worktree, and runs an adversarial code review using the AI CLI you already pay for. It polls GitHub over outbound HTTPS: no webhook server, no public port, and no SaaS intermediary reading your source code.
 
-## How a review works
+[Why reviewd](#why-reviewd) · [How it works](#how-it-works-today) · [Run anywhere](#run-it-on-any-machine) · [GitHub App bot](#authentication-pat-or-dedicated-github-bot) · [OSS PR gate](#control-when-reviewd-runs-on-external-prs) · [Engines](#supported-engines) · [Commands](#commands) · [Security](#security-model)
 
-1. Every `poll_seconds` seconds reviewd lists the open pull
-   requests of its targets and skips heads it has already reviewed (a SQLite
-   ledger keyed by repo, PR, and head commit).
-2. For a new head it checks out the pull request into a throwaway worktree and
-   collects a packet: the description, diff, CI results, earlier review
-   threads, and `proof.md` — the proof requirements reviewd itself computed
-   from the changed paths (which surfaces owe focused tests, race, live
-   database, contention, producer-to-consumer, scaled, contract, or
-   flow-diagram proof), with the CI checks on the head that could evidence
-   each one and the gaps where none match. reviewd fetches all of it, so the
-   engine needs no GitHub token.
-3. It builds a prompt from the embedded method (learn the repo, bind the packet,
-   trace the change through its callers, choose a proof tier, five passes,
-   adversarial probes, a hostile read, failure classes, security checks, severity
-   rules, evidence rules, output contract) and the repository's own rules from
-   the **base branch**. The same method is what the `hostile-review` skill
-   teaches (see below).
-4. It runs the engine (Muse by default) with its file-write tool off and its shell
-   sandboxed (the shell can still write the workspace and `/tmp`), with its answer shaped by a
-   JSON schema.
-5. It validates every finding. One is posted only if it is complete, its path is
-   inside the checkout, and its quoted code is really near the cited line in the
-   reviewed commit (read from git, not from the working tree the engine can write;
-   a changed working tree is logged as a warning).
-   Findings that fail are dropped, and a dropped P0 or P1 withholds the all-clear.
-   It also holds the report to `proof.md`: the engine must account for every
-   computed requirement with an evidenced proof row, and a row that is absent,
-   `missing`, `skipped` (a skipped live test counts as missing), or given
-   without evidence is listed as missing required proof and withholds the
-   all-clear — the engine judges the evidence, but it does not choose whether
-   a tier applies, and it cannot defer one away. A finding whose subject is
-   prose itself (wording, typography, documentation drift) on a Markdown file
-   is downgraded to P3 in validation; a Markdown-anchored claim about code,
-   performance, or a gate keeps its grade.
-6. It posts one `COMMENT` review (never an approval or a request for changes), and
-   adds a thumbs-up when nothing blocking was found and no required proof is
-   missing. An engine quota or rate-limit failure is transient: it backs off
-   (until the reset the provider states, when it states one) and does not
-   count toward giving up on a head.
-7. Only then does it record the review. A failed review is never recorded, so the
-   next cycle retries it, up to `3` attempts per head.
+---
 
-## Set up a machine
+## Why reviewd
 
-```sh
-go build -o reviewd ./cmd/reviewd          # or download a release build
-mkdir -p ~/.config/reviewd
-cp reviewd.example.toml ~/.config/reviewd/config.toml   # then edit it
+Most automated PR reviewers fail in predictable ways: they skim a raw diff without reading callers, take the PR description at face value, invent line numbers, or flood conversations with nitpick threads that block merge. Hosted review bots add another catch: granting a third-party service access to your private repositories and locking you into one vendor's model and billing meter.
 
-muse login                                  # once per machine; prints a URL to approve in any browser
-# Authenticate with a GitHub App (recommended, see below) or a PAT file:
-printf '%s' "$TOKEN" > ~/.config/reviewd/token && chmod 600 ~/.config/reviewd/token
-# set token_file = "~/.config/reviewd/token" in the config
+`reviewd` is built around a different contract:
 
-reviewd validate                            # credentials, git, rg, engine, state dir, targets
-reviewd once --repo owner/name --pr 123 --dry-run   # a real review, printed and not posted
-reviewd install-service                     # launchd on macOS, systemd user unit on Linux
+- **Reads the codebase before judging the diff.** For every new head commit, `reviewd` checks out the PR into an isolated worktree, loads your repository's own rules (`AGENTS.md`, `.agents/`) from the **base branch**, and hands the engine the diff alongside CI status and prior review threads.
+- **Proof requirements the model cannot waive.** `reviewd` computes `proof.md` directly from the changed paths, listing which surfaces owe focused tests, race runs, live database checks, contention proofs, producer-to-consumer traces, scaled runs, contract checks, or flow diagrams. The engine judges the evidence, not whether a requirement applies; missing or skipped proof withholds the all-clear automatically.
+- **Every finding is verified against git.** Before posting, `reviewd` checks each finding's file path and quoted code against the reviewed commit in git (never the mutable working tree). Broken citations are dropped, and a dropped P0 or P1 withholds the all-clear.
+- **Blocking signal without nitpick noise.** Every review reports exact counts for `P0` through `P3`. `P0`–`P2` findings post as inline threads; `P3` notes stay in the review body so non-blocking suggestions never trip `required_review_thread_resolution`.
+- **Dedicated GitHub bot, zero inbound ports.** Run it on a laptop, a Mac mini, a home server, or a cloud VM. Authenticate with a fine-grained PAT to start fast, or register a self-hosted GitHub App for a `<slug>[bot]` identity, 1-hour owner-scoped tokens, and ruleset `integration_id` pinning.
+- **Credit protection for public repositories.** Keep `reviewd` as a required check on every PR while holding outside contributors at `pending` until a maintainer approves GitHub Actions workflows or comments `/reviewd`.
+- **Bring your own engine.** Run `muse`, `codex`, `claude`, `opencode`, `cursor`, or `pi` (plus built-in `echo` for testing) with per-repository overrides, and install the exact same review method locally as an interactive `hostile-review` skill.
+
+---
+
+## How it works today
+
+```mermaid
+flowchart LR
+    A["Poll & gate"] --> B["Worktree & packet"]
+    B --> C["Sandboxed engine"]
+    C --> D["Git & proof check"]
+    D --> E["Review & status"]
 ```
 
-`git` and `rg` must be on `PATH` where the engine runs. `install-service` writes
-their directories into the unit, because a service starts with a minimal `PATH`.
-On a headless Linux host also run `loginctl enable-linger $USER` once.
+1. **Poll and deduplicate.** Every `poll_seconds` seconds, `reviewd` lists open pull requests across its configured targets and skips any `(repo, pr, head_sha)` already recorded in its local SQLite ledger.
+2. **Wait for workflows, CI, and maintainer triggers.** Drafts are skipped when `skip_drafts = true`. With `wait_for_checks = true`, PRs whose GitHub Actions workflows await "Approve and run" (`action_required`) hold indefinitely at `pending`, and running CI checks finish before the review starts so live and race jobs are visible in the packet. PRs from authors outside `auto_review_authors` hold at zero model cost until triggered.
+3. **Assemble the review packet.** `reviewd` checks out the head commit into a fresh worktree and collects the PR description, diff, CI check results, prior review threads, and `proof.md` (computed proof tiers matched against CI checks on that head). Because `reviewd` fetches everything upfront, the engine never receives a GitHub credential.
+4. **Run the engine under strict boundaries.** `reviewd` builds a prompt combining its embedded review method (repo orientation, caller tracing, five review passes, adversarial probes, hostile read, failure classes, security and severity rules) with repository rules copied from the default **base branch**. The engine runs read-only where supported, in its own process group, with a stripped environment allowlist and schema-checked output.
+5. **Validate findings and proof.** A finding posts only if it is complete, points inside the checkout, and quotes code that matches near the cited line in git. Markdown prose-only findings downgrade to `P3` (code, performance, and gate claims anchored in Markdown keep their grade). Every requirement in `proof.md` must have an evidenced proof row; absent, `missing`, or `skipped` rows withhold the all-clear. Before anything hits GitHub, unsafe Markdown/HTML is defused, secret-shaped strings are redacted, and any output containing the GitHub token is refused outright.
+6. **Post once, then record.** `reviewd` posts a single `COMMENT` review (never `APPROVE` or `REQUEST_CHANGES`), adds a thumbs-up reaction when clean, and updates the commit status (`pending`, `success`, `failure`, or `error`). Quota and rate-limit failures back off until the provider's reset window without burning attempts; other failures retry up to 3 times per head before recording a give-up.
 
-## GitHub App authentication (recommended)
+---
 
-Running reviewd as your own self-hosted GitHub App gives reviews a dedicated bot
-identity (`<app-slug>[bot]`), short-lived 1-hour installation tokens scoped per
-owner, and lets branch rulesets pin required status checks to the App's
-`integration_id`.
+## Run it on any machine
 
-1. **Create a GitHub App** in GitHub Settings → Developer settings → GitHub Apps
-   (or under your organization's Settings → Developer settings → GitHub Apps):
-   - **Webhook**: uncheck **Active** (`reviewd` polls GitHub; no inbound port is
-     needed).
+Because `reviewd` polls GitHub over outbound HTTPS and stores its state in a local SQLite file (`~/.local/state/reviewd`), it runs anywhere you have `git`, `rg`, and your engine CLI: a laptop during work hours, an always-on Mac mini, a home Linux box, or a small VM. No domain name, TLS certificate, reverse proxy, or open firewall port is needed.
+
+### Quickstart
+
+```sh
+# 1. Build (or download a release binary)
+go build -o reviewd ./cmd/reviewd
+
+# 2. Create your config
+mkdir -p ~/.config/reviewd
+cp reviewd.example.toml ~/.config/reviewd/config.toml   # edit targets, engine, and auth
+
+# 3. Sign in to your engine CLI once on this machine (example: Muse)
+muse login
+
+# 4. Configure auth: GitHub App (recommended, below) or a fine-grained PAT file
+printf '%s' "$TOKEN" > ~/.config/reviewd/token && chmod 600 ~/.config/reviewd/token
+
+# 5. Verify credentials, binaries, targets, and run one dry-run review
+reviewd validate
+reviewd once --repo owner/name --pr 123 --dry-run
+
+# 6. Install as a background service (launchd on macOS, systemd user unit on Linux)
+reviewd install-service
+```
+
+`install-service` writes the directories of `git`, `rg`, and every configured engine binary into the generated `launchd` plist or `systemd` unit so the service does not depend on an interactive shell `PATH`. On a headless Linux host, run `loginctl enable-linger $USER` once so the user unit starts at boot and survives logout.
+
+---
+
+## Authentication: PAT or dedicated GitHub bot
+
+`reviewd` supports two authentication modes. A fine-grained PAT gets you running in minutes; a self-hosted GitHub App turns `reviewd` into a dedicated bot account under your full control.
+
+| Capability | Fine-grained PAT | Self-hosted GitHub App (recommended) |
+|---|---|---|
+| Reviewer identity | Your personal user (or a machine user) | Dedicated `<app-slug>[bot]` identity |
+| Token lifetime | Long-lived until rotated | Short-lived 1-hour installation tokens, minted on demand |
+| Scope isolation | All repos granted to the PAT | Scoped per target owner; tokens minted only for owners in `[[targets]]` |
+| Ruleset source pinning | Any check using the same context name | Pin required `reviewd` check to the App's `integration_id` |
+| Works across personal + orgs | Separate PATs or broad classic token | One App installed across your personal account and multiple orgs |
+
+### Set up a self-hosted GitHub App
+
+1. **Create the App** in GitHub **Settings → Developer settings → GitHub Apps** (or under your organization's Settings):
+   - **Webhook**: uncheck **Active**. `reviewd` polls GitHub and needs no webhook URL or secret.
    - **Repository permissions**:
-     - **Actions**: Read-only (optional; lets `wait_for_checks` hold external PRs whose workflows await "Approve and run")
-     - **Checks**: Read-only
-     - **Commit statuses**: Read and write
-     - **Contents**: Read-only
-     - **Issues**: Read and write (optional; read is used for `/reviewd` comment triggers, write for thumbs-up reactions on clean reviews)
-     - **Metadata**: Read-only (mandatory)
-     - **Pull requests**: Read and write
+
+     | Permission | Access | Why |
+     |---|---|---|
+     | **Metadata** | Read-only | Mandatory for GitHub Apps |
+     | **Contents** | Read-only | Clone repositories and read base-branch rules |
+     | **Pull requests** | Read and write | List PRs, read diffs/threads, post `COMMENT` reviews |
+     | **Checks** | Read-only | Read CI check runs for `wait_for_checks` and `proof.md` |
+     | **Commit statuses** | Read and write | Publish `pending` / `success` / `failure` / `error` status checks |
+     | **Actions** | Read-only | Optional; lets `wait_for_checks` hold external PRs awaiting "Approve and run" |
+     | **Issues** | Read and write | Optional; read `/reviewd` comment triggers, add thumbs-up reactions on clean reviews |
+
    - **Where can this GitHub App be installed?**
-     - Choose **Only on this account** (private) if you only watch one personal
-       account or one organization.
-     - Choose **Any account** (public) if one self-hosted App needs to watch
-       both your personal account and one or more organizations. Even when the
-       App is public, `[[targets]]` in `config.toml` is always an explicit
-       allowlist: `reviewd` only requests installation tokens for owners listed
-       in `[[targets]]`, and never scans, clones, or spends AI credits on
-       third-party installations.
-2. **Generate a private key** on the App's settings page, save the `.pem` file,
-   and restrict its permissions:
+     - Choose **Only on this account** (private) when watching one personal account or one organization.
+     - Choose **Any account** (public) when one self-hosted App needs to watch both your personal account and one or more organizations. Even when public, `[[targets]]` in `config.toml` is a strict allowlist: `reviewd` only requests installation tokens for owners listed in `[[targets]]` and never scans, clones, or spends model credits on third-party installations.
+
+2. **Generate a private key** on the App's settings page and lock down file permissions:
+
    ```sh
    mv ~/Downloads/*.private-key.pem ~/.config/reviewd/app.pem
    chmod 600 ~/.config/reviewd/app.pem
    ```
-3. **Install the App** on each organization or personal account listed in
-   `[[targets]]` (granting either all repositories or selected repositories).
-4. **Configure `config.toml`** under `[defaults]`:
+
+3. **Install the App** on each personal account or organization you list in `[[targets]]` (all repositories or selected repositories).
+
+4. **Point `config.toml` at the App** under `[defaults]` and validate:
+
    ```toml
+   [defaults]
    github_app_id = 123456
    github_app_private_key_file = "~/.config/reviewd/app.pem"
    # Optional: verify the App slug or "<slug>[bot]" at startup.
    # github_user = "your-app-slug[bot]"
    ```
-   Run `reviewd validate` to verify `.pem` permissions (`0600`), the App JWT
-   (`GET /app`), every configured target owner's installation, and repository
-   discovery.
 
-### Enforcing reviews with a GitHub ruleset
+   `reviewd validate` checks `0600` key permissions, signs an RS256 JWT against `GET /app`, verifies an active installation for every configured target owner, and tests repository discovery.
 
-To prevent pull requests from merging before `reviewd` finishes or while
-blocking review threads remain open:
+### Enforce reviews with a GitHub Ruleset
 
-1. Enable commit status publishing under `[defaults]`:
-   ```toml
-   publish_status = true
-   status_context = "reviewd"
-   ```
-2. In your repository or organization **Rules → Rulesets**, add:
-   - **Require status checks to pass**: add the `reviewd` context and pin its
-     expected source to your GitHub App (its `integration_id`), so no other
-     actor can spoof the status.
-   - **Require conversation resolution before merging**
-     (`required_review_thread_resolution`), so inline P0–P2 findings must be
-     addressed and resolved before merge (P3 notes stay in the review body and
-     never open blocking threads).
-
-### Controlling when reviewd runs on external PRs
-
-Every pull request still goes through the required `reviewd` check, while you
-control when credits are spent on outside contributors:
+Pair GitHub App auth with a repository or organization ruleset so PRs cannot merge ahead of a review or with unresolved blocking findings:
 
 ```toml
 [defaults]
-# Authors who auto-review on push (logins or @owner / @member / @collaborator).
-# Omit to auto-review every PR; set [] to require a trigger on every PR.
+publish_status = true
+status_context = "reviewd"
+```
+
+In GitHub **Settings → Rules → Rulesets**:
+
+1. Enable **Require status checks to pass**, add the `reviewd` context, and pin its expected source to your GitHub App (`integration_id`) so no other token or workflow can spoof a green status.
+2. Enable **Require conversation resolution before merging** (`required_review_thread_resolution`). Because `P0`–`P2` findings post inline and `P3` notes stay in the review body, only blocking findings open merge-blocking threads.
+
+### Using a fine-grained PAT instead
+
+When `github_app_id` is unset, `reviewd` uses `token_env` (default `GH_TOKEN`) when set, or `token_file` (`chmod 600`, preferred for background services because `launchd`/`systemd` units do not inherit your shell and process environments can be visible to sibling processes). Grant the PAT only the repositories you watch and the same minimum permissions listed above; do not reuse a broad `gh auth login` token. Set `github_user` to the token's login (`reviewd` refuses to start if the token belongs to a different account).
+
+---
+
+## Control when reviewd runs on external PRs
+
+Open-source repositories have a tension: every PR should pass through `reviewd` before merge, yet letting any drive-by PR trigger an automatic review burns model credits on spam or untrusted forks. `reviewd` resolves both at once:
+
+```toml
+[defaults]
+# Authors who auto-review on push: GitHub logins or @owner / @member / @collaborator.
+# Omit to auto-review every PR; set [] to require a maintainer trigger on every PR.
 auto_review_authors = ["@owner", "@member", "@collaborator"]
-# "comment" = outside authors always wait for `/reviewd`
-# "ci_or_comment" = run after workflow approval + CI completes, or `/reviewd` when no CI exists
+
+# How PRs from authors outside auto_review_authors are triggered:
+#   "comment"       — always wait for a maintainer `/reviewd` (or `/reviewd <sha7>`) comment
+#   "ci_or_comment" — run once workflow approval + non-ignored CI checks finish,
+#                     falling back to `/reviewd` when no CI checks exist
 external_pr_trigger = "comment"
+
+# Who may issue `/reviewd` triggers (default: @owner, @member, @collaborator).
 trigger_authors = ["@owner", "@member", "@collaborator"]
 
+# Per-repository override for trusted outside contributors or collaborators:
 [[targets]]
 repo = "your-user/your-repo"
 auto_review_authors = ["@owner", "@member", "@collaborator", "trusted-contributor"]
 ```
 
-- While `wait_for_checks = true`, any PR whose GitHub Actions workflows are
-  paused in `action_required` ("Approve and run") is held at `pending`
-  (`waiting for workflow approval`) without timing out.
-- Gated PRs outside `auto_review_authors` hold at `pending`
-  (`awaiting maintainer: comment /reviewd <sha7>`) at zero token cost until an
-  authorized user comments `/reviewd` (or `/reviewd <sha7>`). Each approval is
-  bound to that exact head commit in the SQLite ledger so later pushes require
-  a fresh trigger.
+- **Respects GitHub's "Approve and run" gate.** When `wait_for_checks = true`, any PR with workflows paused in `action_required` holds indefinitely at `pending` (`waiting for workflow approval`) without timing out.
+- **Zero token cost while gated.** PRs outside `auto_review_authors` hold at `pending` (`awaiting maintainer: comment /reviewd <sha7>`) until an authorized maintainer comments `/reviewd` or `/reviewd <sha7>` (blockquotes and fenced code blocks are ignored).
+- **Commit-pinned approvals.** Each trigger is recorded against the exact head SHA in SQLite (`trigger_approvals`), so a subsequent force-push or follow-up commit from an external author requires a fresh trigger.
+
+---
 
 ## Supported engines
 
-Set `engine` under `[defaults]` or override it per `[[targets]]`:
+Set `engine` (and optional `model`) under `[defaults]` or override them per `[[targets]]`:
 
-| Engine | CLI | Read-only / sandbox | JSON schema |
+| Engine | CLI | Read-only & sandbox posture | Structured output |
 |---|---|---|---|
-| `muse` (default) | `muse exec` | `--disable-write`, restricted sandbox network | `--output-schema` |
+| `muse` *(default)* | `muse exec` | `--disable-write`, `--sandbox-network restricted` | `--output-schema` |
 | `codex` | `codex exec` | `--sandbox read-only`, `--ephemeral` | `--output-schema` + `-o` |
-| `claude` | `claude --print` | `--permission-mode plan`; write/web denied; shell (`Bash`) disabled unless `run_checks = true` on a non-fork PR | `--json-schema` + `--output-format json` |
-| `opencode` | `opencode run` | `--standalone` with temp read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
+| `claude` | `claude --print` | `--permission-mode plan`; write/web tools denied; `Bash` disabled unless `run_checks = true` on a non-fork PR | `--json-schema` + `--output-format json` |
+| `opencode` | `opencode run` | `--standalone` with generated read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
 | `cursor` | `cursor-agent` (or `agent`) | `--mode plan --sandbox enabled` | `--output-format json` + `reviewd` validator |
 | `pi` | `pi -p` | `--no-session --tools read,grep,find,ls` (adds `bash` only when `run_checks = true` on a non-fork PR) | `reviewd` validator |
-| `echo` | built-in | no subprocess (placeholder report for testing) | built-in |
+| `echo` | built-in | No subprocess; emits a placeholder report for setup testing | built-in |
 
-Every engine runs in its own process group (killed on timeout), caps stdout at 1 MiB, and receives only POSIX/XDG variables plus its own CLI/provider prefix (for multi-provider CLIs `opencode` and `pi`, only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed).
+Every external engine runs in its own process group (killed on timeout), caps stdout at 1 MiB, receives prompts via stdin or a `0600` temp file (never in command-line arguments), and inherits only POSIX/XDG variables plus its own CLI/provider prefix. For multi-provider CLIs (`opencode` and `pi`), only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed.
+
+---
+
+## Interactive reviews: `hostile-review` skill
+
+The exact review method the daemon sends to its engine is also packaged for interactive use before you push a branch: a `hostile-review` skill and a read-only `hostile-reviewer` subagent.
+
+```sh
+reviewd install-skill                # installs into ~/.claude/skills and ~/.claude/agents
+reviewd install-skill --repo .       # or into a repository's .agents/skills and .agents/agents
+```
+
+The skill reads a project's own rules and review skills first and applies them above the baseline, while keeping a short floor non-negotiable (no edits to code or PR while reviewing, untrusted text stays untrusted, no approval from intent). `install-skill` checks every destination before writing, refuses symlinks and unmanaged files unless `--force` is passed, and supports `--dry-run` and `--no-agent`.
+
+Both the daemon and the skill compile from `internal/prompt/modules/core`. Content-hash and semantic tests fail if a method section is weakened or edited accidentally; intentional updates re-record the floor with `go test ./internal/prompt ./internal/skill -update-method-floor` and regenerate this repo's copy via `reviewd install-skill --repo .`.
+
+---
 
 ## Commands
 
-| Command | What it does |
+Every command accepts `--config` (default: `$REVIEWD_CONFIG`, then `~/.config/reviewd/config.toml`). Exit codes are `0` (success), `1` (work failed), and `2` (bad usage or config).
+
+| Command | Purpose |
 |---|---|
-| `daemon` | Poll until stopped. One daemon per state directory. |
-| `once` | One cycle. `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (post a fresh review on heads that already have one, and leave the ledger alone for a head that has a row, while a head with no row gets one; stop the daemon first, since `once` takes the state lock). |
-| `validate` | Check this machine can run the config. Exit 1 on any failure. |
-| `status` | Running or not, last cycle, reviews recorded. Reads files only. |
-| `migrate-ledger` | Import the old daemon's `reviewed.tsv`: `--from file --repo owner/name`. |
-| `install-service` / `uninstall-service` | Manage the background service. `--dry-run` prints without changing anything. |
-| `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent. `--repo DIR` (an existing repository: `.agents/skills`, `.agents/agents`), or `--skills-dir` / `--agents-dir` (default `~/.claude/skills` and `~/.claude/agents`), `--no-agent`, `--force`, `--dry-run`. |
+| `daemon` | Poll continuously until stopped. Enforces one daemon per `state_dir`. |
+| `once` | Run one cycle. Flags: `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (re-reviews an already recorded head without overwriting its existing ledger row; stop the daemon first because `once` acquires the state lock). |
+| `validate` | Check config syntax, credentials, `git`, `rg`, engine binaries, `state_dir`, and target discovery. |
+| `status` | Report daemon liveness, last cycle, and recorded reviews (read-only). |
+| `migrate-ledger` | Import an older `reviewed.tsv` ledger: `--from file --repo owner/name`. |
+| `install-service` / `uninstall-service` | Install or remove the `launchd` (macOS) or `systemd` user unit (Linux). Supports `--dry-run`. |
+| `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent (`--repo`, `--skills-dir`, `--agents-dir`, `--no-agent`, `--force`, `--dry-run`). |
 
-Exit codes: `0` success, `1` the work failed, `2` bad usage or configuration.
-A flag that takes a value must be given one: an empty value, or a value that
-starts with a dash, is a usage error, and so is a stray word after the flags.
+See [`reviewd.example.toml`](reviewd.example.toml) for every configuration key. Unknown keys are rejected at load time so a typo cannot silently widen what gets reviewed.
 
-`install-skill` never deletes a file it did not generate, never follows or
-replaces a symlink, and checks everything before it changes anything.
-`--dry-run` prints what would be written and changes nothing. Without `--force`
-it refuses a skill, a file inside it, or an agent that carries no `reviewd`
-marker. With `--force` it replaces only the files it ships, and still refuses a
-symlink or a directory in the way.
-Every command takes `--config`; the default is `$REVIEWD_CONFIG`, then
-`~/.config/reviewd/config.toml`.
-
-## The hostile-review skill and reviewer agent
-
-The method the daemon sends to its engine is also packaged for interactive use,
-in any project: a `hostile-review` skill and a read-only `hostile-reviewer` agent.
-Install them once per machine with `reviewd install-skill`.
-
-The skill learns a project's own rules and review skills first and applies them
-on top of the baseline method. The project wins where it speaks, except for a
-short list of rules that never bend (no changes to the code or pull request
-while reviewing, untrusted text stays untrusted, no approval from intent). Run
-the final review before a PR in a fresh context with the `hostile-reviewer` agent.
-
-The method text lives in `internal/prompt/modules/core` and is copied verbatim
-into the skill, so the daemon and the skill cannot drift. Tests fail if a section
-of the method is deleted or gutted, if a severity or a "must" or "never" changes,
-if a pinned rule is reworded, or if the wording of any method file changes (a content hash). The hash is a
-tripwire for review: it makes an edit to the method a visible diff in `testdata`,
-and it cannot tell a weakening from a clarification, so a person still has to
-read that diff. It ignores letter case, emphasis and code ticks, and it covers
-the Markdown files only; the few sentences that live in Go source are guarded by
-tests that pin their meaning. Changing the method on
-purpose means re-recording with
-`go test ./internal/prompt ./internal/skill -update-method-floor` and
-regenerating this repository's copy with `reviewd install-skill --repo .`.
-
-## Configuration
-
-See [`reviewd.example.toml`](reviewd.example.toml); every key is documented there
-and a test keeps it loadable. Unknown keys are an error, and the token never goes
-in the file.
+---
 
 ## Security model
 
-Pull request text and code are untrusted input to the engine, which has a shell.
+Pull request text, comments, and diffs are untrusted input to an engine that may have a shell. `reviewd` layers defenses and documents where each boundary stops:
 
-- **The engine is not given a GitHub credential.** Its environment is an allowlist
-  (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
-  Its shell can still read files your user can read, including `token_file` and
-  `github_app_private_key_file`; see the first known limit.
-- **Repository rules come from the base branch, and only the default branch.**
-  With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
-  commit into the workspace root and the engine runs trusted there. The pull
-  request's code sits one level down, in `repo/`, and is read as data. A pull
-  request stacked on another branch gets no repository rules, and its review says so.
-- **Engine output is untrusted.** It is parsed strictly (one report, or several complete reports in a row, of which the last is used; any other text is an error) and every finding is checked
-  against the reviewed commit. Before posting, control characters, `@mentions`, images,
-  links (inline and reference-style), math, code fences, HTML entities and HTML tag
-  openers are defused and secret-shaped strings are redacted. A review that contains
-  the GitHub token is refused outright and not posted. The check looks for any run of
-  eight letters or digits of the token that are not part of its fixed prefix, in its raw,
-  base64, hex or percent-encoded form, after decoding HTML entities and JSON escapes
-  and folding Unicode compatibility forms (fullwidth and mathematical letters), so
-  pieces posted in any order, or hidden behind markup, are found. It runs on the text
-  of each field and on the review as rendered. A private-key block is redacted through
-  its END marker. This is a backstop, not a boundary: see the first known limit.
-- **Every log record is checked too.** The app's logger withholds any value that holds
-  the token, whichever code logged it. The engine's shell can read the token file, and
-  the paths, errors and findings it controls reach the log.
-- **The model's shell runs with `--sandbox-network restricted`** and does not load
-  your personal rules and skills, only the repository's. Muse's default network mode
-  is an open proxy: a probe through it reached the internet and a listener on the
-  host, so the flag matters.
-- **The token** reaches git only through its environment and is scoped to the https
-  host being fetched. It is never sent to another host or scheme, and is redacted
-  from errors and logs, including any message that still holds a form of it. git
-  ignores the host's global config and runs no hooks.
-- **Muse's own sandbox stays on**: its shell can write only to the workspace and
-  `/tmp`. The engine's process group is killed when the review ends, but a process
-  that starts its own session (`setsid`) can outlive it.
-- **Reviews post as `COMMENT` only**, each carrying a hidden marker for its head, so
-  a head that already has a review is not reviewed again after a ledger failure.
+- **No GitHub credentials in the engine environment.** `reviewd` fetches the packet and posts reviews itself. Engine subprocesses get a strict environment allowlist; git receives tokens only via host-scoped env vars, ignores host global config, and runs no hooks.
+- **Base-branch rule isolation.** With `load_repo_skills = true`, `AGENTS.md` and `.agents/` are copied from the default base branch into the workspace root while the PR checkout sits under `repo/` as data. PRs stacked on non-default branches load no repository rules and note that in the review.
+- **Strict output parsing, defusal, and redaction.** Engine output must parse cleanly into complete report objects; findings are verified against git. Before posting, control characters, `@mentions`, images, links, math, code fences, HTML entities, and tag openers are defused, private-key blocks are redacted through their `END` marker, and any output or log record containing an 8+ character non-prefix run of the active GitHub token (raw, base64, hex, percent-encoded, HTML/JSON-escaped, or Unicode-folded) is withheld.
+- **Engine sandboxing and network restriction.** Muse runs with `--disable-write` and `--sandbox-network restricted` (its default network mode is an open proxy, so the flag is mandatory) and skips personal user rules. Codex runs with `--sandbox read-only --ephemeral`, Cursor runs with `--mode plan --sandbox enabled`, and Claude, OpenCode, and Pi disable shell tools unless `run_checks = true` on a non-fork PR. Process groups are killed on timeout, though a child that calls `setsid` can outlive its group.
+- **Comment-only posting with head markers.** `reviewd` posts `COMMENT` reviews carrying a hidden head-SHA marker so a head is not double-reviewed even after a ledger failure.
 
-Known limits, so you can decide how to run it:
+### Known limits
 
-- **The token check is a backstop, not a boundary.** The engine's shell can read the
-  token and rewrite it before it is posted. ROT13, base32, base85, decimal or binary
-  bytes, a letter between every few characters, pieces under eight characters in
-  neither reading order nor its reverse, and many other forms are not recognised, and
-  no matching scheme can recognise all of them. A prompt-injected engine only has to
-  follow an instruction to use one. What holds is limiting what a leaked token can do
-  and who can reach it. Use a fine-grained token limited to the repositories you
-  review, with only the permissions reviewd needs (pull requests: read and write,
-  contents: read). Do not reuse the token `gh auth login` stores; it usually carries
-  broad scopes. Run the engine as an operating-system user that cannot read the token.
-  On macOS an outer `sandbox-exec` around Muse does not work, because Muse's own
-  sandbox cannot start inside another one.
-- The engine's shell can read what your user can read, including `token_file`,
-  `github_app_private_key_file`, and the other repositories' clones in the state directory. The posting guard stops the
-  token leaving in a review, but it cannot stop a model reading a private file and
-  paraphrasing it. If you watch repositories with different trust levels, run one
-  reviewd per level, each as its own user.
-- **`run_checks` runs the pull request's code.** It is off by default. When it is on,
-  the engine runs the change's own tests and build inside Muse's sandbox, which stops
-  writes outside the workspace and `/tmp` and (with the restricted network) stops
-  anything leaving the host, but does not stop reads: that code can read any file
-  your user can, including `token_file` and your SSH keys. Turn it on only for
-  repositories whose authors you trust. It never applies to a pull request from a
-  fork (anyone can open one): that review is told not to run the code and says why.
-  A branch in the repository itself is run, so anyone with write access can run
-  code on this host through a pull request. Off means the prompt tells the model not to run the change's code; the
-  shell is still there, so what holds is the sandbox and the closed network, not the
-  prompt.
-- Cleanup is best effort. A directory that an ACL forbids deleting, or one nested
-  past the path limit, cannot be removed: `Sweep` moves it to `work/quarantine-*`,
-  logs a warning, and retries on each start, so it stays until you remove it by
-  hand. Build output and caches go in a `scratch/` directory that reviewd creates
-  inside each review's workspace, so it is removed with the workspace, and by
-  the sweep at the next start if the review was killed. A process that writes
-  under `/tmp` on its own is not tracked. The
-  report of what the engine changed in `repo/` does not list writes inside a
-  nested repository (a gitlink), because looking there would run its configuration.
-- Prefer `token_file` over the environment variable for a daemon. A process
-  environment is readable by other processes of the same user on some systems.
-- Muse's sandbox scope was not tested beyond what is listed here, and `govulncheck`
-  was not run.
-
-## Status
-
-Built and tested: config, target resolution, GitHub client, ledger, polling with
-a concurrency cap and give-up rule, workspaces, packets, prompts, the Muse and echo
-engines, finding validation, posting, `daemon`/`once`/`validate`/`status`/
-`migrate-ledger`, and the launchd/systemd units. Every package was mutation-tested.
-
-Not done: a side-by-side comparison with the old Eshu daemon on real pull
-requests, a live post to GitHub, and a start of the systemd unit on a real Linux host.
+- **The token filter is a backstop, not a security boundary.** Any engine with a shell can read files readable by the OS user running `reviewd` (including `token_file`, `github_app_private_key_file`, SSH keys, and sibling repository clones in `state_dir`), and a prompt-injected model could encode or paraphrase a secret in a way no pattern matcher can catch. Limit blast radius at the OS and GitHub layers: use a GitHub App (or minimum-scope fine-grained PAT), isolate different trust tiers under separate OS users, and remember that on macOS an outer `sandbox-exec` around Muse does not work because Muse's own sandbox cannot nest inside one.
+- **`run_checks` executes PR code.** It is `false` by default and never runs on pull requests from forks. On same-repo branches, enabling `run_checks` lets anyone with write access run tests and builds inside the engine's sandbox (which restricts writes and network where supported, but not file reads under your OS user). Enable it only on repositories whose writers you trust.
+- **Workspace cleanup is best effort.** Unremovable directories (ACL restrictions or path limits) are quarantined under `work/quarantine-*` and retried on restart; build outputs go in workspace `scratch/`, while anything a subprocess writes directly to `/tmp` is untracked. Writes inside nested gitlinks are not inspected so their git config is never executed.
+- **Scope of verification.** Third-party engine sandboxes are relied on as documented by each CLI vendor and were not audited beyond the checks above; `govulncheck` is not part of the default test command.

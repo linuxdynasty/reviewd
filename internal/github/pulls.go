@@ -111,7 +111,7 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if _, err := c.get(ctx, c.pullURL(repo, number, ""), &raw); err != nil {
+	if _, err := c.getFor(ctx, ownerOf(repo), c.pullURL(repo, number, ""), &raw); err != nil {
 		return PullDetail{}, err
 	}
 	// Repository ids, not names: a name can be renamed, differ only in case, or
@@ -132,7 +132,7 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 // above its size limit; that surfaces as an *APIError, and ListFiles still
 // works for those.
 func (c *Client) GetDiff(ctx context.Context, repo string, number int) (string, error) {
-	body, _, err := c.do(ctx, "GET", c.pullURL(repo, number, ""), "application/vnd.github.diff", nil)
+	body, _, err := c.do(ctx, ownerOf(repo), "GET", c.pullURL(repo, number, ""), "application/vnd.github.diff", nil)
 	if err != nil {
 		return "", err
 	}
@@ -148,7 +148,7 @@ func (c *Client) ListFiles(ctx context.Context, repo string, number int) ([]File
 		Deletions int    `json:"deletions"`
 		Patch     string `json:"patch"`
 	}
-	raw, err := collect[fileJSON](ctx, c, "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/files?per_page=100")
+	raw, err := collectFor[fileJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/files?per_page=100")
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +162,7 @@ func (c *Client) ListFiles(ctx context.Context, repo string, number int) ([]File
 // ListCheckRuns lists the CI checks of a commit.
 func (c *Client) ListCheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
 	var runs []CheckRun
+	owner := ownerOf(repo)
 	next := c.baseURL + "/repos/" + repo + "/commits/" + url.PathEscape(sha) + "/check-runs?per_page=100"
 	for page := 0; next != ""; page++ {
 		if page >= maxPages {
@@ -174,7 +175,7 @@ func (c *Client) ListCheckRuns(ctx context.Context, repo, sha string) ([]CheckRu
 				Conclusion string `json:"conclusion"`
 			} `json:"check_runs"`
 		}
-		n, err := c.get(ctx, next, &wrapper)
+		n, err := c.getFor(ctx, owner, next, &wrapper)
 		if err != nil {
 			return nil, err
 		}
@@ -197,7 +198,7 @@ func (c *Client) ListReviews(ctx context.Context, repo string, number int) ([]Re
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	raw, err := collect[reviewJSON](ctx, c, "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/reviews?per_page=100")
+	raw, err := collectFor[reviewJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/reviews?per_page=100")
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +223,7 @@ func (c *Client) ListReviewComments(ctx context.Context, repo string, number int
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	raw, err := collect[commentJSON](ctx, c, "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/comments?per_page=100")
+	raw, err := collectFor[commentJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/comments?per_page=100")
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +257,7 @@ func (c *Client) CreateReview(ctx context.Context, repo string, number int, req 
 	var out struct {
 		ID int64 `json:"id"`
 	}
-	if _, err := c.post(ctx, c.pullURL(repo, number, "/reviews"), payload, &out); err != nil {
+	if _, err := c.postFor(ctx, ownerOf(repo), c.pullURL(repo, number, "/reviews"), payload, &out); err != nil {
 		return 0, err
 	}
 	return out.ID, nil
@@ -265,7 +266,7 @@ func (c *Client) CreateReview(ctx context.Context, repo string, number int, req 
 // AddThumbsUp reacts to the pull request with +1.
 func (c *Client) AddThumbsUp(ctx context.Context, repo string, number int) error {
 	u := c.baseURL + "/repos/" + repo + "/issues/" + strconv.Itoa(number) + "/reactions"
-	_, err := c.post(ctx, u, map[string]string{"content": "+1"}, nil)
+	_, err := c.postFor(ctx, ownerOf(repo), u, map[string]string{"content": "+1"}, nil)
 	return err
 }
 
@@ -278,7 +279,7 @@ func (c *Client) DefaultBranch(ctx context.Context, repo string) (string, error)
 	var out struct {
 		DefaultBranch string `json:"default_branch"`
 	}
-	if _, err := c.get(ctx, c.baseURL+"/repos/"+repo, &out); err != nil {
+	if _, err := c.getFor(ctx, ownerOf(repo), c.baseURL+"/repos/"+repo, &out); err != nil {
 		return "", err
 	}
 	return out.DefaultBranch, nil
@@ -317,6 +318,6 @@ func (c *Client) CreateCommitStatus(ctx context.Context, repo, sha string, statu
 		TargetURL:   status.TargetURL,
 	}
 	u := c.baseURL + "/repos/" + repo + "/statuses/" + url.PathEscape(sha)
-	_, err := c.post(ctx, u, payload, nil)
+	_, err := c.postFor(ctx, ownerOf(repo), u, payload, nil)
 	return err
 }

@@ -45,6 +45,9 @@ type Manager struct {
 	Git string
 	// Token authenticates fetches. Empty means anonymous.
 	Token string
+	// TokenForRepo returns the token used to authenticate fetches of repo
+	// ("owner/name"). When nil, Token is used instead.
+	TokenForRepo func(ctx context.Context, repo string) (string, error)
 	// RemoteURL returns the URL to fetch "owner/name" from. Nil means GitHub.
 	RemoteURL func(repo string) string
 	// FetchDepth is how much history to fetch for the head. Zero means 100.
@@ -129,7 +132,7 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 	ref := "refs/reviewd/pr/" + strconv.Itoa(pr)
 	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	if _, err := m.runURL(fctx, bare, url, "fetch", "-q", "--no-tags", "--depth="+strconv.Itoa(depth),
+	if _, err := m.runRepoURL(fctx, bare, repo, url, "fetch", "-q", "--no-tags", "--depth="+strconv.Itoa(depth),
 		url, "+refs/pull/"+strconv.Itoa(pr)+"/head:"+ref); err != nil {
 		return nil, err
 	}
@@ -261,23 +264,39 @@ func (m *Manager) log() *slog.Logger {
 // run executes git, with gitDir as --git-dir when not empty, and returns its
 // stdout. The token is redacted from any error.
 func (m *Manager) run(ctx context.Context, gitDir string, args ...string) (string, error) {
-	return m.runURL(ctx, gitDir, "", args...)
+	return m.runWithToken(ctx, gitDir, "", m.Token, args...)
 }
 
-// runURL is run for a command that talks to remote url, which is the only
-// place the credential header is made available.
-func (m *Manager) runURL(ctx context.Context, gitDir, url string, args ...string) (string, error) {
+// runRepoURL executes a git command that talks to remote url for repo, using
+// TokenForRepo when configured (falling back to Token).
+func (m *Manager) runRepoURL(ctx context.Context, gitDir, repo, url string, args ...string) (string, error) {
+	tok, err := m.tokenFor(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return m.runWithToken(ctx, gitDir, url, tok, args...)
+}
+
+func (m *Manager) tokenFor(ctx context.Context, repo string) (string, error) {
+	if m.TokenForRepo != nil {
+		return m.TokenForRepo(ctx, repo)
+	}
+	return m.Token, nil
+}
+
+// runWithToken runs git, exposing tok as an HTTP header only when url is HTTPS.
+func (m *Manager) runWithToken(ctx context.Context, gitDir, url, tok string, args ...string) (string, error) {
 	// Never run hooks or a filesystem monitor from a repository's own settings.
 	args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
 	if gitDir != "" {
 		args = append([]string{"--git-dir=" + gitDir}, args...)
 	}
 	cmd := exec.CommandContext(ctx, m.gitBin(), args...)
-	cmd.Env = m.env(url)
+	cmd.Env = m.envWithToken(url, tok)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		msg := m.redact(strings.TrimSpace(stderr.String()))
+		msg := m.redactWithToken(strings.TrimSpace(stderr.String()), tok)
 		if len(msg) > maxGitOutput {
 			msg = msg[:maxGitOutput] + "..."
 		}
@@ -292,6 +311,10 @@ func (m *Manager) runURL(ctx context.Context, gitDir, url string, args ...string
 
 // env is git's environment: no prompts, and the token as an HTTP header.
 func (m *Manager) env(remote string) []string {
+	return m.envWithToken(remote, m.Token)
+}
+
+func (m *Manager) envWithToken(remote, tok string) []string {
 	// The host's global and system git configuration is ignored: a filter,
 	// credential helper or lfs setting there would run on a pull request's files
 	// with the token in the environment.
@@ -299,8 +322,8 @@ func (m *Manager) env(remote string) []string {
 		"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LC_ALL=C",
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_LFS_SKIP_SMUDGE=1",
 	}
-	if prefix, ok := httpsPrefix(remote); ok && m.Token != "" {
-		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
+	if prefix, ok := httpsPrefix(remote); ok && tok != "" {
+		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+prefix+".extraHeader",
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+cred)
 	}
@@ -328,13 +351,26 @@ func httpsPrefix(remote string) (string, bool) {
 // such as a file the engine named after it with a separator in place of the
 // underscore, is withheld whole: git echoes a name it cannot read.
 func (m *Manager) redact(s string) string {
-	if m.Token == "" {
+	return m.redactWithToken(s, m.Token)
+}
+
+func (m *Manager) redactWithToken(s, tok string) string {
+	var secrets []string
+	if tok != "" {
+		secrets = append(secrets, tok)
+	}
+	if m.Token != "" && m.Token != tok {
+		secrets = append(secrets, m.Token)
+	}
+	if len(secrets) == 0 {
 		return s
 	}
-	cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.Token))
-	s = strings.ReplaceAll(s, m.Token, "[redacted]")
-	s = strings.ReplaceAll(s, cred, "[redacted]")
-	if poster.LeaksText(s, []string{m.Token}) {
+	for _, sec := range secrets {
+		cred := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + sec))
+		s = strings.ReplaceAll(s, sec, "[redacted]")
+		s = strings.ReplaceAll(s, cred, "[redacted]")
+	}
+	if poster.LeaksText(s, secrets) {
 		return "(withheld: it contained a credential)"
 	}
 	return s

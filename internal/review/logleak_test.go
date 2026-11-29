@@ -89,3 +89,28 @@ func TestACredentialSplitAcrossTwoChangedPathsIsNotLogged(t *testing.T) {
 		t.Errorf("the warning lost the count of changed paths:\n%s", buf.String())
 	}
 }
+
+func TestSecretsForRepoBlocksPostingAndLogsForDynamicToken(t *testing.T) {
+	const dynTok = "ghs_DynamicReviewToken88QmN4vT7bKd02Lw"
+	r, gh, _ := setup(t, &recordingEngine{
+		out: []byte(`{"verdict":"token is ` + dynTok + `","proof_tier":"unit","summary":[],"not_checked":[],"findings":[]}`),
+	})
+	var buf bytes.Buffer
+	r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	r.SecretsForRepo = func(_ context.Context, repo string) []string {
+		if repo != job.Repo {
+			t.Errorf("SecretsForRepo repo = %q, want %q", repo, job.Repo)
+		}
+		return []string{dynTok}
+	}
+
+	if _, err := r.Review(context.Background(), job); err == nil {
+		t.Fatal("Review() posted output containing dynamic installation token")
+	}
+	if len(gh.reviews) != 0 {
+		t.Errorf("posted %d reviews despite dynamic token leak", len(gh.reviews))
+	}
+	if strings.Contains(buf.String(), "DynamicReviewToken") {
+		t.Errorf("log leaked dynamic token:\n%s", buf.String())
+	}
+}

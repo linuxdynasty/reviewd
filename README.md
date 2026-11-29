@@ -180,7 +180,7 @@ Set `engine` under `[defaults]` or override it per `[[targets]]`:
 | `muse` (default) | `muse exec` | `--disable-write`, restricted sandbox network | `--output-schema` |
 | `codex` | `codex exec` | `--sandbox read-only`, `--ephemeral` | `--output-schema` + `-o` |
 | `claude` | `claude --print` | `--permission-mode plan`; write/web denied; shell (`Bash`) disabled unless `run_checks = true` on a non-fork PR | `--json-schema` + `--output-format json` |
-| `opencode` | `opencode run` | `--standalone --archived` with temp read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
+| `opencode` | `opencode run` | `--standalone` with temp read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
 | `cursor` | `cursor-agent` (or `agent`) | `--mode plan --sandbox enabled` | `--output-format json` + `reviewd` validator |
 | `pi` | `pi -p` | `--no-session --tools read,grep,find,ls` (adds `bash` only when `run_checks = true` on a non-fork PR) | `reviewd` validator |
 | `echo` | built-in | no subprocess (placeholder report for testing) | built-in |

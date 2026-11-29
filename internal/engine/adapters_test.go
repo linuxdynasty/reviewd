@@ -148,7 +148,10 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	if strings.Contains(strings.Split(string(logBytes), "\n")[0], "secret-diff-prompt") {
 		t.Errorf("opencode must pass prompt on stdin, not argv:\n%s", logBytes)
 	}
-	for _, want := range []string{"run --standalone --archived --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", "ANTHROPIC_API_KEY=sk-ant-secret\n", "OPENAI_API_KEY=\n", "CURSOR_API_KEY=\n", "STDIN: secret-diff-prompt", `"write":"deny"`, `"bash":"deny"`} {
+	if strings.Contains(string(logBytes), "--archived") {
+		t.Errorf("opencode must not pass --archived (rejected by opencode v2.2.x):\n%s", logBytes)
+	}
+	for _, want := range []string{"run --standalone --format json -m anthropic/claude-sonnet", "GH_TOKEN=\n", "ANTHROPIC_API_KEY=sk-ant-secret\n", "OPENAI_API_KEY=\n", "CURSOR_API_KEY=\n", "STDIN: secret-diff-prompt", `"write":"deny"`, `"bash":"deny"`} {
 		if !strings.Contains(string(logBytes), want) {
 			t.Errorf("opencode log missing %q:\n%s", want, logBytes)
 		}

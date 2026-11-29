@@ -9,15 +9,15 @@ import (
 	"strings"
 )
 
-// OpenCode runs OpenCode (`opencode run`) headless in standalone archived mode
-// with a temporary read-only permission config injected via OPENCODE_CONFIG.
+// OpenCode runs OpenCode (`opencode run`) headless in standalone mode with a
+// temporary read-only permission config injected via OPENCODE_CONFIG.
 type OpenCode struct {
 	// Bin is the opencode executable. Empty means "opencode" from PATH.
 	Bin string
 }
 
-// Review runs `opencode run --standalone --archived --format json` against
-// req.Workspace and extracts the assistant report from its JSON stream.
+// Review runs `opencode run --standalone --format json` against req.Workspace
+// and extracts the assistant report from its JSON stream.
 func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 	tmp, err := os.MkdirTemp("", "reviewd-opencode-")
 	if err != nil {
@@ -44,7 +44,7 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		return nil, fmt.Errorf("engine: %w", err)
 	}
 
-	args := []string{"run", "--standalone", "--archived", "--format", "json"}
+	args := []string{"run", "--standalone", "--format", "json"}
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
 	}

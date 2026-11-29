@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -204,5 +205,65 @@ func TestAChildLoggerKeepsCheckingForTheSecret(t *testing.T) {
 	child.Info("m", "k", tok)
 	if strings.Contains(buf.String(), "Zx81QmN4") {
 		t.Errorf("a logger made with With and WithGroup stopped checking:\n%s", buf.String())
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestAddSecretRedactsNewlyMintedTokensAcrossChildrenUnderRace(t *testing.T) {
+	buf := &syncBuffer{}
+	h := New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}), nil)
+	parent := slog.New(h)
+	child := parent.With("component", "poller").WithGroup("repo")
+
+	instTok := "ghs_Mn94KpL2vX8qWr51TzVbYj7NcDf3HgQs6Au0"
+	h.AddSecret(instTok)
+
+	parent.Info("parent log", "token", instTok)
+	child.Info("child log", "token", instTok)
+
+	out := buf.String()
+	if strings.Contains(out, "Mn94KpL2") || strings.Contains(out, "TzVbYj7N") {
+		t.Errorf("log leaked dynamically added installation token:\n%s", out)
+	}
+	if !strings.Contains(out, Withheld) {
+		t.Errorf("expected withheld marker in log:\n%s", out)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			tokN := fmt.Sprintf("ghs_RaceToken%02dAbCdEfGhIjKlMnOpQrStUvWx", n)
+			h.AddSecret(tokN)
+			_ = h.Secrets()
+			parent.Info("concurrent", "v", tokN)
+			child.Info("concurrent child", "v", tokN)
+		}(i)
+	}
+	wg.Wait()
+
+	finalOut := buf.String()
+	for i := 0; i < 8; i++ {
+		frag := fmt.Sprintf("RaceToken%02d", i)
+		if strings.Contains(finalOut, frag) {
+			t.Errorf("concurrent log leaked token fragment %q", frag)
+		}
 	}
 }

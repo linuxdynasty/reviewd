@@ -52,9 +52,20 @@ run_checks = false
 review_timeout_minutes = 30
 
 # The login the token must belong to. reviewd refuses to start otherwise.
-github_user = "linuxdynasty"
+# Optional when authenticating as a GitHub App (if set, it must match the
+# app slug or "<slug>[bot]").
+github_user = "your-github-user"
 
-# Where the token comes from. The environment variable wins when it is set.
+# Authentication: use either a GitHub App (recommended) or a personal access token.
+#
+# GitHub App (recommended): reviewd signs RS256 JWTs and mints short-lived
+# per-owner installation tokens only for owners listed in [[targets]].
+# The private key file must be readable only by you: chmod 600.
+# github_app_id = 123456
+# github_app_private_key_file = "~/.config/reviewd/app.pem"
+#
+# Personal access token (used when github_app_id is unset). The environment
+# variable wins when it is set.
 token_env = "GH_TOKEN"
 # A service (launchd, systemd) does not inherit your shell, so give it a file.
 # It must be readable only by you: chmod 600.
@@ -65,12 +76,12 @@ state_dir = "~/.local/state/reviewd"
 
 # Every non-archived, non-fork repository in an organization (or user account).
 [[targets]]
-org = "eshu-hq"
+org = "your-org"
 exclude = ["some-repo"]
 
 # One repository.
 [[targets]]
-repo = "linuxdynasty/fleetboard"
+repo = "your-user/your-repo"
 
 # A target can use a different engine or model.
 # [[targets]]

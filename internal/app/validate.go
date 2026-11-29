@@ -94,18 +94,45 @@ func Validate(ctx context.Context, cfg *config.Config, o Options) Report {
 	}
 	r.add("state directory", err, stateDir+" is writable")
 
-	token, err := resolveToken(cfg, o)
-	if err != nil {
-		r.add("GitHub token", err, "")
-		return r
-	}
-	client := github.New(o.APIBase, token, nil)
-	login, err := client.Viewer(ctx)
-	if err == nil && cfg.Defaults.GitHubUser != "" && !strings.EqualFold(cfg.Defaults.GitHubUser, login) {
-		err = fmt.Errorf("the token belongs to %q, but github_user is %q", login, cfg.Defaults.GitHubUser)
-	}
-	if !r.add("GitHub token", err, "authenticates as "+login) {
-		return r
+	var client *github.Client
+	if cfg.UsesGitHubApp() {
+		appAuth, _, err := resolveAppAuth(cfg, o)
+		if err != nil {
+			r.add("GitHub App", err, "")
+			return r
+		}
+		slug, err := appAuth.VerifyApp(ctx)
+		if err == nil && cfg.Defaults.GitHubUser != "" && !matchesAppUser(cfg.Defaults.GitHubUser, slug) {
+			err = fmt.Errorf("GitHub App %d has slug %q, but github_user is %q", cfg.Defaults.GitHubAppID, slug, cfg.Defaults.GitHubUser)
+		}
+		if !r.add("GitHub App", err, fmt.Sprintf("%s (id %d)", slug, cfg.Defaults.GitHubAppID)) {
+			return r
+		}
+		allInstalled := true
+		for _, owner := range targetOwners(cfg) {
+			_, ierr := appAuth.TokenForOwner(ctx, owner)
+			if !r.add("GitHub App installation ("+owner+")", ierr, "installed") {
+				allInstalled = false
+			}
+		}
+		if !allInstalled {
+			return r
+		}
+		client = github.NewWithTokenSource(o.APIBase, appAuth, nil)
+	} else {
+		token, err := resolveToken(cfg, o)
+		if err != nil {
+			r.add("GitHub token", err, "")
+			return r
+		}
+		client = github.New(o.APIBase, token, nil)
+		login, err := client.Viewer(ctx)
+		if err == nil && cfg.Defaults.GitHubUser != "" && !strings.EqualFold(cfg.Defaults.GitHubUser, login) {
+			err = fmt.Errorf("the token belongs to %q, but github_user is %q", login, cfg.Defaults.GitHubUser)
+		}
+		if !r.add("GitHub token", err, "authenticates as "+login) {
+			return r
+		}
 	}
 
 	repos, err := targets.Resolve(ctx, cfg, client)

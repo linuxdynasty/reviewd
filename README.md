@@ -63,10 +63,11 @@ mkdir -p ~/.config/reviewd
 cp reviewd.example.toml ~/.config/reviewd/config.toml   # then edit it
 
 muse login                                  # once per machine; prints a URL to approve in any browser
+# Authenticate with a GitHub App (recommended, see below) or a PAT file:
 printf '%s' "$TOKEN" > ~/.config/reviewd/token && chmod 600 ~/.config/reviewd/token
 # set token_file = "~/.config/reviewd/token" in the config
 
-reviewd validate                            # token, git, rg, engine, state dir, targets
+reviewd validate                            # credentials, git, rg, engine, state dir, targets
 reviewd once --repo owner/name --pr 123 --dry-run   # a real review, printed and not posted
 reviewd install-service                     # launchd on macOS, systemd user unit on Linux
 ```
@@ -74,6 +75,71 @@ reviewd install-service                     # launchd on macOS, systemd user uni
 `git` and `rg` must be on `PATH` where the engine runs. `install-service` writes
 their directories into the unit, because a service starts with a minimal `PATH`.
 On a headless Linux host also run `loginctl enable-linger $USER` once.
+
+## GitHub App authentication (recommended)
+
+Running reviewd as your own self-hosted GitHub App gives reviews a dedicated bot
+identity (`<app-slug>[bot]`), short-lived 1-hour installation tokens scoped per
+owner, and lets branch rulesets pin required status checks to the App's
+`integration_id`.
+
+1. **Create a GitHub App** in GitHub Settings → Developer settings → GitHub Apps
+   (or under your organization's Settings → Developer settings → GitHub Apps):
+   - **Webhook**: uncheck **Active** (`reviewd` polls GitHub; no inbound port is
+     needed).
+   - **Repository permissions**:
+     - **Checks**: Read-only
+     - **Commit statuses**: Read and write
+     - **Contents**: Read-only
+     - **Issues**: Read and write (optional; required only for thumbs-up reactions on clean reviews)
+     - **Metadata**: Read-only (mandatory)
+     - **Pull requests**: Read and write
+   - **Where can this GitHub App be installed?**
+     - Choose **Only on this account** (private) if you only watch one personal
+       account or one organization.
+     - Choose **Any account** (public) if one self-hosted App needs to watch
+       both your personal account and one or more organizations. Even when the
+       App is public, `[[targets]]` in `config.toml` is always an explicit
+       allowlist: `reviewd` only requests installation tokens for owners listed
+       in `[[targets]]`, and never scans, clones, or spends AI credits on
+       third-party installations.
+2. **Generate a private key** on the App's settings page, save the `.pem` file,
+   and restrict its permissions:
+   ```sh
+   mv ~/Downloads/*.private-key.pem ~/.config/reviewd/app.pem
+   chmod 600 ~/.config/reviewd/app.pem
+   ```
+3. **Install the App** on each organization or personal account listed in
+   `[[targets]]` (granting either all repositories or selected repositories).
+4. **Configure `config.toml`** under `[defaults]`:
+   ```toml
+   github_app_id = 123456
+   github_app_private_key_file = "~/.config/reviewd/app.pem"
+   # Optional: verify the App slug or "<slug>[bot]" at startup.
+   # github_user = "your-app-slug[bot]"
+   ```
+   Run `reviewd validate` to verify `.pem` permissions (`0600`), the App JWT
+   (`GET /app`), every configured target owner's installation, and repository
+   discovery.
+
+### Enforcing reviews with a GitHub ruleset
+
+To prevent pull requests from merging before `reviewd` finishes or while
+blocking review threads remain open:
+
+1. Enable commit status publishing under `[defaults]`:
+   ```toml
+   publish_status = true
+   status_context = "reviewd"
+   ```
+2. In your repository or organization **Rules → Rulesets**, add:
+   - **Require status checks to pass**: add the `reviewd` context and pin its
+     expected source to your GitHub App (its `integration_id`), so no other
+     actor can spoof the status.
+   - **Require conversation resolution before merging**
+     (`required_review_thread_resolution`), so inline P0–P2 findings must be
+     addressed and resolved before merge (P3 notes stay in the review body and
+     never open blocking threads).
 
 ## Commands
 
@@ -137,8 +203,8 @@ Pull request text and code are untrusted input to the engine, which has a shell.
 
 - **The engine is not given a GitHub credential.** Its environment is an allowlist
   (no `GH_TOKEN`, no cloud keys). reviewd fetches the packet and posts the review.
-  Its shell can still read files your user can read, including `token_file`; see the
-  first known limit.
+  Its shell can still read files your user can read, including `token_file` and
+  `github_app_private_key_file`; see the first known limit.
 - **Repository rules come from the base branch, and only the default branch.**
   With `load_repo_skills` on, `AGENTS.md` and `.agents/` are copied from the base
   commit into the workspace root and the engine runs trusted there. The pull
@@ -186,8 +252,8 @@ Known limits, so you can decide how to run it:
   broad scopes. Run the engine as an operating-system user that cannot read the token.
   On macOS an outer `sandbox-exec` around Muse does not work, because Muse's own
   sandbox cannot start inside another one.
-- The engine's shell can read what your user can read, including `token_file` and
-  the other repositories' clones in the state directory. The posting guard stops the
+- The engine's shell can read what your user can read, including `token_file`,
+  `github_app_private_key_file`, and the other repositories' clones in the state directory. The posting guard stops the
   token leaving in a review, but it cannot stop a model reading a private file and
   paraphrasing it. If you watch repositories with different trust levels, run one
   reviewd per level, each as its own user.

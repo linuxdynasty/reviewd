@@ -110,6 +110,10 @@ type Reviewer struct {
 	SkipIfPosted bool
 	// Secrets are credentials that must never appear in a posted review.
 	Secrets []string
+	// SecretsForRepo, if set, returns additional credentials (such as freshly
+	// minted GitHub App installation tokens) that must never appear in a posted
+	// review or review logs for repo.
+	SecretsForRepo func(ctx context.Context, repo string) []string
 	// Log receives the full verdict of each review. Nil uses slog.Default.
 	Log *slog.Logger
 }
@@ -191,7 +195,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if err != nil {
 		// The engine's error carries the tail of its stderr, which the sandboxed
 		// shell can fill with a file it was able to read.
-		if poster.LeaksText(err.Error(), r.Secrets) {
+		if poster.LeaksText(err.Error(), r.secrets(ctx, job.Repo)) {
 			err = errors.New("engine failed; its message was withheld because it contained a credential")
 		}
 		return poller.Result{}, err
@@ -199,7 +203,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	r.warnIfModified(ctx, co, job.Repo, pr.Number)
 	rep, nReports, err := findings.ParseAll(raw)
 	if err != nil {
-		return poller.Result{}, r.logUnusableOutput(job.Repo, pr.Number, raw, err)
+		return poller.Result{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, raw, err)
 	}
 	if nReports > 1 {
 		// The engine answered, finished a check, and sent a revised report. The
@@ -212,7 +216,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	}
 	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
 
-	res, err := poster.PostGuarded(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked, r.Secrets)
+	res, err := poster.PostGuarded(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked, r.secrets(ctx, job.Repo))
 	if err != nil {
 		return poller.Result{}, err
 	}
@@ -263,11 +267,12 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 	}
 	// A path is engine-controlled: a file named after a credential it read would
 	// be logged whole, so such a path is left out and counted instead.
+	secrets := r.secrets(ctx, repo)
 	var shown []string
 	withheld := 0
 	for _, p := range paths {
 		switch {
-		case poster.LeaksText(p, r.Secrets):
+		case poster.LeaksText(p, secrets):
 			withheld++
 		case len(shown) < maxLoggedPaths:
 			shown = append(shown, p)
@@ -275,7 +280,7 @@ func (r *Reviewer) warnIfModified(ctx context.Context, co Checkout, repo string,
 	}
 	// Names printed side by side read as one string.
 	list := strings.Join(shown, ", ")
-	if poster.LeaksTexts(shown, r.Secrets) {
+	if poster.LeaksTexts(shown, secrets) {
 		list, withheld = "", len(paths)
 	}
 	r.log().Warn("the engine changed the checkout; findings were still validated against the reviewed commit",
@@ -301,6 +306,23 @@ func (r *Reviewer) log() *slog.Logger {
 	return slog.Default()
 }
 
+func (r *Reviewer) secrets(ctx context.Context, repo string) []string {
+	if r.SecretsForRepo == nil {
+		return r.Secrets
+	}
+	extra := r.SecretsForRepo(ctx, repo)
+	if len(extra) == 0 {
+		return r.Secrets
+	}
+	if len(r.Secrets) == 0 {
+		return extra
+	}
+	out := make([]string, 0, len(r.Secrets)+len(extra))
+	out = append(out, r.Secrets...)
+	out = append(out, extra...)
+	return out
+}
+
 var _ poller.Reviewer = (*Reviewer)(nil)
 
 // excerptBytes bounds each end of the engine output that logUnusableOutput logs.
@@ -319,20 +341,21 @@ const excerptBytes = 600
 // error is logged again by the caller, so a credential in any of them, or split
 // across them in any order, withholds all of them. It returns the error to hand
 // back: parseErr, or a fixed message when parseErr carries a credential.
-func (r *Reviewer) logUnusableOutput(repo string, pr int, raw []byte, parseErr error) error {
+func (r *Reviewer) logUnusableOutput(ctx context.Context, repo string, pr int, raw []byte, parseErr error) error {
 	head, tail := raw, []byte(nil)
 	if len(raw) > 2*excerptBytes {
 		head, tail = raw[:excerptBytes], raw[len(raw)-excerptBytes:]
 	}
+	secrets := r.secrets(ctx, repo)
 	headText, tailText, afterText, errText := string(head), string(tail), afterFirstValue(raw), parseErr.Error()
-	errLeaks := poster.LeaksText(errText, r.Secrets)
+	errLeaks := poster.LeaksText(errText, secrets)
 	if errLeaks {
 		parseErr = errors.New("findings: the engine output could not be parsed; the details were withheld because they contained a credential")
 		errText = withheldText
 	}
 	// The cause stays when only an excerpt holds the credential: the operator
 	// needs it, and it is the decoder's own text.
-	if errLeaks || poster.LeaksTexts([]string{headText, tailText, afterText, errText}, r.Secrets) {
+	if errLeaks || poster.LeaksTexts([]string{headText, tailText, afterText, errText}, secrets) {
 		headText, tailText, afterText = withheldText, withheldText, withheldText
 	}
 	// The decoder repeats the engine's text, such as a key of any length.

@@ -229,7 +229,7 @@ func TestTheExampleConfigParsesAndShowsEveryDefaultKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reviewd.example.toml does not load: %v", err)
 	}
-	if len(cfg.Targets) != 2 || cfg.Targets[0].Org != "eshu-hq" {
+	if len(cfg.Targets) != 2 || cfg.Targets[0].Org != "your-org" || cfg.Targets[1].Repo != "your-user/your-repo" {
 		t.Errorf("targets = %+v", cfg.Targets)
 	}
 	// Documentation that is not tested drifts: every key the example sets must

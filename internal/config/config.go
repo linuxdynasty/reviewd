@@ -89,6 +89,15 @@ type Defaults struct {
 	// inherit a shell environment authenticate without the token appearing in a
 	// unit file or in this config. It is absolute or starts with "~/".
 	TokenFile string `toml:"token_file"`
+	// GitHubAppID is the numeric ID of a GitHub App used to authenticate via
+	// RS256 JWT and short-lived per-owner installation tokens. Must be set
+	// together with GitHubAppPrivateKeyFile. When zero, personal access token
+	// authentication (TokenEnv / TokenFile) is used.
+	GitHubAppID int64 `toml:"github_app_id"`
+	// GitHubAppPrivateKeyFile is the path to the PEM-encoded RSA private key
+	// for GitHubAppID. Must be set together with GitHubAppID, and must be
+	// absolute or start with "~/".
+	GitHubAppPrivateKeyFile string `toml:"github_app_private_key_file"`
 	// ReviewTimeoutMinutes bounds one engine run.
 	ReviewTimeoutMinutes int `toml:"review_timeout_minutes"`
 	// StateDir holds the ledger, clones, and logs. It is absolute or starts
@@ -204,6 +213,17 @@ func (c *Config) validate() error {
 	if d := c.Defaults.TokenFile; d != "" && d != "~" && !strings.HasPrefix(d, "~/") && !filepath.IsAbs(d) {
 		return fmt.Errorf("token_file = %q, must be an absolute path or start with ~/", d)
 	}
+	if c.Defaults.GitHubAppID < 0 {
+		return fmt.Errorf("github_app_id = %d, must not be negative", c.Defaults.GitHubAppID)
+	}
+	hasAppID := c.Defaults.GitHubAppID > 0
+	hasKeyFile := strings.TrimSpace(c.Defaults.GitHubAppPrivateKeyFile) != ""
+	if hasAppID != hasKeyFile {
+		return errors.New("github_app_id and github_app_private_key_file must be set together")
+	}
+	if d := c.Defaults.GitHubAppPrivateKeyFile; d != "" && (!strings.HasPrefix(d, "~/") && !filepath.IsAbs(d)) {
+		return fmt.Errorf("github_app_private_key_file = %q, must be an absolute path or start with ~/", d)
+	}
 	if strings.TrimSpace(c.Defaults.Engine) == "" {
 		return errors.New("defaults.engine must not be empty")
 	}
@@ -262,6 +282,27 @@ func (c *Config) StateDirPath(home string) string {
 // when none is configured.
 func (c *Config) TokenFilePath(home string) string {
 	d := c.Defaults.TokenFile
+	switch {
+	case d == "":
+		return ""
+	case d == "~":
+		return home
+	case strings.HasPrefix(d, "~/"):
+		return filepath.Join(home, d[2:])
+	}
+	return d
+}
+
+// UsesGitHubApp reports whether the configuration authenticates as a GitHub App
+// rather than with a personal access token.
+func (c *Config) UsesGitHubApp() bool {
+	return c.Defaults.GitHubAppID > 0
+}
+
+// GitHubAppPrivateKeyPath returns github_app_private_key_file with a leading
+// "~" expanded to home, or "" when none is configured.
+func (c *Config) GitHubAppPrivateKeyPath(home string) string {
+	d := c.Defaults.GitHubAppPrivateKeyFile
 	switch {
 	case d == "":
 		return ""

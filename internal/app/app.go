@@ -88,25 +88,65 @@ type App struct {
 	hb       *heartbeat
 }
 
-// New builds an App. It checks the token belongs to github_user when that is
-// set, and opens the ledger, but starts no work.
+// New builds an App. It checks the GitHub credentials (App JWT or personal
+// access token) and github_user when set, and opens the ledger, but starts no
+// work.
 func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	o = o.withDefaults()
-	token, err := resolveToken(cfg, o)
-	if err != nil {
-		return nil, err
-	}
-	// Everything below logs through this handler, which withholds any value that
-	// holds the token. The engine's shell can read the token file, so text it
-	// controls (paths, errors, findings) can carry it into any log call.
-	o.Log = slog.New(logguard.New(o.Log.Handler(), []string{token}))
-	client := github.New(o.APIBase, token, nil)
-	login, err := client.Viewer(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("check GitHub token: %w", err)
-	}
-	if want := cfg.Defaults.GitHubUser; want != "" && !strings.EqualFold(want, login) {
-		return nil, fmt.Errorf("the token in %s belongs to %q, but github_user is %q", cfg.Defaults.TokenEnv, login, want)
+	var (
+		client         *github.Client
+		login          string
+		wsToken        string
+		wsTokenForRepo func(context.Context, string) (string, error)
+		staticSecrets  []string
+		secretsForRepo func(context.Context, string) []string
+	)
+	if cfg.UsesGitHubApp() {
+		appAuth, pemSecret, err := resolveAppAuth(cfg, o)
+		if err != nil {
+			return nil, err
+		}
+		// Register the App private key body as a fixed (never-evicted) secret
+		// before any logging or posting, and append minted installation tokens
+		// dynamically via OnToken.
+		guard := logguard.New(o.Log.Handler(), []string{pemSecret})
+		o.Log = slog.New(guard)
+		appAuth.OnToken = guard.AddSecret
+		slug, err := appAuth.VerifyApp(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check GitHub App: %w", err)
+		}
+		if want := cfg.Defaults.GitHubUser; want != "" && !matchesAppUser(want, slug) {
+			return nil, fmt.Errorf("GitHub App %d has slug %q, but github_user is %q", cfg.Defaults.GitHubAppID, slug, want)
+		}
+		login = slug + "[bot]"
+		client = github.NewWithTokenSource(o.APIBase, appAuth, nil)
+		wsTokenForRepo = func(ctx context.Context, repo string) (string, error) {
+			owner, _, _ := strings.Cut(repo, "/")
+			return appAuth.TokenForOwner(ctx, owner)
+		}
+		secretsForRepo = func(context.Context, string) []string {
+			return guard.Secrets()
+		}
+	} else {
+		token, err := resolveToken(cfg, o)
+		if err != nil {
+			return nil, err
+		}
+		// Everything below logs through this handler, which withholds any value that
+		// holds the token. The engine's shell can read the token file, so text it
+		// controls (paths, errors, findings) can carry it into any log call.
+		o.Log = slog.New(logguard.New(o.Log.Handler(), []string{token}))
+		client = github.New(o.APIBase, token, nil)
+		login, err = client.Viewer(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check GitHub token: %w", err)
+		}
+		if want := cfg.Defaults.GitHubUser; want != "" && !strings.EqualFold(want, login) {
+			return nil, fmt.Errorf("the token in %s belongs to %q, but github_user is %q", cfg.Defaults.TokenEnv, login, want)
+		}
+		wsToken = token
+		staticSecrets = []string{token}
 	}
 
 	stateDir := cfg.StateDirPath(o.Home)
@@ -126,7 +166,10 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if o.DryRun != nil {
 		wsRoot = filepath.Join(stateDir, "dry-run")
 	}
-	ws := &workspace.Manager{Root: wsRoot, Token: token, RemoteURL: o.RemoteURL, Log: o.Log}
+	ws := &workspace.Manager{
+		Root: wsRoot, Token: wsToken, TokenForRepo: wsTokenForRepo,
+		RemoteURL: o.RemoteURL, Log: o.Log,
+	}
 	engines := func(name string) (engine.Engine, error) {
 		bin := ""
 		if name == "muse" {
@@ -151,8 +194,9 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, RunChecks: cfg.Defaults.RunChecks, Log: o.Log,
 		// A dry run reviews even a head that already has a review; a real run
 		// does not post a second one unless a re-review was asked for.
-		SkipIfPosted: o.DryRun == nil && !o.Rereview,
-		Secrets:      []string{token},
+		SkipIfPosted:   o.DryRun == nil && !o.Rereview,
+		Secrets:        staticSecrets,
+		SecretsForRepo: secretsForRepo,
 	}
 	a := &App{
 		cfg: cfg, opts: o, stateDir: stateDir, client: client, ledger: led, ws: ws,

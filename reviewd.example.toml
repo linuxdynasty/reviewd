@@ -12,8 +12,8 @@ poll_seconds = 90
 # runs an engine process, so raise it with the engine's rate limits in mind.
 max_concurrent_reviews = 1
 
-# The reviewer engine: "muse" (needs `muse login` once on this machine) or
-# "echo" (posts a placeholder review; for testing the setup).
+# The reviewer engine: "muse" (default), "codex", "claude", "opencode",
+# "cursor", "pi", or "echo" (posts a placeholder review; for testing setup).
 engine = "muse"
 model = "muse-spark-1.3-contributor"
 

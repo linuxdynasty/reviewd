@@ -171,11 +171,9 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		RemoteURL: o.RemoteURL, Log: o.Log,
 	}
 	engines := func(name string) (engine.Engine, error) {
-		bin := ""
-		if name == "muse" {
-			if bin, err = o.LookPath("muse"); err != nil {
-				return nil, fmt.Errorf("muse is not installed or not on PATH: %w", err)
-			}
+		bin, err := lookEngineBinary(o.LookPath, name)
+		if err != nil {
+			return nil, err
 		}
 		return engine.New(name, bin)
 	}

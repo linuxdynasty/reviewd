@@ -191,7 +191,13 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 
 	ectx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-	raw, err := eng.Review(ectx, engine.Request{Workspace: co.WorkspaceDir(), Prompt: text, Model: job.Model, TrustWorkspace: trust})
+	raw, err := eng.Review(ectx, engine.Request{
+		Workspace:      co.WorkspaceDir(),
+		Prompt:         text,
+		Model:          job.Model,
+		TrustWorkspace: trust,
+		RunChecks:      r.RunChecks && !pk.Pull.FromFork,
+	})
 	if err != nil {
 		// The engine's error carries the tail of its stderr, which the sandboxed
 		// shell can fill with a file it was able to read.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/linuxdynasty/reviewd/internal/app"
 	"github.com/linuxdynasty/reviewd/internal/config"
+	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 	"github.com/linuxdynasty/reviewd/internal/logfile"
 	"github.com/linuxdynasty/reviewd/internal/poller"
@@ -303,9 +304,19 @@ func runService(ctx context.Context, args []string, e environment, install bool)
 	if e.runner != nil {
 		runner = e.runner
 	}
+	tools := []string{"git", "rg"}
+	seenBin := map[string]bool{"git": true, "rg": true}
+	for _, t := range cfg.Targets {
+		for _, bin := range engine.Binaries(cfg.Effective(t).Engine) {
+			if !seenBin[bin] {
+				seenBin[bin] = true
+				tools = append(tools, bin)
+			}
+		}
+	}
 	params := service.Params{
 		GOOS: goos, UID: os.Getuid(), Home: e.home, Binary: self, Config: absConfig,
-		StateDir: cfg.StateDirPath(e.home), Path: service.ToolPath(look, []string{"git", "rg", "muse"}),
+		StateDir: cfg.StateDirPath(e.home), Path: service.ToolPath(look, tools),
 	}
 	do := service.Uninstall
 	if install {

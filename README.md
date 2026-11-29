@@ -171,6 +171,22 @@ auto_review_authors = ["@owner", "@member", "@collaborator", "trusted-contributo
   bound to that exact head commit in the SQLite ledger so later pushes require
   a fresh trigger.
 
+## Supported engines
+
+Set `engine` under `[defaults]` or override it per `[[targets]]`:
+
+| Engine | CLI | Read-only / sandbox | JSON schema |
+|---|---|---|---|
+| `muse` (default) | `muse exec` | `--disable-write`, restricted sandbox network | `--output-schema` |
+| `codex` | `codex exec` | `--sandbox read-only`, `--ephemeral` | `--output-schema` + `-o` |
+| `claude` | `claude --print` | `--permission-mode plan`; write/web denied; shell (`Bash`) disabled unless `run_checks = true` on a non-fork PR | `--json-schema` + `--output-format json` |
+| `opencode` | `opencode run` | `--standalone` with temp read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
+| `cursor` | `cursor-agent` (or `agent`) | `--mode plan --sandbox enabled` | `--output-format json` + `reviewd` validator |
+| `pi` | `pi -p` | `--no-session --tools read,grep,find,ls` (adds `bash` only when `run_checks = true` on a non-fork PR) | `reviewd` validator |
+| `echo` | built-in | no subprocess (placeholder report for testing) | built-in |
+
+Every engine runs in its own process group (killed on timeout), caps stdout at 1 MiB, and receives only POSIX/XDG variables plus its own CLI/provider prefix (for multi-provider CLIs `opencode` and `pi`, only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed).
+
 ## Commands
 
 | Command | What it does |

@@ -206,8 +206,14 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 	if cfg.Defaults.PublishStatus && o.DryRun == nil {
 		statuses = client
 	}
+	var triggers poller.TriggerStore
+	if o.DryRun == nil {
+		triggers = led
+	}
 	a.poller = &poller.Poller{
-		Lister: lister, Checks: client, Statuses: statuses, Store: store, Reviewer: reviewer,
+		Lister: lister, Checks: client, Workflows: client, Comments: client,
+		Triggers: triggers, Statuses: statuses, Store: store, Reviewer: reviewer,
+		BypassGate:           o.DryRun != nil || o.Rereview || o.OnlyPR > 0,
 		Rereview:             o.Rereview,
 		SkipDrafts:           cfg.Defaults.SkipDrafts,
 		WaitForChecks:        cfg.Defaults.WaitForChecks && o.DryRun == nil && !o.Rereview,

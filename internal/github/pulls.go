@@ -110,6 +110,7 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
+		AuthorAssociation string `json:"author_association"`
 	}
 	if _, err := c.getFor(ctx, ownerOf(repo), c.pullURL(repo, number, ""), &raw); err != nil {
 		return PullDetail{}, err
@@ -122,7 +123,8 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 	return PullDetail{
 		FromFork: fork,
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,
-			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, Author: raw.User.Login},
+			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, Author: raw.User.Login,
+			AuthorAssociation: raw.AuthorAssociation},
 		Body: raw.Body, BaseSHA: raw.Base.SHA, State: raw.State, Merged: raw.Merged,
 		ChangedFiles: raw.ChangedFiles, Additions: raw.Additions, Deletions: raw.Deletions,
 	}, nil

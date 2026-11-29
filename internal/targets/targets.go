@@ -28,11 +28,28 @@ type RepoLister interface {
 	ListOrgRepos(ctx context.Context, org string) ([]Repo, error)
 }
 
-// Resolved is one repository to poll, with its engine settings resolved.
+// Resolved is one repository to poll, with its engine and PR-trigger settings
+// resolved against the config defaults.
 type Resolved struct {
-	FullName string
-	Engine   string
-	Model    string
+	FullName          string
+	Engine            string
+	Model             string
+	AutoReviewGated   bool
+	AutoReviewAuthors []string
+	ExternalPRTrigger string
+	TriggerAuthors    []string
+}
+
+func resolvedFrom(fullName string, eff config.Effective) Resolved {
+	return Resolved{
+		FullName:          fullName,
+		Engine:            eff.Engine,
+		Model:             eff.Model,
+		AutoReviewGated:   eff.AutoReviewGated,
+		AutoReviewAuthors: eff.AutoReviewAuthors,
+		ExternalPRTrigger: eff.ExternalPRTrigger,
+		TriggerAuthors:    eff.TriggerAuthors,
+	}
 }
 
 // Resolve expands cfg.Targets into a deduplicated list sorted by name
@@ -68,7 +85,7 @@ func Resolve(ctx context.Context, cfg *config.Config, lister RepoLister) ([]Reso
 			}
 			key := strings.ToLower(r.FullName)
 			if _, taken := byKey[key]; !taken {
-				byKey[key] = Resolved{FullName: r.FullName, Engine: eff.Engine, Model: eff.Model}
+				byKey[key] = resolvedFrom(r.FullName, eff)
 			}
 		}
 	}
@@ -78,7 +95,7 @@ func Resolve(ctx context.Context, cfg *config.Config, lister RepoLister) ([]Reso
 			continue
 		}
 		eff := cfg.Effective(t)
-		byKey[strings.ToLower(t.Repo)] = Resolved{FullName: t.Repo, Engine: eff.Engine, Model: eff.Model}
+		byKey[strings.ToLower(t.Repo)] = resolvedFrom(t.Repo, eff)
 	}
 
 	out := make([]Resolved, 0, len(byKey))

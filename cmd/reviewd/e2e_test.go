@@ -41,6 +41,8 @@ func prServer(t *testing.T, base, head string) (*httptest.Server, *atomic.Int32)
 			fmt.Fprint(w, `[]`)
 		case strings.HasSuffix(p, "/check-runs"):
 			fmt.Fprint(w, `{"check_runs":[]}`)
+		case strings.HasSuffix(p, "/actions/runs"):
+			fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
 		case strings.HasSuffix(p, "/reviews"), strings.HasSuffix(p, "/comments"):
 			fmt.Fprint(w, `[]`)
 		default:

@@ -23,7 +23,7 @@ import (
 // ErrNotFound is returned by Get when no review matches.
 var ErrNotFound = errors.New("ledger: review not found")
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE IF NOT EXISTS reviews (
@@ -40,6 +40,15 @@ CREATE TABLE IF NOT EXISTS reviews (
 	PRIMARY KEY (repo_key, pr, head_sha)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS reviews_by_pr ON reviews (repo_key, pr);
+CREATE TABLE IF NOT EXISTS trigger_approvals (
+	repo_key    TEXT    NOT NULL,
+	pr          INTEGER NOT NULL,
+	comment_id  INTEGER NOT NULL,
+	head_sha    TEXT    NOT NULL,
+	approved_at TEXT    NOT NULL,
+	PRIMARY KEY (repo_key, pr, comment_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS trigger_approvals_by_head ON trigger_approvals (repo_key, pr, head_sha);
 `
 
 // Entry is one completed review of one head commit.

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/linuxdynasty/reviewd/internal/config"
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
@@ -76,11 +77,17 @@ const DefaultMaxAttempts = 3
 
 // Poller polls repositories and dispatches reviews.
 type Poller struct {
-	Lister   PRLister
-	Checks   CheckLister
-	Statuses StatusPublisher
-	Store    Store
-	Reviewer Reviewer
+	Lister    PRLister
+	Checks    CheckLister
+	Workflows WorkflowChecker
+	Comments  CommentLister
+	Triggers  TriggerStore
+	Statuses  StatusPublisher
+	Store     Store
+	Reviewer  Reviewer
+	// BypassGate skips the auto_review_authors / external_pr_trigger gate for
+	// explicit operator invocations such as dry runs, re-reviews, or --pr.
+	BypassGate bool
 	// Rereview reviews a head even if the ledger says it was reviewed. A head
 	// the ledger has a row for keeps that row; a head with none gets one. It is
 	// for a one-off run (reviewd once --rereview) that wants a fresh look at
@@ -115,11 +122,14 @@ type Poller struct {
 	// Log receives one line per decision. Nil uses slog.Default.
 	Log *slog.Logger
 
-	mu           sync.Mutex
-	failures     map[string]int
-	firstPending map[string]time.Time
-	lastStatus   map[string]string
-	inFlight     map[string]struct{}
+	mu               sync.Mutex
+	failures         map[string]int
+	firstPending     map[string]time.Time
+	lastStatus       map[string]string
+	inFlight         map[string]struct{}
+	actionsWarned    map[string]bool
+	memApprovedHeads map[string]bool
+	memMaxTriggerID  map[string]int64
 }
 
 // Stats summarizes one polling cycle for the operator.
@@ -130,6 +140,9 @@ type Stats struct {
 	AlreadyReviewed  int
 	Drafts           int
 	WaitingForChecks int
+	// AwaitingApproval counts open PR heads held because their author is not
+	// in auto_review_authors and no maintainer trigger has arrived yet.
+	AwaitingApproval int
 	// Dispatched counts reviews started on worker goroutines in this cycle.
 	Dispatched int
 	// InFlight counts open PR heads skipped because a review is already running.
@@ -263,7 +276,8 @@ func (p *Poller) logCycle(st Stats, start time.Time) {
 	p.log().Info("poll cycle finished",
 		"repos", st.Repos, "prs_seen", st.PRsSeen, "dispatched", st.Dispatched,
 		"in_flight", st.InFlight, "queued", st.Queued, "reviewed", st.Reviewed,
-		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts, "waiting_for_checks", st.WaitingForChecks,
+		"already_reviewed", st.AlreadyReviewed, "drafts", st.Drafts,
+		"waiting_for_checks", st.WaitingForChecks, "awaiting_approval", st.AwaitingApproval,
 		"failed", st.Failed, "given_up", st.GivenUp,
 		"repo_errors", st.RepoErrors, "record_errors", st.RecordErrors,
 		"max_concurrent", p.limit(), "backoff", st.Backoff.String(),
@@ -306,7 +320,15 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		p.log().Warn("giving up on this head until it changes", "repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA, "failed_attempts", n)
 		return
 	}
-	if p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r.FullName, pr, key, c) {
+	needWorkflowCheck := p.WaitForChecks || (r.AutoReviewGated && !p.BypassGate && r.ExternalPRTrigger == config.ExternalPRTriggerCIOrComment)
+	if needWorkflowCheck && p.deferForWorkflowApproval(ctx, r.FullName, pr, key, c) {
+		return
+	}
+	deferredByGate, checksVerified := p.deferForExternalGate(ctx, r, pr, key, c)
+	if deferredByGate {
+		return
+	}
+	if !checksVerified && p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r.FullName, pr, key, c) {
 		return
 	}
 	repush, err := p.Store.HasPriorReview(ctx, r.FullName, pr.Number)

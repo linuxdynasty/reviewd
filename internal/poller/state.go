@@ -82,4 +82,9 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 			delete(p.lastStatus, k)
 		}
 	}
+	for k := range p.memApprovedHeads {
+		if !seen[k] && !p.isInFlightLocked(k) {
+			delete(p.memApprovedHeads, k)
+		}
+	}
 }

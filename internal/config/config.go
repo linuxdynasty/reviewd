@@ -56,9 +56,10 @@ type Defaults struct {
 	// WaitForChecksTimeoutMinutes bounds how long reviewd waits for pending CI
 	// checks on one head before reviewing anyway.
 	WaitForChecksTimeoutMinutes int `toml:"wait_for_checks_timeout_minutes"`
-	// WaitForChecksIgnore lists case-insensitive check-run name substrings to
-	// ignore while waiting for pending CI checks, so slow non-proof tail jobs do
-	// not delay reviews.
+	// WaitForChecksIgnore lists case-insensitive check-run patterns to ignore
+	// while waiting for pending CI checks, matching exact names, " / " job
+	// suffixes (e.g. "workflow / job"), or globs (*, ?, [), so slow non-proof
+	// tail jobs do not delay reviews.
 	WaitForChecksIgnore []string `toml:"wait_for_checks_ignore"`
 	// PublishStatus publishes a GitHub commit status ("pending", "success",
 	// "failure", "error") on each PR head so agents and branch checks can wait

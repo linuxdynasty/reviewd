@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,5 +134,130 @@ func TestWaitForChecksDisabledDispatchesImmediately(t *testing.T) {
 
 	if st := p.PollOnce(context.Background(), repos("o/r")); st.Reviewed != 1 || st.WaitingForChecks != 0 {
 		t.Fatalf("stats = %+v, want Reviewed=1 when WaitForChecks=false", st)
+	}
+}
+
+func TestWaitForChecksIgnoreMatching(t *testing.T) {
+	cases := []struct {
+		name      string
+		patterns  []string
+		checkName string
+		want      bool
+	}{
+		{
+			name:      "exact match case-insensitive",
+			patterns:  []string{"cloudflare pages"},
+			checkName: "Cloudflare Pages",
+			want:      true,
+		},
+		{
+			name:      "workflow slash job suffix match",
+			patterns:  []string{"scheduled-freshness-scale"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      true,
+		},
+		{
+			name:      "workflow slash job suffix match case-insensitive",
+			patterns:  []string{"Scheduled-Freshness-Scale"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      true,
+		},
+		{
+			name:      "nested workflow suffix match",
+			patterns:  []string{"leaf-job"},
+			checkName: "outer / middle / leaf-job",
+			want:      true,
+		},
+		{
+			name:      "explicit workflow glob match",
+			patterns:  []string{"call-postgres-scheduled-live / *"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      true,
+		},
+		{
+			name:      "explicit job suffix glob match",
+			patterns:  []string{"scheduled-*"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      true,
+		},
+		{
+			name:      "unrelated partial substring must not match",
+			patterns:  []string{"freshness"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      false,
+		},
+		{
+			name:      "partial prefix substring must not match",
+			patterns:  []string{"scheduled"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      false,
+		},
+		{
+			name:      "workflow prefix alone without glob must not match",
+			patterns:  []string{"call-postgres-scheduled-live"},
+			checkName: "call-postgres-scheduled-live / scheduled-freshness-scale",
+			want:      false,
+		},
+		{
+			name:      "substring inside bare job name must not match",
+			patterns:  []string{"core"},
+			checkName: "go-core-complete",
+			want:      false,
+		},
+		{
+			name:      "invalid glob pattern safely does not match",
+			patterns:  []string{"[unclosed"},
+			checkName: "go-core-complete",
+			want:      false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &Poller{WaitForChecksIgnore: tc.patterns}
+			got := p.isIgnoredCheck(tc.checkName)
+			if got != tc.want {
+				t.Errorf("isIgnoredCheck(%q) with patterns %v = %v, want %v", tc.checkName, tc.patterns, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWaitForChecksLogsPendingNamesCappedAtFive(t *testing.T) {
+	store := newStore()
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(16, "sha6")}}}
+	checks := &fakeChecks{runs: map[string][]github.CheckRun{
+		"sha6": {
+			{Name: "done-check", Status: "completed", Conclusion: "success"},
+			{Name: "call-postgres-scheduled-live / scheduled-freshness-scale", Status: "in_progress"},
+			{Name: "check-1", Status: "in_progress"},
+			{Name: "check-2", Status: "queued"},
+			{Name: "check-3", Status: "in_progress"},
+			{Name: "check-4", Status: "queued"},
+			{Name: "check-5", Status: "in_progress"},
+			{Name: "check-6", Status: "in_progress"},
+		},
+	}}
+	var buf bytes.Buffer
+	p := newPoller(lister, store, &fakeReviewer{})
+	p.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	p.Checks = checks
+	p.WaitForChecks = true
+	p.WaitForChecksIgnore = []string{"scheduled-freshness-scale"}
+
+	st := p.PollOnce(context.Background(), repos("o/r"))
+	if st.WaitingForChecks != 1 {
+		t.Fatalf("stats = %+v, want WaitingForChecks=1", st)
+	}
+	logged := buf.String()
+	wantNames := "check-1, check-2, check-3, check-4, check-5"
+	if !strings.Contains(logged, wantNames) {
+		t.Errorf("log output = %q, want pending_names containing %q", logged, wantNames)
+	}
+	if strings.Contains(logged, "check-6") {
+		t.Errorf("log output = %q, must cap pending_names at 5", logged)
+	}
+	if strings.Contains(logged, "scheduled-freshness-scale") || strings.Contains(logged, "done-check") {
+		t.Errorf("log output = %q, must exclude ignored and completed checks from pending_names", logged)
 	}
 }

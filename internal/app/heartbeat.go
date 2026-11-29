@@ -30,17 +30,17 @@ type beat struct {
 }
 
 type cycle struct {
-	Repos           int    `json:"repos"`
-	PRsSeen         int    `json:"prs_seen"`
-	Reviewed        int    `json:"reviewed"`
+	Repos            int    `json:"repos"`
+	PRsSeen          int    `json:"prs_seen"`
+	Reviewed         int    `json:"reviewed"`
 	AlreadyReviewed  int    `json:"already_reviewed"`
 	Drafts           int    `json:"drafts"`
 	WaitingForChecks int    `json:"waiting_for_checks"`
 	GivenUp          int    `json:"given_up"`
-	Failed          int    `json:"failed"`
-	RepoErrors      int    `json:"repo_errors"`
-	RecordErrors    int    `json:"record_errors"`
-	Backoff         string `json:"backoff"`
+	Failed           int    `json:"failed"`
+	RepoErrors       int    `json:"repo_errors"`
+	RecordErrors     int    `json:"record_errors"`
+	Backoff          string `json:"backoff"`
 }
 
 func (h *heartbeat) start() {

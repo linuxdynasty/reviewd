@@ -283,3 +283,40 @@ func (c *Client) DefaultBranch(ctx context.Context, repo string) (string, error)
 	}
 	return out.DefaultBranch, nil
 }
+
+// CommitStatus is a GitHub commit status published on a PR head commit.
+type CommitStatus struct {
+	// State is one of "pending", "success", "failure", or "error".
+	State string
+	// Context names the status check, for example "reviewd".
+	Context string
+	// Description is a short summary (truncated to GitHub's 140-character limit).
+	Description string
+	// TargetURL optionally links to the review comment on GitHub.
+	TargetURL string
+}
+
+// maxStatusDescription is GitHub's maximum length for a commit status description.
+const maxStatusDescription = 140
+
+// CreateCommitStatus publishes a commit status on sha in repo.
+func (c *Client) CreateCommitStatus(ctx context.Context, repo, sha string, status CommitStatus) error {
+	desc := status.Description
+	if len(desc) > maxStatusDescription {
+		desc = desc[:maxStatusDescription]
+	}
+	payload := struct {
+		State       string `json:"state"`
+		Context     string `json:"context"`
+		Description string `json:"description,omitempty"`
+		TargetURL   string `json:"target_url,omitempty"`
+	}{
+		State:       status.State,
+		Context:     status.Context,
+		Description: desc,
+		TargetURL:   status.TargetURL,
+	}
+	u := c.baseURL + "/repos/" + repo + "/statuses/" + url.PathEscape(sha)
+	_, err := c.post(ctx, u, payload, nil)
+	return err
+}

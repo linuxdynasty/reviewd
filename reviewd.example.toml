@@ -24,6 +24,15 @@ skip_drafts = true
 # see finished live/race CI results instead of flagging pending checks as proof gaps.
 wait_for_checks = true
 wait_for_checks_timeout_minutes = 30
+# Optional case-insensitive check-run substrings to skip while waiting for CI,
+# so slow non-proof tail jobs do not delay reviews.
+wait_for_checks_ignore = []
+
+# Publish a GitHub commit status ("pending" while waiting/reviewing, "success"
+# when clean, "failure" when blocking, "error" on give-up) so merge gates and
+# PR watchers wait for reviewd instead of merging ahead of the review.
+publish_status = false
+status_context = "reviewd"
 
 # Let the engine use the repository's own rules and skills (AGENTS.md,
 # .agents/). They are copied from the BASE branch, never from the pull

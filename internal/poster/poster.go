@@ -6,6 +6,7 @@ package poster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
@@ -23,6 +24,13 @@ type Result struct {
 	ReviewID int64
 	// Counts are the accepted findings by severity.
 	Counts findings.Counts
+	// MissingProof counts required proof tiers that were absent or unevidenced.
+	MissingProof int
+	// RejectedBlocking counts P0/P1 findings dropped by validation.
+	RejectedBlocking int
+	// Blocking is true when the review withholds the all-clear (any P0/P1,
+	// rejected blocking finding, or missing required proof).
+	Blocking bool
 	// ReactionErr is set when the review posted but the thumbs-up failed. It is
 	// not an error from Post: the review exists, and failing would repost it.
 	ReactionErr error
@@ -35,6 +43,18 @@ var ErrSecretInOutput = errors.New("poster: the engine output contains a credent
 // Marker is the hidden text appended to every review body. It lets a later run
 // recognize that this head was already reviewed even if the ledger write failed.
 func Marker(headSHA string) string { return "<!-- reviewd:head=" + headSHA + " -->" }
+
+// VerdictMarker is the machine-readable verdict tag appended to every review
+// body alongside Marker so merge gates can detect blocking body-only reviews
+// even when zero inline review threads were opened.
+func VerdictMarker(blocking bool, counts findings.Counts, missingProof, rejectedBlocking int) string {
+	verdict := "clean"
+	if blocking {
+		verdict = "blocking"
+	}
+	return fmt.Sprintf("<!-- reviewd:verdict=%s p0=%d p1=%d p2=%d p3=%d missing_proof=%d rejected_blocking=%d -->",
+		verdict, counts.P0, counts.P1, counts.P2, counts.P3, missingProof, rejectedBlocking)
+}
 
 // Post is PostGuarded with no known secrets.
 func Post(ctx context.Context, c Client, repo string, pr github.PullRequest, rep findings.Report, chk findings.Checked) (Result, error) {
@@ -51,9 +71,15 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 	if leaksAny(rep, chk, secrets) {
 		return Result{}, ErrSecretInOutput
 	}
+	counts := chk.Counts()
+	missingProof := len(chk.MissingProof)
+	rejectedBlocking := chk.RejectedBlocking()
+	blocking := counts.P0+counts.P1 > 0 || rejectedBlocking > 0 || missingProof > 0
+	verdictTag := VerdictMarker(blocking, counts, missingProof, rejectedBlocking)
+
 	req := github.ReviewRequest{
 		CommitSHA: pr.HeadSHA,
-		Body:      withMarker(renderBody(rep, chk.BodyOnly, chk), pr.HeadSHA),
+		Body:      withMarkers(renderBody(rep, chk.BodyOnly, chk), pr.HeadSHA, verdictTag),
 	}
 	for _, f := range chk.Inline {
 		req.Comments = append(req.Comments, github.ReviewComment{Path: f.File, Line: f.Line, Body: renderFinding(f, false)})
@@ -71,7 +97,7 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		// GitHub rejects the whole review when one inline line is not in the
 		// diff. Keep every finding by moving them into the body.
 		loose := append(append([]findings.Finding(nil), chk.Inline...), chk.BodyOnly...)
-		req = github.ReviewRequest{CommitSHA: pr.HeadSHA, Body: withMarker(renderBody(rep, loose, chk), pr.HeadSHA)}
+		req = github.ReviewRequest{CommitSHA: pr.HeadSHA, Body: withMarkers(renderBody(rep, loose, chk), pr.HeadSHA, verdictTag)}
 		if leaksRendered(req, secrets) {
 			return Result{}, ErrSecretInOutput
 		}
@@ -81,8 +107,14 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		return Result{}, err
 	}
 
-	res := Result{ReviewID: id, Counts: chk.Counts()}
-	if res.Counts.P0+res.Counts.P1 == 0 && chk.RejectedBlocking() == 0 && len(chk.MissingProof) == 0 {
+	res := Result{
+		ReviewID:         id,
+		Counts:           counts,
+		MissingProof:     missingProof,
+		RejectedBlocking: rejectedBlocking,
+		Blocking:         blocking,
+	}
+	if !blocking {
 		res.ReactionErr = c.AddThumbsUp(ctx, repo, pr.Number)
 	}
 	return res, nil
@@ -99,4 +131,6 @@ func leaksRendered(req github.ReviewRequest, secrets []string) bool {
 	return LeaksTexts(texts, secrets)
 }
 
-func withMarker(body, head string) string { return body + "\n\n" + Marker(head) + "\n" }
+func withMarkers(body, head, verdictTag string) string {
+	return body + "\n\n" + Marker(head) + "\n" + verdictTag + "\n"
+}

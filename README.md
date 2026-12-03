@@ -195,7 +195,7 @@ Set `engine` (and optional `model`) under `[defaults]` or override them per `[[t
 | `pi` | `pi -p` | `--no-session --tools read,grep,find,ls` (adds `bash` only when `run_checks = true` on a non-fork PR) | `reviewd` validator |
 | `echo` | built-in | No subprocess; emits a placeholder report for setup testing | built-in |
 
-Every external engine runs in its own process group (killed on timeout), caps stdout at 1 MiB, receives prompts via stdin or a `0600` temp file (never in command-line arguments), and inherits only POSIX/XDG variables plus its own CLI/provider prefix. For multi-provider CLIs (`opencode` and `pi`), only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed.
+Every external engine runs in its own process group (killed on timeout), caps stdout at 1 MiB (for `opencode`, tool events don't count toward it, and one event line may be up to 8 MiB), receives prompts via stdin or a `0600` temp file (never in command-line arguments), and inherits only POSIX/XDG variables plus its own CLI/provider prefix. For multi-provider CLIs (`opencode` and `pi`), only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed.
 
 ---
 

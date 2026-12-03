@@ -22,13 +22,19 @@ type runSpec struct {
 	stdin       io.Reader
 	envPrefixes []string
 	extraEnv    []string
+	// stdout collects the process output. Nil keeps all of it, up to
+	// MaxOutputBytes.
+	stdout outputBuffer
 }
 
 // runSubprocess executes an engine CLI with process-group isolation, output
 // byte capping, allowlisted environment variables, and transient rate-limit
 // classification.
 func runSubprocess(ctx context.Context, spec runSpec) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, spec.bin, spec.args...)
+	// The process is also canceled as soon as its output passes the limit.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(runCtx, spec.bin, spec.args...)
 	cmd.Env = append(engineEnv(spec.envPrefixes...), spec.extraEnv...)
 	cmd.Dir = spec.dir
 	cmd.Stdin = spec.stdin
@@ -37,22 +43,27 @@ func runSubprocess(ctx context.Context, spec runSpec) ([]byte, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
-	var stdout limitedBuffer
-	stdout.limit = MaxOutputBytes
+	stdout := spec.stdout
+	if stdout == nil {
+		stdout = &limitedBuffer{limit: MaxOutputBytes}
+	}
 	var stderr tailBuffer
 	stderr.keep = stderrTail
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdout, cmd.Stderr = stopOnError{stdout, stop}, &stderr
 
 	err := cmd.Run()
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
+	// Read the output first: it flushes a final unterminated line, which can
+	// itself pass the limit.
+	out := stdout.String()
+	if stdout.overflowed() {
+		return nil, fmt.Errorf("engine: %s wrote more than %d bytes", spec.name, MaxOutputBytes)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("engine: %s stopped: %w", spec.name, ctx.Err())
-		}
-		if stdout.overflow {
-			return nil, fmt.Errorf("engine: %s wrote more than %d bytes", spec.name, MaxOutputBytes)
 		}
 		msg := fmt.Sprintf("engine: %s: %v: %s", spec.name, err, strings.TrimSpace(stderr.String()))
 		if after, ok := classifyTransient(stderr.String(), time.Now()); ok {
@@ -60,7 +71,22 @@ func runSubprocess(ctx context.Context, spec runSpec) ([]byte, error) {
 		}
 		return nil, errors.New(msg)
 	}
-	return []byte(strings.TrimSpace(stdout.String())), nil
+	return []byte(strings.TrimSpace(out)), nil
+}
+
+// stopOnError calls stop when a write is refused, so the engine does not keep
+// running with nowhere to write.
+type stopOnError struct {
+	w    io.Writer
+	stop func()
+}
+
+func (s stopOnError) Write(p []byte) (int, error) {
+	n, err := s.w.Write(p)
+	if err != nil {
+		s.stop()
+	}
+	return n, err
 }
 
 // engineEnv passes the engine only base POSIX/XDG variables and variables whose
@@ -153,9 +179,9 @@ func extractStructuredOrResult(raw []byte) []byte {
 	return []byte(trimmed)
 }
 
-// extractOpenCodeJSONStream collects assistant text blocks from `opencode run
-// --format json` NDJSON output. If stdout is already plain JSON or plain text,
-// it falls back to returning it directly.
+// extractOpenCodeJSONStream returns the final assistant text block from
+// `opencode run --format json` NDJSON output. If stdout is already plain JSON
+// or plain text, it falls back to returning it directly.
 func extractOpenCodeJSONStream(raw []byte) []byte {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
@@ -186,7 +212,8 @@ func extractOpenCodeJSONStream(raw []byte) []byte {
 		}
 	}
 	if len(parts) > 0 {
-		return []byte(strings.TrimSpace(strings.Join(parts, "\n")))
+		// Earlier parts are progress notes written between tool calls.
+		return []byte(unfence(strings.TrimSpace(parts[len(parts)-1])))
 	}
 	return []byte(trimmed)
 }

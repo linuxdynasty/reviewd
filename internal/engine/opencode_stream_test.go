@@ -66,6 +66,15 @@ func TestOpenCodeReportIsTheFinalTextEvent(t *testing.T) {
 	}
 }
 
+func TestOpenCodeFencedReportIsUnwrapped(t *testing.T) {
+	const event = `{"type":"text","part":{"type":"text","text":"` + "```json" + `\n{\"verdict\":\"ok\"}\n` + "```" + `"}}`
+	bin, _ := fakeCLI(t, "opencode", "cat >/dev/null\nprintf '%s\\n' '"+event+"'")
+	out, err := OpenCode{Bin: bin}.Review(context.Background(), Request{Workspace: t.TempDir(), Prompt: "p"})
+	if err != nil || string(out) != `{"verdict":"ok"}` {
+		t.Fatalf("Review() = %q, %v; want the report without its fence, nil", out, err)
+	}
+}
+
 func TestUnfence(t *testing.T) {
 	const rep = `{"verdict":"ok"}`
 	prose := "Here is the report:\n```json\n" + rep + "\n```"

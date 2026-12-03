@@ -81,6 +81,9 @@ func TestUnfence(t *testing.T) {
 	two := "```json\n{}\n```\nand\n```json\n{}\n```"
 	cases := map[string]struct{ in, want string }{
 		"json fence":       {"```json\n" + rep + "\n```", rep},
+		"upper-case tag":   {"```JSON\n" + rep + "\n```", rep},
+		"spaced tag":       {"``` json \n" + rep + "\n```", rep},
+		"other language":   {"```go\nx\n```", "```go\nx\n```"},
 		"bare fence":       {"```\n" + rep + "\n```", rep},
 		"no fence":         {rep, rep},
 		"prose then fence": {prose, prose},

@@ -98,7 +98,9 @@ func unfence(s string) string {
 		return s
 	}
 	lang, body, ok := strings.Cut(body, "\n")
-	if !ok || lang != "" && lang != "json" {
+	// The language tag is not case-sensitive and may be padded.
+	lang = strings.TrimSpace(lang)
+	if !ok || lang != "" && !strings.EqualFold(lang, "json") {
 		return s
 	}
 	body, ok = strings.CutSuffix(body, "\n```")

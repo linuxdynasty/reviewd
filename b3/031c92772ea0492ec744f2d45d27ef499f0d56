@@ -1,0 +1,19 @@
+internal/engine/opencode_stream_test.go
+  s_4f7db96f2c3acc::t_bf866722e1c518 78-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b3031c92772ea0492ec744f2d45d27ef499f0d56",
+  "prompts": {},
+  "sessions": {
+    "s_4f7db96f2c3acc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4a06bcc6-e271-44a1-bbc9-db0ad56da5f7",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Eshu Fetch Guard Test <test@example.invalid>"
+    }
+  }
+}

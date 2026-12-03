@@ -1,0 +1,29 @@
+internal/engine/runner.go
+  s_4f7db96f2c3acc::t_e0f1c6c89cb2e7 183-184
+  s_4f7db96f2c3acc::t_bda6e9f01f0bb4 182
+  s_4f7db96f2c3acc::t_bad4ec36274fd3 25-27,34-37,46-49,52,58-63,74-89,215-216
+README.md
+  s_4f7db96f2c3acc::t_79c7ea5a3f9e7d 198
+internal/engine/opencode.go
+  s_4f7db96f2c3acc::t_66ef845ef5978f 19-24,71,74
+internal/engine/opencode_stream_test.go
+  s_4f7db96f2c3acc::t_cc2a789b960599 1-101
+internal/engine/stream.go
+  s_4f7db96f2c3acc::t_462ae929c6a3aa 1-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "045034455fffe7ec155d53a11ba19e7e76ddb3fc",
+  "prompts": {},
+  "sessions": {
+    "s_4f7db96f2c3acc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4a06bcc6-e271-44a1-bbc9-db0ad56da5f7",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Eshu Fetch Guard Test <test@example.invalid>"
+    }
+  }
+}

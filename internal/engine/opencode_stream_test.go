@@ -75,6 +75,28 @@ func TestOpenCodeFencedReportIsUnwrapped(t *testing.T) {
 	}
 }
 
+func TestOpenCodeFinalLineWithoutNewline(t *testing.T) {
+	review := func(t *testing.T, emit string) ([]byte, error) {
+		t.Helper()
+		bin, _ := fakeCLI(t, "opencode", "cat >/dev/null\n"+emit)
+		return OpenCode{Bin: bin}.Review(context.Background(), Request{Workspace: t.TempDir(), Prompt: "p"})
+	}
+	t.Run("kept", func(t *testing.T) {
+		out, err := review(t, "printf '%s' '"+textEvent+"'")
+		if err != nil || string(out) != `{"verdict":"ok"}` {
+			t.Fatalf("Review() = %q, %v; want the report, nil", out, err)
+		}
+	})
+	t.Run("over the limit", func(t *testing.T) {
+		// Past the kept limit but under the line limit, so only the final
+		// flush can refuse it.
+		out, err := review(t, "head -c 1500000 /dev/zero | tr '\\0' x")
+		if err == nil || !strings.Contains(err.Error(), "wrote more than") {
+			t.Fatalf("Review() = %.50q, %v; want an output limit error", out, err)
+		}
+	})
+}
+
 func TestUnfence(t *testing.T) {
 	const rep = `{"verdict":"ok"}`
 	prose := "Here is the report:\n```json\n" + rep + "\n```"

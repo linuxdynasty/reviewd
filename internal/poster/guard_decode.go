@@ -13,28 +13,44 @@ import (
 // escapes: JSON escapes, then HTML entities, then percent escapes, then hex with
 // a 0x, \x or x prefix, repeated until nothing changes (at most three rounds, so
 // an escape produced by an entity or an encoding nested in another is undone, in
-// either order of nesting). A form equal to an earlier one is left out. Each
-// round also covers a single decoding, since a decoder leaves text without that
-// kind of escape as it is.
+// either order of nesting). The escapes are also undone with no hex prefix
+// removed, because a secret can itself hold "x" and two hex digits, which the
+// prefix removal would cut out of it. A form equal to an earlier one is left
+// out. Each round also covers a single decoding, since a decoder leaves text
+// without that kind of escape as it is.
 func decodedForms(text string) []string {
 	forms := []string{text}
-	add := func(f string) bool {
+	add := func(f string) {
 		for _, have := range forms {
 			if f == have {
-				return false
+				return
 			}
 		}
 		forms = append(forms, f)
-		return true
 	}
-	cur := text
+	// cur has hex prefixes removed after every round; plain never does.
+	cur, plain := text, text
 	for round := 0; round < 3; round++ {
-		cur = hexUnprefix(percentDecode(html.UnescapeString(jsonUnescape(cur))))
-		if !add(cur) {
+		decoded := unescape(cur)
+		nextPlain := decoded
+		if plain != cur {
+			nextPlain = unescape(plain)
+		}
+		next := hexUnprefix(decoded)
+		add(next)
+		add(nextPlain)
+		if next == cur && nextPlain == plain {
 			break
 		}
+		cur, plain = next, nextPlain
 	}
 	return forms
+}
+
+// unescape undoes one layer of JSON escapes, then HTML entities, then percent
+// escapes.
+func unescape(s string) string {
+	return percentDecode(html.UnescapeString(jsonUnescape(s)))
 }
 
 // hexPair matches two hex digits written as 0xNN, \xNN or xNN.

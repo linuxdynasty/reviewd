@@ -4,6 +4,7 @@
 package findings
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +26,36 @@ var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 // header. Deleted and binary files have no new side and are not indexed.
 func ParseDiff(diff string) DiffIndex {
 	idx := DiffIndex{}
+	walkNewSide(diff, func(file string, line int, _ string, _ bool) {
+		idx.add(file, line)
+	})
+	return idx
+}
+
+// AddedLine is one line a unified diff adds, at its new-side position.
+type AddedLine struct {
+	File string
+	Line int
+	// Text is the line without its leading "+".
+	Text string
+}
+
+// AddedLines returns the lines diff adds, in diff order. Context and removed
+// lines are not returned. It reads hunks the way ParseDiff does, so every
+// result is a line ParseDiff indexes.
+func AddedLines(diff string) []AddedLine {
+	var out []AddedLine
+	walkNewSide(diff, func(file string, line int, text string, added bool) {
+		if added && file != "" {
+			out = append(out, AddedLine{File: file, Line: line, Text: text})
+		}
+	})
+	return out
+}
+
+// walkNewSide calls visit for every new-side line of a unified diff. added is
+// true for a "+" line and false for a context line.
+func walkNewSide(diff string, visit func(file string, line int, text string, added bool)) {
 	var file string
 	var remOld, remNew, newLine int
 	for _, line := range strings.Split(diff, "\n") {
@@ -32,13 +63,13 @@ func ParseDiff(diff string) DiffIndex {
 			switch {
 			case strings.HasPrefix(line, "\\"):
 			case strings.HasPrefix(line, "+"):
-				idx.add(file, newLine)
+				visit(file, newLine, line[1:], true)
 				newLine++
 				remNew--
 			case strings.HasPrefix(line, "-"):
 				remOld--
 			default: // context; an editor may have stripped its single space
-				idx.add(file, newLine)
+				visit(file, newLine, strings.TrimPrefix(line, " "), false)
 				newLine++
 				remOld--
 				remNew--
@@ -50,7 +81,7 @@ func ParseDiff(diff string) DiffIndex {
 			file = newPath(strings.TrimPrefix(line, "+++ "))
 		case strings.HasPrefix(line, "diff --git "):
 			file = ""
-		default:
+		case strings.HasPrefix(line, "@@ "):
 			m := hunkHeader.FindStringSubmatch(line)
 			if m == nil {
 				continue
@@ -60,7 +91,6 @@ func ParseDiff(diff string) DiffIndex {
 			newLine, _ = strconv.Atoi(m[2])
 		}
 	}
-	return idx
 }
 
 func (d DiffIndex) add(file string, line int) {
@@ -95,6 +125,36 @@ func newPath(v string) string {
 		}
 	}
 	return strings.TrimPrefix(v, "b/")
+}
+
+// gitEscapes are the bytes git writes as a letter after a backslash.
+const gitEscapes = "\a\b\f\n\r\t\v\\\""
+
+// GitQuote returns path as git writes it in a diff header: unchanged when it is
+// printable ASCII with no quote or backslash, otherwise a C-style quoted string
+// on one line. Anything that puts a path into diff text must use it, or the
+// path's author can forge headers and hunks.
+func GitQuote(path string) string {
+	var b strings.Builder
+	quoted := false
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		switch at := strings.IndexByte(gitEscapes, c); {
+		case at >= 0:
+			b.WriteByte('\\')
+			b.WriteByte(`abfnrtv\"`[at])
+		case c < 0x20 || c > 0x7e:
+			fmt.Fprintf(&b, `\%03o`, c)
+		default:
+			b.WriteByte(c)
+			continue
+		}
+		quoted = true
+	}
+	if !quoted {
+		return path
+	}
+	return `"` + b.String() + `"`
 }
 
 // gitUnquote decodes git's C-style quoting: the surrounding quotes, the escapes

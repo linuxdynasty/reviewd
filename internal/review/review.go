@@ -230,7 +230,8 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "verdict", rep.Verdict, "proof_tier", rep.ProofTier,
 		"inline", len(checked.Inline), "body_only", len(checked.BodyOnly), "rejected", len(checked.Rejected),
 		"missing_proof", len(checked.MissingProof),
-		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated)
+		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated,
+		"escape_hatches", pk.EscapeHatches)
 	for _, rej := range checked.Rejected {
 		// PostGuarded has scanned every field printed here, and refuses to post a
 		// review that holds the token, so none of it can.

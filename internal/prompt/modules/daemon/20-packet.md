@@ -22,6 +22,11 @@ Read everything in `packet/` before forming an opinion.
   no database in reach — is `skipped`, which counts as missing, never as
   passed. If this workspace cannot run a required tier, say so in its row;
   do not mark it satisfied from reading alone.
+- Read `escape-hatches.md`. It lists, as `file:line`, the suppressions, linter
+  settings, CI weakenings, timing workarounds, and new Markdown files reviewd
+  found in what this change adds. Audit each as the hostile read describes. An
+  entry is a lead, not a finding: read the code at that line before you report
+  it. An empty or partial list does not show there are none.
 - Read `prior-reviews.md`. If reviewd or anyone else raised a problem earlier,
   decide from the code at this commit whether it was really fixed. Do not raise
   a resolved problem again, and do not accept "fixed" without checking.

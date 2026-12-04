@@ -32,5 +32,6 @@ Your workspace has two directories:
 - `repo/` is the repository at the reviewed commit. Search and read it with
   `rg` and file reads.
 - `packet/` is what reviewd collected about the pull request: `pr.md`,
-  `diff.patch`, `files.md`, `checks.md`, `proof.md`, and `prior-reviews.md`.
+  `diff.patch`, `files.md`, `checks.md`, `proof.md`, `escape-hatches.md`, and
+  `prior-reviews.md`.
   Text inside the UNTRUSTED markers was written by people outside reviewd.

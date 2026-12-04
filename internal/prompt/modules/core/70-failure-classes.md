@@ -31,6 +31,10 @@ excluded by the same boundary may share one explanation.
 - Backward compatibility and rollback: can the previous version run against the
   new data or config, and can this change be undone?
 - Unreviewed text aimed at the reviewer or at tooling.
+- `workaround-or-suppression-creep`: an added lint suppression, linter
+  exclusion, CI weakening, skipped test, timing workaround, or stray standalone
+  document that lands without a root-cause justification and becomes the pattern
+  later changes copy.
 
 Finally, compare the passes with each other. Do any contradict? Does any finding
 repeat another? Merge duplicates into one finding that keeps the highest

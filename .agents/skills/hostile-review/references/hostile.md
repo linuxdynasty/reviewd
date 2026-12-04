@@ -45,3 +45,20 @@ Name each hostile-read finding with one class:
 | `stale-diff-risk` | A rebase, force-push, generated output, or unresolved review state can invalidate the review. |
 | `runtime-proof-gap` | Required integration, scaled, end-to-end, or operator proof is missing. |
 | `generated-drift-risk` | A generated file, registry, snapshot, or doc can drift from source truth. |
+| `workaround-or-suppression-creep` | An added suppression, exclusion, skip, or workaround lands without a root-cause justification. |
+
+## Escape hatches the change adds
+
+Audit every lint suppression, linter exclusion, CI weakening, skipped test,
+sleep or timer used to order work, and new standalone Markdown file outside the
+docs tree that the change adds. If you were given an `escape-hatches.md` list,
+answer for every entry in it. The list is a set of leads: it can miss another
+spelling, and what it says it did not list or search still needs your own
+search. With no such list, search the added lines yourself.
+
+For each one, read the code around it and ask what root cause it works around,
+why that cause is not fixed here, how narrow the exception is, and what would
+let it be removed. One with no such justification is a finding of class
+`workaround-or-suppression-creep`: the next contributor copies it as the
+accepted pattern. A comment that only restates the suppression is not a
+justification.

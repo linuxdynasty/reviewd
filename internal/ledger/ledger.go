@@ -1,5 +1,6 @@
 // Package ledger records which pull request head commits have been reviewed,
-// so a restart or a new poll never reviews the same commit twice.
+// so a restart or a new poll never reviews the same commit twice, and the
+// findings each review reported, so recurring defects can be found.
 //
 // It is backed by SQLite through the pure-Go modernc driver, so the reviewd
 // binary needs no cgo. A row is written only after a review was posted
@@ -23,7 +24,7 @@ import (
 // ErrNotFound is returned by Get when no review matches.
 var ErrNotFound = errors.New("ledger: review not found")
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const schema = `
 CREATE TABLE IF NOT EXISTS reviews (
@@ -49,6 +50,19 @@ CREATE TABLE IF NOT EXISTS trigger_approvals (
 	PRIMARY KEY (repo_key, pr, comment_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS trigger_approvals_by_head ON trigger_approvals (repo_key, pr, head_sha);
+CREATE TABLE IF NOT EXISTS findings (
+	repo_key   TEXT    NOT NULL,
+	pr         INTEGER NOT NULL,
+	head_sha   TEXT    NOT NULL,
+	severity   TEXT    NOT NULL,
+	confidence TEXT    NOT NULL,
+	class      TEXT    NOT NULL,
+	dir        TEXT    NOT NULL,
+	contract   TEXT    NOT NULL,
+	title      TEXT    NOT NULL,
+	posted_at  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS findings_by_posted ON findings (posted_at);
 `
 
 // Entry is one completed review of one head commit.
@@ -67,6 +81,9 @@ type Entry struct {
 	P0, P1, P2 int
 	// ReviewedAt is when the review finished. Zero means now when recording.
 	ReviewedAt time.Time
+	// Findings are the findings the review reported. Record stores them with
+	// the review; Get and Summary leave this empty.
+	Findings []Finding
 }
 
 // Ledger is a handle on the review ledger database. It is safe for
@@ -132,11 +149,35 @@ func (l *Ledger) HasPriorReview(ctx context.Context, repo string, pr int) (bool,
 	return true, nil
 }
 
-// Record stores a completed review. Recording the same repo, PR and head
-// commit again is a no-op: the first review stays on record.
+// Record stores a completed review and its findings in one transaction, so
+// either all of it is on record or none of it is. Recording the same repo, PR
+// and head commit again is a no-op: the first review and its findings stay.
 func (l *Ledger) Record(ctx context.Context, e Entry) error {
-	_, err := l.insert(ctx, l.db, e)
-	return err
+	if e.ReviewedAt.IsZero() {
+		e.ReviewedAt = time.Now()
+	}
+	// The pool holds one connection, so everything here must go through tx:
+	// a call on l.db would wait for tx to end and never return.
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin record: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// The review is written first: a transaction that starts with a write
+	// waits for another process instead of failing on a lock upgrade.
+	fresh, err := l.insert(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	if fresh {
+		if err := insertFindings(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit record: %w", err)
+	}
+	return nil
 }
 
 type execer interface {

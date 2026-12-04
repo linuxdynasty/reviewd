@@ -249,6 +249,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		MissingProof:     res.MissingProof,
 		RejectedBlocking: res.RejectedBlocking,
 		Blocking:         res.Blocking,
+		Findings:         ledgerFindings(checked),
 	}, nil
 }
 

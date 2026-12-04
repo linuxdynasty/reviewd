@@ -63,6 +63,8 @@ type Result struct {
 	RejectedBlocking int
 	// Blocking is true when the review withholds the all-clear.
 	Blocking bool
+	// Findings are the accepted findings, to be recorded with the review.
+	Findings []ledger.Finding
 }
 
 // Reviewer reviews one pull request head and posts the result. It returns an
@@ -411,7 +413,7 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
 	}
 	err = p.Store.Record(ctx, ledger.Entry{
 		Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, ReviewID: res.ReviewID,
-		Engine: job.Engine, P0: res.P0, P1: res.P1, P2: res.P2,
+		Engine: job.Engine, P0: res.P0, P1: res.P1, P2: res.P2, Findings: res.Findings,
 	})
 	if err != nil {
 		sink.noteRecordError()
@@ -420,7 +422,7 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
 		return
 	}
 	sink.noteReviewed()
-	log.Info("review recorded", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2,
+	log.Info("review recorded", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2, "findings", len(res.Findings),
 		"duration", time.Since(began).Round(time.Millisecond).String())
 }
 

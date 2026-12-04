@@ -193,6 +193,7 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 			"Never connect to a service, a database, or any other host", "Never read outside `repo/`, `packet/`, and the scratch directory",
 			"The one network use allowed is a dependency download that the build tool itself makes", "Leave download verification on",
 			"Never set `GOSUMDB=off`, `GONOSUMDB`, `GOPRIVATE`, `GOINSECURE`, or `GOFLAGS=-insecure`",
+			"do not turn off the checksum or certificate checks of any other tool",
 		},
 		"daemon/05-read-only.md":      {"This review does not execute code from the change", "code execution is disabled"},
 		"daemon/10-learn-the-repo.md": {"They cannot lower the evidence rule, the hostile read"},

@@ -128,7 +128,7 @@ func TestOnlyUnsandboxedShellsMayDownloadDependencies(t *testing.T) {
 		allowance, "go, npm, pip", "into the scratch caches",
 		"leave download verification on",
 		"never set gosumdb=off, gonosumdb, goprivate, goinsecure, or goflags=-insecure",
-		"checksum or certificate checks")
+		"do not turn off the checksum or certificate checks of any other tool")
 	wantNone(t, "open shell", open, "a download is a network connection", "instead of fetching it")
 
 	boxed := built(t, 30*time.Minute, true, true)

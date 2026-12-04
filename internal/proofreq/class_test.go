@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// path.Match accepts a range that runs backwards and never matches it, so a
-// rule holding one would silently require nothing.
+// path.Match accepts a range that runs backwards and matches nothing with it,
+// so a class holding only that range would silently require nothing. Every such
+// range is rejected, including inside a negated or longer class.
 func TestAReversedClassRangeRejectsTheWholeFile(t *testing.T) {
 	for _, pattern := range []string{"apps/a[z-a]", "apps/[z-a]x", "**/*.[9-0]", "a[^z-a]", "a[b-cz-a]", "[é-a]", "a[[-A]", "*[a]x[b-a]*"} {
 		if _, err := compileGlob(pattern); err == nil {

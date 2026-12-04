@@ -13,7 +13,10 @@ import (
 // how many paths there are, how deep they go and how long their segments are,
 // so a bound on any one of them would not bound the review. 3000 renamed files
 // with 150-byte paths, under the most rules, stay under three quarters of it;
-// spending all of it takes tens of seconds on a loaded host.
+// spending all of it can take minutes on a loaded host, longest for patterns
+// with character classes, which cost more than the units charged for them.
+// Patterns come from the base branch or the operator, and matching still stops
+// when the review is cancelled between paths.
 const maxMatchWork = 1 << 30
 
 // budget is the matching work one review has left.

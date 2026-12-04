@@ -81,7 +81,7 @@ func compileGlob(pattern string) (glob, error) {
 				return glob{}, fmt.Errorf("path pattern %q is malformed", pattern)
 			}
 			if reversedRange(seg) {
-				return glob{}, fmt.Errorf("path pattern %q holds a character range that runs backwards and can never match", pattern)
+				return glob{}, fmt.Errorf("path pattern %q holds a character range that runs backwards, which matches nothing by itself", pattern)
 			}
 		}
 		segs = append(segs, seg)

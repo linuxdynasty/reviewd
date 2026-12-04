@@ -45,7 +45,7 @@ func TestApplyProofAddsMatchingCustomRulesAndRewritesProof(t *testing.T) {
 	proof := read(t, dir, "proof.md")
 	for _, want := range []string{
 		"## console-e2e (end-to-end or deployed)", "base branch's `.reviewd.toml`",
-		"console-e2e (chromium): success", "Loaded 1 rule from the base branch's .reviewd.toml.",
+		`"console-e2e (chromium)": success`, "Loaded 1 rule from the base branch's .reviewd.toml.",
 		"## ui-runtime (end-to-end or deployed)",
 	} {
 		if !strings.Contains(proof, want) {
@@ -81,7 +81,7 @@ func TestProofSurfacesExpectedArtifactsFromChecksAndTheDescription(t *testing.T)
 	proof := read(t, dir, "proof.md")
 
 	for _, want := range []string{
-		"Expected artifact `screenshot`", "CI checks that may carry it: upload-screenshots",
+		"Expected artifact `screenshot`", `CI checks that may carry it: "upload-screenshots"`,
 		"Expected artifact `measurement`", "the pull request description mentions it",
 		"an author's claim",
 	} {

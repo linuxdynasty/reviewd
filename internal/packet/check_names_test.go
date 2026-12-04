@@ -30,14 +30,14 @@ func TestCheckNamesCannotStartAPacketLine(t *testing.T) {
 	// One line per place a name is written: the evidence list, the artifact
 	// list, and a finished and a pending check.
 	for _, want := range []string{
-		"done" + shown + ": success;", "running" + shown + ": PENDING (in_progress);",
-		"CI checks that may carry it: done" + shown + ", running" + shown,
+		`"done` + shown + `": success;`, `"running` + shown + `": PENDING (in_progress);`,
+		`CI checks that may carry it: "done` + shown + `", "running` + shown + `"`,
 	} {
 		if !strings.Contains(proof, want) {
 			t.Errorf("proof.md does not show %q:\n%s", want, proof)
 		}
 	}
-	for _, want := range []string{"- done" + shown + ": success\n", "- running" + shown + ": PENDING (in_progress)\n"} {
+	for _, want := range []string{`- "done` + shown + `": success` + "\n", `- "running` + shown + `": PENDING (in_progress)` + "\n"} {
 		if !strings.Contains(checks, want) {
 			t.Errorf("checks.md does not show %q:\n%s", want, checks)
 		}

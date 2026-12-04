@@ -51,7 +51,7 @@ func writePreviousOnly(w io.Writer, renames []github.File) {
 	shown := renames[:min(len(renames), maxPreviousPaths)]
 	names := make([]string, len(shown))
 	for i, f := range shown {
-		names[i] = fmt.Sprintf("`%s` (now `%s`)", oneLine(f.PreviousFilename), oneLine(f.Filename))
+		names[i] = fmt.Sprintf("`%s` (now `%s`)", safeName(f.PreviousFilename), safeName(f.Filename))
 	}
 	more := ""
 	if n := len(renames) - len(shown); n > 0 {

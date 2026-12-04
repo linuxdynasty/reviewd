@@ -69,7 +69,7 @@ func writeArtifacts(b *strings.Builder, checks []github.CheckRun, body string, k
 		if matched := matchingChecks(checks, keywords); len(matched) > 0 {
 			names := make([]string, len(matched))
 			for i, c := range matched {
-				names[i] = oneLine(c.Name)
+				names[i] = quotedName(c.Name)
 			}
 			found = append(found, "CI checks that may carry it: "+strings.Join(names, ", "))
 		}

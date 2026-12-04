@@ -94,7 +94,7 @@ func writeCheckEvidence(b *strings.Builder, checks []github.CheckRun, patterns [
 		if c.Status != "completed" {
 			result = "PENDING (" + c.Status + ")"
 		}
-		fmt.Fprintf(b, " %s: %s;", oneLine(c.Name), result)
+		fmt.Fprintf(b, " %s: %s;", quotedName(c.Name), result)
 	}
 	b.WriteString("\n  A matching check name is a lead, not proof: confirm the changed code's tests were selected and not skipped.\n")
 }
@@ -106,7 +106,7 @@ func writeFileList(b *strings.Builder, heading string, files []string) {
 		return
 	}
 	for _, f := range files {
-		fmt.Fprintf(b, "- `%s`\n", oneLine(f))
+		fmt.Fprintf(b, "- `%s`\n", safeName(f))
 	}
 }
 

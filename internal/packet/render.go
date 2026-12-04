@@ -2,6 +2,7 @@ package packet
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/github"
@@ -29,6 +30,9 @@ func renderPull(repo string, p github.PullDetail) string {
 func renderFiles(files []github.File) string {
 	var b strings.Builder
 	b.WriteString("# Changed files\n\n")
+	if slices.ContainsFunc(files, hasBacktick) {
+		b.WriteString(backtickNote)
+	}
 	for _, f := range files {
 		note := ""
 		if f.Patch == "" {
@@ -36,11 +40,15 @@ func renderFiles(files []github.File) string {
 		}
 		from := ""
 		if f.PreviousFilename != "" {
-			from = " from `" + oneLine(f.PreviousFilename) + "`"
+			from = " from `" + safeName(f.PreviousFilename) + "`"
 		}
-		fmt.Fprintf(&b, "- %s `%s`%s (+%d -%d)%s\n", f.Status, oneLine(f.Filename), from, f.Additions, f.Deletions, note)
+		fmt.Fprintf(&b, "- %s `%s`%s (+%d -%d)%s\n", f.Status, safeName(f.Filename), from, f.Additions, f.Deletions, note)
 	}
 	return b.String()
+}
+
+func hasBacktick(f github.File) bool {
+	return strings.Contains(f.Filename+f.PreviousFilename, "`")
 }
 
 func renderChecks(runs []github.CheckRun) string {
@@ -51,10 +59,10 @@ func renderChecks(runs []github.CheckRun) string {
 	}
 	for _, r := range runs {
 		if r.Status != "completed" {
-			fmt.Fprintf(&b, "- %s: PENDING (%s)\n", oneLine(r.Name), r.Status)
+			fmt.Fprintf(&b, "- %s: PENDING (%s)\n", quotedName(r.Name), r.Status)
 			continue
 		}
-		fmt.Fprintf(&b, "- %s: %s\n", oneLine(r.Name), r.Conclusion)
+		fmt.Fprintf(&b, "- %s: %s\n", quotedName(r.Name), r.Conclusion)
 	}
 	return b.String()
 }
@@ -89,7 +97,7 @@ func renderPrior(reviews []github.Review, comments []github.PRComment, self stri
 		}
 	}
 	for _, c := range roots {
-		fmt.Fprintf(&body, "## Thread on %s:%d\n\n", c.Path, c.Line)
+		fmt.Fprintf(&body, "## Thread on %s:%d\n\n", safeName(c.Path), c.Line)
 		writeComment(&body, c, children, self, 0)
 		body.WriteString("\n")
 	}

@@ -58,7 +58,7 @@ func renderEscapeHatches(hatches []hatch, unscanned []string, partial bool) stri
 	if len(unscanned) > 0 {
 		body.WriteString("## Files not searched (no patch from GitHub)\n\n")
 		for _, name := range unscanned[:min(len(unscanned), maxHatchesPerKind)] {
-			fmt.Fprintf(&body, "- %s\n", oneLine(name))
+			fmt.Fprintf(&body, "- %s\n", safeName(name))
 		}
 		if n := len(unscanned) - maxHatchesPerKind; n > 0 {
 			fmt.Fprintf(&body, "%d more files not named\n", n)
@@ -90,7 +90,7 @@ func writeKind(b *strings.Builder, kind hatchKind, hatches []hatch) {
 	}
 	fmt.Fprintf(b, "## %s (%d)\n\n", kind, len(of))
 	for _, h := range of[:min(len(of), maxHatchesPerKind)] {
-		fmt.Fprintf(b, "- %s:%d: %s\n", oneLine(h.File), h.Line, oneLine(strings.ReplaceAll(h.Text, "\t", " ")))
+		fmt.Fprintf(b, "- %s:%d: %s\n", safeName(h.File), h.Line, oneLine(strings.ReplaceAll(h.Text, "\t", " ")))
 	}
 	if len(of) > maxHatchesPerKind {
 		writeOmitted(b, of[maxHatchesPerKind:])
@@ -109,7 +109,7 @@ func writeOmitted(b *strings.Builder, omitted []hatch) {
 	}
 	fmt.Fprintf(b, "%d more not listed, in:\n", len(omitted))
 	for _, name := range order[:min(len(order), maxOmittedFiles)] {
-		fmt.Fprintf(b, "- %s: %d not listed\n", oneLine(name), counts[name])
+		fmt.Fprintf(b, "- %s: %d not listed\n", safeName(name), counts[name])
 	}
 	if n := len(order) - maxOmittedFiles; n > 0 {
 		fmt.Fprintf(b, "and %d more files\n", n)

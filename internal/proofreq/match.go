@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// maxMatchWork bounds the glob matching of one review, in matching steps plus
-// path bytes read, over every rule, path and previous path together. The
-// change's author chooses how many paths there are and how deep they go, so a
-// bound on any one of them would not bound the review. The most files GitHub
-// lists, under the most rules, at ordinary depth, spends about half of it, and
-// spending all of it takes seconds.
+// maxMatchWork bounds the glob matching of one review, over every rule, path
+// and previous path together, in units of one matching step or one path byte
+// split. The change's author chooses how many paths there are and how deep
+// they go, so a bound on any one of them would not bound the review. 3000
+// renamed files with 150-byte paths, under the most rules, stay under three
+// quarters of it; spending all of it takes seconds.
 const maxMatchWork = 1 << 28
 
 // budget is the matching work one review has left.
@@ -19,24 +19,29 @@ type budget struct {
 	limit, left int
 }
 
-// match reports whether name matches g. ok is false, and nothing is walked,
-// when the worst case of walking it does not fit in what is left.
-func (b *budget) match(g glob, name string) (matched, ok bool) {
+// match reports whether parts, a split path, matches g. ok is false, and
+// nothing is walked, when the worst case of walking it does not fit in what is
+// left.
+func (b *budget) match(g glob, parts []string) (matched, ok bool) {
 	// Each (pattern segment, path segment) pair is entered at most twice.
-	worst := 2*(len(g.segs)+1)*(strings.Count(name, "/")+2) + 1 + len(name)
-	if worst > b.left {
+	if worst := 2*(len(g.segs)+1)*(len(parts)+1) + 1; worst > b.left {
 		return false, false
 	}
-	matched, steps := g.walk(name)
-	b.left -= steps + len(name)
+	matched, steps := g.walkParts(parts)
+	b.left -= steps
 	return matched, true
 }
 
 // matchesPath reports whether name matches any of the rule's globs. settled is
 // false when the budget ran out before that was known.
 func (c Custom) matchesPath(name string, b *budget) (matched, settled bool) {
+	if len(name) > b.left {
+		return false, false
+	}
+	b.left -= len(name)
+	parts := strings.Split(name, "/")
 	for _, g := range c.globs {
-		matched, ok := b.match(g, name)
+		matched, ok := b.match(g, parts)
 		if !ok {
 			return false, false
 		}

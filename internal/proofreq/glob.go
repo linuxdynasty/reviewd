@@ -59,23 +59,34 @@ func (g glob) match(name string) bool {
 // walk is match that also reports how many matching steps it took, so a test
 // can bound the work without timing it.
 func (g glob) walk(name string) (matched bool, steps int) {
-	parts := strings.Split(name, "/")
+	return g.walkParts(strings.Split(name, "/"))
+}
+
+// walkParts is walk over a path already split into its segments.
+func (g glob) walkParts(parts []string) (matched bool, steps int) {
 	// seen[i*(len(parts)+1)+j] marks pattern segment i against path segment j
 	// as already explored and failed. Each pair is explored once and does
 	// constant work apart from one path.Match, so the cost is proportional to
-	// pattern segments times path segments however many "**" there are.
-	seen := make([]bool, (len(g.segs)+1)*(len(parts)+1))
+	// pattern segments times path segments however many "**" there are. Pairs
+	// reached before the first "**" cannot be reached again, so seen is made
+	// only there and a walk that fails earlier allocates nothing for it.
+	var seen []bool
 	var rec func(i, j int) bool
 	rec = func(i, j int) bool {
 		steps++
 		if i == len(g.segs) {
 			return j == len(parts)
 		}
-		key := i*(len(parts)+1) + j
-		if seen[key] {
-			return false
+		if seen == nil && g.segs[i] == "**" {
+			seen = make([]bool, (len(g.segs)+1)*(len(parts)+1))
 		}
-		seen[key] = true
+		if seen != nil {
+			key := i*(len(parts)+1) + j
+			if seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
 		if g.segs[i] == "**" {
 			// "**" matches nothing here, or takes one path segment and stays.
 			// Trying every suffix in a loop would be quadratic in path depth.

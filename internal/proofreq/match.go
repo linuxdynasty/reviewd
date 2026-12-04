@@ -7,28 +7,32 @@ import (
 )
 
 // maxMatchWork bounds the glob matching of one review, over every rule, path
-// and previous path together, in units of one matching step or one path byte
-// split. The change's author chooses how many paths there are and how deep
-// they go, so a bound on any one of them would not bound the review. 3000
-// renamed files with 150-byte paths, under the most rules, stay under three
-// quarters of it; spending all of it takes seconds.
-const maxMatchWork = 1 << 28
+// and previous path together, in units of one matching step, one path byte
+// split, or one segment byte handed to a pattern (more for a long pattern
+// segment). The change's author chooses
+// how many paths there are, how deep they go and how long their segments are,
+// so a bound on any one of them would not bound the review. 3000 renamed files
+// with 150-byte paths, under the most rules, stay under three quarters of it;
+// spending all of it takes tens of seconds on a loaded host.
+const maxMatchWork = 1 << 30
 
 // budget is the matching work one review has left.
 type budget struct {
 	limit, left int
 }
 
-// match reports whether parts, a split path, matches g. ok is false, and
-// nothing is walked, when the worst case of walking it does not fit in what is
-// left.
-func (b *budget) match(g glob, parts []string) (matched, ok bool) {
-	// Each (pattern segment, path segment) pair is entered at most twice.
-	if worst := 2*(len(g.segs)+1)*(len(parts)+1) + 1; worst > b.left {
+// match reports whether parts, a path of size bytes split into segments,
+// matches g. ok is false, and nothing is walked, when the worst case of walking
+// it does not fit in what is left.
+func (b *budget) match(g glob, parts []string, size int) (matched, ok bool) {
+	// Each (pattern segment, path segment) pair is entered at most twice, and
+	// each pattern segment reads each path segment at most once.
+	worst := 2*(len(g.segs)+1)*(len(parts)+1) + 1 + g.weight*size + g.fixedSum*len(parts)
+	if worst > b.left {
 		return false, false
 	}
-	matched, steps := g.walkParts(parts)
-	b.left -= steps
+	matched, steps, read := g.walkParts(parts)
+	b.left -= steps + read
 	return matched, true
 }
 
@@ -41,7 +45,7 @@ func (c Custom) matchesPath(name string, b *budget) (matched, settled bool) {
 	b.left -= len(name)
 	parts := strings.Split(name, "/")
 	for _, g := range c.globs {
-		matched, ok := b.match(g, parts)
+		matched, ok := b.match(g, parts, len(name))
 		if !ok {
 			return false, false
 		}

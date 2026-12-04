@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// maxRules compiles the most rules a review can hold, each with the most paths.
-func maxRules(t *testing.T) []Custom {
+// maxRules compiles the most rules a review can hold, each with the most
+// paths, every one made by format from the rule and path numbers.
+func maxRules(t *testing.T, format string) []Custom {
 	t.Helper()
 	var out []Custom
 	for src, n := range map[Source]int{SourceRepository: MaxRepositoryRules, SourceOperator: MaxOperatorRules} {
@@ -17,7 +18,7 @@ func maxRules(t *testing.T) []Custom {
 		for i := range rules {
 			paths := make([]string, MaxPathsPerRule)
 			for j := range paths {
-				paths[j] = fmt.Sprintf("**/zz%d-%d/*.go", i, j)
+				paths[j] = fmt.Sprintf(format, i, j)
 			}
 			rules[i] = Rule{ID: fmt.Sprintf("%s-%d", src, i), Tier: "unit", Why: "x", Paths: paths}
 		}
@@ -40,17 +41,20 @@ func TestTheLargestOrdinaryChangeStaysInsideTheBudget(t *testing.T) {
 		head = append(head, fmt.Sprintf("%sFile%d.go", dir, i))
 		previous = append(previous, fmt.Sprintf("%sOld%d.go", dir, i))
 	}
-	got, err := ForChange(context.Background(), head, previous, maxRules(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if full := got.Work * 100; full > maxMatchWork*3/4 {
-		t.Errorf("3000 renamed files would spend %d of %d, want at most three quarters", full, maxMatchWork)
+	// A directory pattern, and the extension pattern that reads every segment.
+	for _, format := range []string{"**/zz%d-%d/*.go", "**/*.zz%d-%d"} {
+		got, err := ForChange(context.Background(), head, previous, maxRules(t, format))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if full := got.Work * 100; full > maxMatchWork*3/4 {
+			t.Errorf("%s: 3000 renamed files would spend %d of %d, want at most three quarters", format, full, maxMatchWork)
+		}
 	}
 }
 
-// A path is read once for each rule, however many patterns the rule has, and
-// each pattern is then charged the steps it takes.
+// A path is split once for each rule, however many patterns the rule has, and
+// each pattern is then charged the steps it takes and the segments it reads.
 func TestWorkChargesThePathOncePerRule(t *testing.T) {
 	r := uiRule()
 	r.Paths = []string{"a/x", "b/x", "c/x"}
@@ -63,8 +67,8 @@ func TestWorkChargesThePathOncePerRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One step per pattern: its first segment does not match.
-	if want := len(name) + 3; got.Work != want {
+	// One step per pattern: its first segment does not match "docs".
+	if want := len(name) + 3*(1+len("docs")); got.Work != want {
 		t.Errorf("work = %d, want %d", got.Work, want)
 	}
 }
@@ -79,7 +83,7 @@ func TestAWalkWithoutADoubleStarAllocatesNoMemo(t *testing.T) {
 	parts := strings.Split(strings.Repeat("d/", 10000)+"x", "/")
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	matched, steps := g.walkParts(parts)
+	matched, steps, _ := g.walkParts(parts)
 	runtime.ReadMemStats(&after)
 	if n := after.TotalAlloc - before.TotalAlloc; matched || steps != 1 || n > 64<<10 {
 		t.Errorf("matched %v in %d steps allocating %d bytes, want no match, 1 step, under 64 KiB", matched, steps, n)

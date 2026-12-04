@@ -15,7 +15,7 @@ import (
 // not be matched, not because a changed file matched it.
 func TestReviewWarnsWhenRuleMatchingReachesItsLimit(t *testing.T) {
 	r, gh, _ := proofSetup(t)
-	gh.files = append(gh.files, github.File{Filename: strings.Repeat("d/", 1<<21) + "x.bin"})
+	gh.files = append(gh.files, github.File{Filename: strings.Repeat("d/", 1<<22) + "x.bin"})
 	var buf bytes.Buffer
 	r.Log = slog.New(slog.NewTextHandler(&buf, nil))
 	j := lastAttempt()

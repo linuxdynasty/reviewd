@@ -36,7 +36,7 @@ func TestApplyProofMatchesTheHeadListOnce(t *testing.T) {
 	}
 }
 
-// longRules have a 128-segment pattern each, so that a path of two million
+// longRules have a 128-segment pattern each, so that a path of four million
 // segments cannot be matched within the budget.
 func longRules(t *testing.T) []proofreq.Custom {
 	t.Helper()
@@ -55,7 +55,7 @@ func longRules(t *testing.T) []proofreq.Custom {
 // must say why a rule nothing visibly matches is required.
 func TestAPathOverTheMatchBudgetStillOwesEveryRule(t *testing.T) {
 	src := baseSource()
-	src.files = []github.File{{Filename: strings.Repeat("d/", 1<<21) + "x.bin", PreviousFilename: "core/y.bin", Status: "renamed"}}
+	src.files = []github.File{{Filename: strings.Repeat("d/", 1<<22) + "x.bin", PreviousFilename: "core/y.bin", Status: "renamed"}}
 	p, dir := build(t, src)
 	if err := p.ApplyProof(context.Background(), longRules(t), nil); err != nil {
 		t.Fatal(err)

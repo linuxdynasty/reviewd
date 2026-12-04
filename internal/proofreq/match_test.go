@@ -30,7 +30,7 @@ func assumed(reqs []Requirement) []string {
 }
 
 // longRules are deepRules with a 128-segment pattern each, so that a path of
-// two million segments cannot be matched within the budget.
+// four million segments cannot be matched within the budget.
 func longRules(t *testing.T) []Custom {
 	t.Helper()
 	a, b := uiRule(), uiRule()
@@ -43,7 +43,7 @@ func longRules(t *testing.T) []Custom {
 	return custom
 }
 
-var hugePath = strings.Repeat("d/", 1<<21) + "x.bin"
+var hugePath = strings.Repeat("d/", 1<<22) + "x.bin"
 
 // Depth alone is no reason to apply or skip a rule: a deep path the budget
 // covers is matched exactly.

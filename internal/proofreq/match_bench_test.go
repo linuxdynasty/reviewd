@@ -85,3 +85,10 @@ func BenchmarkLargeOrdinaryReview(b *testing.B) {
 	custom := benchRules(b, func(i, j int) string { return fmt.Sprintf("**/zz%d-%d/*.go", i, j) })
 	benchMatch(b, benchFiles(3000, "services/api/internal/store/query/file"), custom)
 }
+
+// Many globs that each read long segments: the bytes, not the steps, are what
+// the budget has to count here.
+func BenchmarkLongSegmentReview(b *testing.B) {
+	custom := benchRules(b, func(i, j int) string { return fmt.Sprintf("**/*zz%d-%d", i, j) })
+	benchMatch(b, benchFiles(3000, strings.Repeat(strings.Repeat("n", 250)+"/", 15)), custom)
+}

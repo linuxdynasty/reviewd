@@ -25,7 +25,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Lint and check package boundaries
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           # Run the same version locally; .golangci.yml holds the rules.
           version: v2.15.0
@@ -38,3 +38,10 @@ jobs:
           go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseDiff$' -fuzztime=10s ./internal/findings
           go test -race -timeout 120s -run '^$' -fuzz '^FuzzDefuse$' -fuzztime=10s ./internal/poster
           go test -race -timeout 120s -run '^$' -fuzz '^FuzzLeaksText$' -fuzztime=10s ./internal/poster
+      # go test saves a failing fuzz input under testdata/fuzz, which is lost
+      # with the runner. Print it, so the failure can be reproduced.
+      - name: Print failing fuzz inputs
+        if: failure()
+        run: |
+          git ls-files -z --others -- '*/testdata/fuzz/*' |
+            while IFS= read -r -d '' file; do echo "== $file"; cat "$file"; done

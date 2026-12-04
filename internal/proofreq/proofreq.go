@@ -27,18 +27,63 @@ type Requirement struct {
 	// it runs this proof. Empty means CI names cannot evidence it (the
 	// reviewer must run or read it itself).
 	CheckPatterns []string
+	// Artifacts are the kinds of verification artifact (from ArtifactKinds)
+	// this proof is expected to leave, such as screenshots or before/after
+	// measurements.
+	Artifacts []string
+	// Source is where the requirement came from; empty is built-in.
+	Source Source
 }
 
 // catalog is every requirement, in the order requirements are reported.
 var catalog = []Requirement{
-	{"focused-tests", "unit or static", "Focused tests for the changed packages ran and passed, and a new or changed test would fail on the bug or behavior it guards.", []string{"test", "core", "unit"}},
-	{"race", "integration against real dependencies", "The changed packages pass under the race detector; shared state touched by the change is exercised concurrently, not only sequentially.", []string{"race"}},
-	{"live-postgres", "integration against real dependencies", "Live tests against a real database ran (not DSN-skipped) for the changed SQL, schema, or storage behavior.", []string{"postgres", "live", "migration"}},
-	{"contention", "scaled or performance", "Concurrent producers/workers contend for the changed claim, lease, or queue path in a real-dependency test, proving ordering, idempotency, and no deadlock or starvation under a backlog.", []string{"contention", "race"}},
-	{"producer-consumer", "contract, golden, snapshot, or replay", "A producer-to-consumer proof: what the producer emits or re-emits (including duplicate and re-ingested input) converges to the consumer-visible result, and the system quiesces instead of re-enqueueing itself.", []string{"replay", "golden", "e2e", "ifa", "determinism"}},
-	{"scaled-perf", "scaled or performance", "Before/after measurement on the same input shape at production-like cardinality (hot key, fan-out, or backlog depth), with the budget it must stay inside.", []string{"bench", "scale", "latency"}},
-	{"contract-golden", "contract, golden, snapshot, or replay", "Committed contract, golden, or snapshot assertions pin the exact changed output shape and would fail on a drift. When an API, MCP, or route surface changed, the committed contract (OpenAPI or equivalent) must cover the new or changed operations and shapes: evidence is the contract change in this diff, or a citation of the existing contract entry that already covers them.", []string{"golden", "contract", "openapi", "snapshot", "replay"}},
-	{"flow-diagram", "unit or static", "If the change alters flow topology (a stage, queue, store, ownership boundary, or producer/consumer edge), the owning flow diagram or architecture record changed with it; otherwise state why the topology is unchanged.", nil},
+	{
+		ID: "focused-tests", Tier: "unit or static",
+		Why:           "Focused tests for the changed packages ran and passed, and a new or changed test would fail on the bug or behavior it guards.",
+		CheckPatterns: []string{"test", "core", "unit"},
+	},
+	{
+		ID: "race", Tier: "integration against real dependencies",
+		Why:           "The changed packages pass under the race detector; shared state touched by the change is exercised concurrently, not only sequentially.",
+		CheckPatterns: []string{"race"},
+	},
+	{
+		ID: "live-postgres", Tier: "integration against real dependencies",
+		Why:           "Live tests against a real database ran (not DSN-skipped) for the changed SQL, schema, or storage behavior.",
+		CheckPatterns: []string{"postgres", "live", "migration"},
+	},
+	{
+		ID: "contention", Tier: "scaled or performance",
+		Why:           "Concurrent producers/workers contend for the changed claim, lease, or queue path in a real-dependency test, proving ordering, idempotency, and no deadlock or starvation under a backlog.",
+		CheckPatterns: []string{"contention", "race"},
+	},
+	{
+		ID: "producer-consumer", Tier: "contract, golden, snapshot, or replay",
+		Why:           "A producer-to-consumer proof: what the producer emits or re-emits (including duplicate and re-ingested input) converges to the consumer-visible result, and the system quiesces instead of re-enqueueing itself.",
+		CheckPatterns: []string{"replay", "golden", "e2e", "ifa", "determinism"},
+	},
+	{
+		ID: "scaled-perf", Tier: "scaled or performance",
+		Why:           "Before/after measurement on the same input shape at production-like cardinality (hot key, fan-out, or backlog depth), with the budget it must stay inside.",
+		CheckPatterns: []string{"bench", "scale", "latency"},
+		Artifacts:     []string{"measurement"},
+	},
+	{
+		ID: "contract-golden", Tier: "contract, golden, snapshot, or replay",
+		Why:           "Committed contract, golden, or snapshot assertions pin the exact changed output shape and would fail on a drift. When an API, MCP, or route surface changed, the committed contract (OpenAPI or equivalent) must cover the new or changed operations and shapes: evidence is the contract change in this diff, or a citation of the existing contract entry that already covers them.",
+		CheckPatterns: []string{"golden", "contract", "openapi", "snapshot", "replay"},
+	},
+	{
+		ID: "ui-runtime", Tier: "end-to-end or deployed",
+		Why:           "The changed UI ran in a real browser, not only in a unit render: an E2E or Playwright run exercised the changed component or page and its interactions, and an accessibility check passed on it. A visual change carries before and after screenshots.",
+		CheckPatterns: []string{"e2e", "playwright", "cypress", "a11y", "accessibility", "visual"},
+		Artifacts:     []string{"screenshot"},
+	},
+	{
+		ID: "flow-diagram", Tier: "unit or static",
+		Why:           "If the change alters flow topology (a stage, queue, store, ownership boundary, or producer/consumer edge), the owning flow diagram or architecture record changed with it; otherwise state why the topology is unchanged.",
+		CheckPatterns: nil,
+	},
 }
 
 var byID = func() map[string]Requirement {
@@ -110,6 +155,9 @@ func ForFiles(files []string) []Requirement {
 		}
 		if flow {
 			need["flow-diagram"] = true
+		}
+		if isUISurface(lower) {
+			need["ui-runtime"] = true
 		}
 	}
 	var out []Requirement
@@ -213,6 +261,7 @@ func isTest(lower string) bool {
 	base := path.Base(lower)
 	return strings.HasSuffix(lower, "_test.go") || strings.Contains(lower, "/tests/") ||
 		strings.HasPrefix(lower, "tests/") || strings.Contains(lower, "testdata") ||
+		strings.Contains(lower, "__tests__/") ||
 		strings.Contains(base, "_test.") || strings.HasPrefix(base, "test_") ||
-		strings.Contains(base, ".test.")
+		strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
 }

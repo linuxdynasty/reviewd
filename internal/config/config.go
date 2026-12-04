@@ -12,9 +12,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 // MinPollSeconds is the fastest allowed polling interval. It protects the
@@ -144,6 +147,11 @@ type Target struct {
 	ExternalPRTrigger string `toml:"external_pr_trigger"`
 	// TriggerAuthors overrides Defaults.TriggerAuthors when non-nil.
 	TriggerAuthors *[]string `toml:"trigger_authors"`
+	// ProofRules add proof requirements for this target's repositories, on
+	// top of the built-in ones and the repository's own .reviewd.toml. A rule
+	// here replaces a .reviewd.toml rule with the same id; none can replace a
+	// built-in requirement.
+	ProofRules []proofreq.Rule `toml:"proof_rules"`
 }
 
 // Effective is a target with its engine, model, and PR-trigger policy resolved
@@ -156,6 +164,7 @@ type Effective struct {
 	AutoReviewAuthors []string
 	ExternalPRTrigger string
 	TriggerAuthors    []string
+	ProofRules        []proofreq.Rule
 }
 
 func defaults() Config {
@@ -214,6 +223,7 @@ func (c *Config) Effective(t Target) Effective {
 		Engine:            c.Defaults.Engine,
 		Model:             c.Defaults.Model,
 		ExternalPRTrigger: c.Defaults.ExternalPRTrigger,
+		ProofRules:        slices.Clone(t.ProofRules),
 	}
 	if e.ExternalPRTrigger == "" {
 		e.ExternalPRTrigger = ExternalPRTriggerComment
@@ -321,6 +331,9 @@ func (t Target) validate() (string, error) {
 		return "", err
 	}
 	if err := validateExternalPRTrigger("external_pr_trigger", t.ExternalPRTrigger, true); err != nil {
+		return "", err
+	}
+	if _, err := proofreq.Compile(t.ProofRules, proofreq.SourceOperator); err != nil {
 		return "", err
 	}
 	hasOrg, hasRepo := t.Org != "", t.Repo != ""

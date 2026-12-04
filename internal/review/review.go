@@ -60,6 +60,10 @@ type Checkout interface {
 	// the operator, not an input to validation.
 	Modified(ctx context.Context) ([]string, error)
 	ReadBase(ctx context.Context, baseSHA string, paths []string) (map[string]string, error)
+	// ReadBaseFile reads one regular file from the base commit's objects, not
+	// the checkout. A symlink, submodule, or file over limit is an error
+	// wrapping workspace.ErrUnusableBaseFile.
+	ReadBaseFile(ctx context.Context, baseSHA, path string, limit int64) (body string, found bool, err error)
 	// ExtractBase copies paths from the base commit into the workspace root and
 	// returns those that existed there.
 	ExtractBase(ctx context.Context, baseSHA string, paths []string) ([]string, error)
@@ -169,6 +173,11 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 			}
 		}
 	}
+	proofNotes, err := r.applyProofRules(ctx, co, job, &pk, baseTrusted)
+	if err != nil {
+		return poller.Result{}, err
+	}
+	notes = append(notes, proofNotes...)
 	// Running the change's code is for branches in the repository itself, which
 	// only people with write access can push. A fork can come from anyone.
 	runChecks := r.RunChecks && !pk.Pull.FromFork

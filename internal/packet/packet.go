@@ -60,6 +60,10 @@ type Packet struct {
 	// EscapeHatches counts the suppressions and workarounds the change adds,
 	// as listed in escape-hatches.md.
 	EscapeHatches int
+
+	// files and checks are kept so ApplyProof can recompute proof.md.
+	files  []github.File
+	checks []github.CheckRun
 }
 
 // Build fetches the packet for pull request number of repo and writes it to
@@ -112,7 +116,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 		"diff.patch":       shown + note,
 		"files.md":         renderFiles(files),
 		"checks.md":        renderChecks(checks),
-		"proof.md":         renderProof(files, checks, reqs),
+		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs}),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
 	out["escape-hatches.md"] = hatchReport
@@ -121,7 +125,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches)}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches), files: files, checks: checks}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when

@@ -109,6 +109,17 @@ exclude = ["some-repo"]
 [[targets]]
 repo = "your-user/your-repo"
 
+# A target can add proof rules on top of the built-ins and the repository's own
+# .reviewd.toml (read only from the default base branch). A rule here replaces a
+# .reviewd.toml rule with the same id; no rule can replace a built-in one.
+# [[targets.proof_rules]]
+# id = "console-e2e"
+# tier = "e2e"            # unit, integration, contract, scaled, or e2e
+# why = "Console flows ran in Playwright against a real backend."
+# paths = ["apps/console/**"]          # root-anchored; ** spans directories
+# check_patterns = ["playwright"]      # substrings of CI check names
+# require_artifact = ["screenshot"]    # screenshot, snapshot, statechart, measurement
+
 # A target can use a different engine or model.
 # [[targets]]
 # repo = "someone/else"

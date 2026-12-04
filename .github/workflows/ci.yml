@@ -16,9 +16,35 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check the 500-line file cap
+        run: |
+          scripts/check-line-cap_test.sh
+          scripts/check-line-cap.sh
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
+      - name: Lint and check package boundaries
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          # Run the same version locally; .golangci.yml holds the rules.
+          version: v2.15.0
+      # A clean tree lints green even if a rule no longer fires. The action
+      # above leaves golangci-lint on PATH.
+      - name: Check that the package boundary rules fire
+        run: scripts/check-depguard_test.sh
       - name: Test with race detector
         run: go test -race -timeout 120s ./...
+      # go test passes when -fuzz matches nothing. The script holds the targets
+      # and fails on a missing one; its test shows that it does.
+      - name: Fuzz untrusted-input handling
+        run: |
+          scripts/run-fuzz_test.sh
+          scripts/run-fuzz.sh
+      # go test saves a failing fuzz input under testdata/fuzz, which is lost
+      # with the runner. Print it, so the failure can be reproduced.
+      - name: Print failing fuzz inputs
+        if: failure()
+        run: |
+          git ls-files -z --others -- '*/testdata/fuzz/*' |
+            while IFS= read -r -d '' file; do echo "== $file"; cat "$file"; done

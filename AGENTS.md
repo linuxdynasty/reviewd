@@ -49,7 +49,23 @@ fails. A mutant that survives is a missing test or dead code.
 
 ```sh
 env -u GOROOT go vet ./...
-env -u GOROOT go test -race ./...
+env -u GOROOT go test -race -timeout 120s ./...
 env -u GOROOT gofmt -l .   # must print nothing
+env -u GOROOT golangci-lint run   # the version pinned in .github/workflows/ci.yml
+scripts/check-line-cap.sh         # fails a file of 500 lines or more
+scripts/check-line-cap_test.sh    # when the line cap script changes
+scripts/check-depguard_test.sh    # when .golangci.yml changes
 git diff --check
 ```
+
+CI also fuzzes the code that handles untrusted input, one target at a time. Run
+this when you change report or diff parsing, redaction, or the leak guard:
+
+```sh
+env -u GOROOT scripts/run-fuzz.sh        # each target for 10s; a missing one fails
+env -u GOROOT scripts/run-fuzz_test.sh   # when the fuzz script changes
+```
+
+A new fuzz target needs its line in both scripts. A failing input is saved under
+the package's `testdata/fuzz/`. Add it with the fix as an `f.Add` seed or a test,
+and build anything token-shaped from pieces at run time.

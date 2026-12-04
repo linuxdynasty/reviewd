@@ -81,7 +81,7 @@ func TestInstallSkillWithoutAHomeDirectoryIsAUsageErrorNotAWriteIntoTheCurrentDi
 	if err := os.Chdir(cwd); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(old)
+	defer func() { _ = os.Chdir(old) }()
 	r := runCmd(t, testEnv{home: ""}, "install-skill")
 	if r.code != 2 || !strings.Contains(r.err, "home directory") {
 		t.Errorf("install-skill with no home: %+v, want exit 2 naming the home directory", r)

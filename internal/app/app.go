@@ -247,7 +247,7 @@ func (a *App) Once(ctx context.Context) (poller.Stats, error) {
 		if err != nil {
 			return poller.Stats{}, err
 		}
-		defer lk.Release()
+		defer func() { _ = lk.Release() }()
 	}
 	repos, err := a.resolve(ctx)
 	if err != nil {
@@ -263,7 +263,7 @@ func (a *App) Daemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer lk.Release()
+	defer func() { _ = lk.Release() }()
 	if err := a.ws.Sweep(); err != nil {
 		return err
 	}

@@ -71,7 +71,7 @@ func TestExtractBaseCopiesTheBaseRulesIntoTheWorkspaceRootNotTheRepo(t *testing.
 }
 
 func TestExtractBaseSkipsSymlinksAndDropsExecBits(t *testing.T) {
-	r, base, head := baseAndHead(t, nil)
+	r, _, _ := baseAndHead(t, nil)
 	// Add to the base a symlink out of the tree and an executable script.
 	if err := os.MkdirAll(filepath.Join(r.dir, ".agents", "skills"), 0o755); err != nil {
 		t.Fatal(err)
@@ -88,8 +88,8 @@ func TestExtractBaseSkipsSymlinksAndDropsExecBits(t *testing.T) {
 	}
 	git(t, r.dir, "add", "-A")
 	git(t, r.dir, "commit", "-q", "-m", "more base")
-	base = git(t, r.dir, "rev-parse", "HEAD")
-	head = r.commit("7", map[string]string{"x.txt": "x"})
+	base := git(t, r.dir, "rev-parse", "HEAD")
+	head := r.commit("7", map[string]string{"x.txt": "x"})
 
 	m := newManager(t, r)
 	co, err := m.Checkout(context.Background(), "o/r", 7, head)
@@ -117,15 +117,15 @@ func TestExtractBaseSkipsSymlinksAndDropsExecBits(t *testing.T) {
 }
 
 func TestExtractBaseRefusesAnOversizedTree(t *testing.T) {
-	r, base, head := baseAndHead(t, nil)
+	r, _, _ := baseAndHead(t, nil)
 	big := strings.Repeat("x", MaxBaseTreeBytes+1)
 	if err := os.WriteFile(filepath.Join(r.dir, ".agents", "huge.bin"), []byte(big), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, r.dir, "add", "-A")
 	git(t, r.dir, "commit", "-q", "-m", "huge")
-	base = git(t, r.dir, "rev-parse", "HEAD")
-	head = r.commit("7", map[string]string{"y.txt": "y"})
+	base := git(t, r.dir, "rev-parse", "HEAD")
+	head := r.commit("7", map[string]string{"y.txt": "y"})
 	m := newManager(t, r)
 	co, err := m.Checkout(context.Background(), "o/r", 7, head)
 	if err != nil {

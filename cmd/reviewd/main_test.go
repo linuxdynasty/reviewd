@@ -230,7 +230,7 @@ func TestDaemonFailsWhenAnotherOneHoldsTheStateDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Release()
+	defer func() { _ = held.Release() }()
 	var out, errb bytes.Buffer
 	code := run(context.Background(), []string{"daemon"}, environment{
 		stdout: &out, stderr: &errb, home: home, apiBase: srv.URL,
@@ -395,7 +395,7 @@ func TestDryRunFlagReachesTheAppAsDryRun(t *testing.T) {
 	if o.DryRun == nil || o.OnlyPR != 7 {
 		t.Errorf("onceOptions(7, true) = %+v, want DryRun set and OnlyPR 7", o)
 	}
-	o.DryRun.Write([]byte("x"))
+	_, _ = o.DryRun.Write([]byte("x"))
 	if out.String() != "x" {
 		t.Errorf("dry-run output goes to %q, want stdout", out.String())
 	}

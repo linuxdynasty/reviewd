@@ -187,14 +187,16 @@ func TestInstallNeverDeletesFilesItDidNotGenerate(t *testing.T) {
 		if err := os.Chmod(skills, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chmod(skills, 0o755)
+		defer func() { _ = os.Chmod(skills, 0o755) }()
 		if os.Geteuid() == 0 {
 			t.Skip("root ignores directory permissions")
 		}
 		if err := Install(Options{SkillsDir: skills}, &bytes.Buffer{}); err == nil {
 			t.Fatal("Install() succeeded in a read-only directory")
 		}
-		os.Chmod(skills, 0o755)
+		if err := os.Chmod(skills, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		after, err := os.ReadFile(filepath.Join(skills, Name, "SKILL.md"))
 		if err != nil || string(after) != string(before) {
 			t.Errorf("the previous install was damaged by a failed one: %v", err)

@@ -1,8 +1,10 @@
 package poster
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
@@ -15,7 +17,7 @@ const MaxBodyChars = 60000
 // markerReserve is room kept in the body for the trailing marker.
 const markerReserve = 128
 
-const zeroWidthSpace = "​"
+const zeroWidthSpace = "\u200b"
 
 // htmlOpen matches a "<" that could begin a tag, closing tag, comment,
 // declaration, or processing instruction. A "<" followed by anything else, such
@@ -65,21 +67,58 @@ func dropControl(r rune) rune {
 	return r
 }
 
-// secretShapes match strings that look like credentials. They are redacted from
-// anything posted: a reviewer that reads a hard-coded key should say where it
-// is, not repeat it in public.
+// privateKeys and tokenShapes match strings that look like credentials. They
+// are redacted from anything posted: a reviewer that reads a hard-coded key
+// should say where it is, not repeat it in public.
 //
 // A private key is redacted as a whole PEM block, from the BEGIN line through
 // the END line: matching only the header would post the base64 body. The first
 // alternative takes a terminated block (non-greedy, so two blocks in one value
 // stay two matches). The second takes an unterminated one from BEGIN to the end
 // of that text value, because a missing END line must not leak the body.
-var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----|` +
-	`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*|` +
-	`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
-	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
+var privateKeys = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----|` +
+	`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*`)
 
-func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
+// tokenShapes match tokens. A token of open length can take the start of a token
+// written right after it ("ghp" of "ghp_..."), which would leave the rest of
+// that one unmatched, so such a match also takes every letter, digit and "_"
+// that follows, and each single "-" before one. It stops at "--". An AWS key ID
+// has a fixed length, but one written right before another can take that one's
+// prefix, so its match also takes every capital letter and digit that follows.
+var tokenShapes = regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|` +
+	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,})(?:-?[A-Za-z0-9_])*|AKIA[0-9A-Z]{16,}`)
+
+// slackShape is a Slack token, whose body may hold "--". It is matched on its
+// own as well as in tokenShapes: a token before it can take its start and stop
+// at its "--", which would leave its tail.
+var slackShape = regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]{10,}`)
+
+const redactionNote = "[redacted secret]"
+
+// redactSecrets replaces every credential shape in s. Private keys go first: a
+// Slack token may hold "-", so matched on the same text it would take the dashes
+// of a BEGIN line right after it and leave the key's body.
+func redactSecrets(s string) string {
+	return redactTokens(privateKeys.ReplaceAllString(s, redactionNote))
+}
+
+// redactTokens replaces each run of s that tokenShapes or slackShape match.
+// Matches of the two that overlap are replaced by one note.
+func redactTokens(s string) string {
+	spans := append(tokenShapes.FindAllStringIndex(s, -1), slackShape.FindAllStringIndex(s, -1)...)
+	slices.SortFunc(spans, func(a, b []int) int { return cmp.Compare(a[0], b[0]) })
+	var out strings.Builder
+	end := 0 // how much of s is written or redacted
+	for _, span := range spans {
+		if span[0] >= end {
+			out.WriteString(s[end:span[0]])
+			out.WriteString(redactionNote)
+		}
+		end = max(end, span[1])
+	}
+	out.WriteString(s[end:])
+	return out.String()
+}
 
 // ampersandStart matches an ampersand that begins an entity: one followed by a
 // letter or "#" (no entity name starts with a digit). Named references without a

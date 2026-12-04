@@ -85,3 +85,27 @@ func TestFindingDirectoryIsTheCleanedParentOfTheFile(t *testing.T) {
 		}
 	}
 }
+
+// A bidi override or an invisible rune in kept text would reorder or hide parts
+// of a printed report line.
+func TestFindingsKeptForTheLedgerCarryNoHiddenOrReorderingRune(t *testing.T) {
+	f := strings.NewReplacer(
+		"false-green-proof", `le\u200bak\u202e`,
+		"Asserts nothing", `Asserts\u2066 nothing\u2069`,
+		"must assert", `must\u2028\u200fassert\u061c`,
+	).Replace(goodFinding)
+	r, _, _ := setup(t, &recordingEngine{out: report(f)})
+
+	res, err := r.Review(context.Background(), job)
+	if err != nil || len(res.Findings) != 1 {
+		t.Fatalf("Review() = %+v, %v", res, err)
+	}
+	got := res.Findings[0]
+	if got.Class != "leak" || got.Title != "Asserts nothing" || got.Contract != "must assert" {
+		t.Errorf("class = %q, title = %q, contract = %q", got.Class, got.Title, got.Contract)
+	}
+	dir := ledgerFindings(findings.Checked{Inline: []findings.Finding{{File: "x\u202e/y\u200b/a.go"}}})
+	if len(dir) != 1 || dir[0].Dir != "x/y" {
+		t.Errorf("ledgerFindings() = %+v, want Dir \"x/y\"", dir)
+	}
+}

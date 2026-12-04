@@ -14,6 +14,7 @@ import (
 
 	"github.com/linuxdynasty/reviewd/internal/config"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
+	"github.com/linuxdynasty/reviewd/internal/poster"
 )
 
 // maxContractRunes bounds a sample contract in the text report. The JSON
@@ -60,6 +61,11 @@ func Recurrences(ctx context.Context, cfg *config.Config, o Options, q Recurrenc
 			return "", err
 		}
 	}
+	// Rows are cleaned as they are read too, so neither form of the report
+	// depends on what stored them.
+	for i := range groups {
+		plainGroup(&groups[i])
+	}
 	if q.JSON {
 		out, err := json.MarshalIndent(groups, "", "  ")
 		if err != nil {
@@ -70,6 +76,18 @@ func Recurrences(ctx context.Context, cfg *config.Config, o Options, q Recurrenc
 	return recurrenceText(groups, q), nil
 }
 
+// plainGroup passes every stored string of g through poster.PlainText.
+func plainGroup(g *ledger.Recurrence) {
+	g.Repo, g.Class, g.Dir = poster.PlainText(g.Repo), poster.PlainText(g.Class), poster.PlainText(g.Dir)
+	for i, c := range g.Contracts {
+		g.Contracts[i] = poster.PlainText(c)
+	}
+}
+
+// flatten replaces the newlines and tabs poster.PlainText keeps, for a field
+// that is printed uncut within a line.
+var flatten = strings.NewReplacer("\n", " ", "\t", " ")
+
 func recurrenceText(groups []ledger.Recurrence, q RecurrenceOptions) string {
 	if len(groups) == 0 {
 		return fmt.Sprintf("no finding group reached %s in the last %s\n", plural(q.Min, "pull request"), plural(q.Days, "day"))
@@ -77,7 +95,7 @@ func recurrenceText(groups []ledger.Recurrence, q RecurrenceOptions) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "recurring findings in the last %s (at least %s per group):\n", plural(q.Days, "day"), plural(q.Min, "pull request"))
 	for _, g := range groups {
-		fmt.Fprintf(&b, "\n%s  %s  %s\n", g.Repo, oneLine(g.Class), g.Dir)
+		fmt.Fprintf(&b, "\n%s  %s  %s\n", flatten.Replace(g.Repo), oneLine(g.Class), flatten.Replace(g.Dir))
 		fmt.Fprintf(&b, "  %s in %s, last seen %s\n", plural(g.Count, "finding"), plural(g.PRs, "pull request"), g.LastSeen.Format(time.RFC3339))
 		for _, c := range g.Contracts {
 			fmt.Fprintf(&b, "  - %s\n", oneLine(c))

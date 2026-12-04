@@ -10,8 +10,8 @@ import (
 
 // ledgerFindings returns the accepted findings, inline and body-only, in the
 // form the ledger keeps. Rejected findings are left out: their evidence failed.
-// The text is engine output that will be stored and later printed, so it is
-// passed through poster.PlainText.
+// The text comes from the engine and, for the directory, the pull request, and
+// will be stored and later printed, so it is passed through poster.PlainText.
 func ledgerFindings(c findings.Checked) []ledger.Finding {
 	var out []ledger.Finding
 	for _, list := range [][]findings.Finding{c.Inline, c.BodyOnly} {

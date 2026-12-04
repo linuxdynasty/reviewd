@@ -248,7 +248,7 @@ Read the numbers with these limits in mind:
 - History starts with the version that added it; reviews recorded earlier have no findings.
 - A head's first record wins: `once --rereview` of a recorded head adds no findings.
 - If a review is posted but its ledger write fails, the next poll records the head from the posted review without its findings.
-- The stored text is engine output about your code. Before it is written, control characters other than newline and tab are dropped and secret-shaped strings are redacted. The text report puts each contract on one line.
+- The stored text is engine output about your code. Before it is written, and again when the report reads it, control characters other than newline and tab are dropped, as are format and invisible characters (bidirectional controls and marks, zero-width characters, variation selectors) that could hide or visually reorder it; line and paragraph separators become spaces and secret-shaped strings are redacted. This rule does not change what is posted to GitHub. The text report puts each contract on one line.
 
 See [`reviewd.example.toml`](reviewd.example.toml) for every configuration key. Unknown keys are rejected at load time so a typo cannot silently widen what gets reviewed.
 

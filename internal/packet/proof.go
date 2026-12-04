@@ -67,7 +67,7 @@ func writeFileList(b *strings.Builder, heading string, files []string) {
 		return
 	}
 	for _, f := range files {
-		fmt.Fprintf(b, "- `%s`\n", f)
+		fmt.Fprintf(b, "- `%s`\n", oneLine(f))
 	}
 }
 

@@ -40,6 +40,8 @@ linters:
               desc: findings starts no processes
             - pkg: syscall
               desc: findings makes no system calls
+            - pkg: io/ioutil
+              desc: it can read the host filesystem
             - pkg: path/filepath
               desc: it can read the host filesystem
   exclusions:

@@ -15,7 +15,9 @@ Keeping these limits is up to you:
   `GOPRIVATE`, `GOINSECURE`, or `GOFLAGS=-insecure`, and do not turn off the
   checksum or certificate checks of any other tool. A download that fails them
   is something to report, not to work around.
-- Never read outside `repo/`, `packet/`, and the scratch directory.
+- Never read outside `repo/`, `packet/`, and the scratch directory, except the
+  base branch's rules and skills at the workspace root (`AGENTS.md`,
+  `CLAUDE.md`, `.agents/`, `.claude/`).
 
 A check that needs anything these forbid, or a download that fails, goes in
 `not_checked` with that as the reason.

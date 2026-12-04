@@ -75,10 +75,11 @@ func TestOnceReviewsTheOpenPullRequestAndRecordsIt(t *testing.T) {
 	if reviews[0]["event"] != "COMMENT" || reviews[0]["commit_id"] != e.gh.headSHA {
 		t.Errorf("review = %v, want a COMMENT review pinned to the reviewed head", reviews[0])
 	}
-	// The echo engine performs no review and accounts for no proof, and this
-	// fixture PR changes Go code, which owes focused-tests proof: no thumbs-up.
+	// The echo engine performs no review and reports every required proof row as
+	// missing, and this fixture PR changes Go code, which owes focused-tests
+	// proof: no thumbs-up.
 	if reactions != 0 {
-		t.Errorf("reactions = %d, want no thumbs-up while required proof is unaccounted for", reactions)
+		t.Errorf("reactions = %d, want no thumbs-up while required proof is missing", reactions)
 	}
 
 	st, err = a.Once(context.Background())
@@ -397,7 +398,7 @@ func TestAHeadReviewdAlreadyReviewedIsNotReviewedAgainButIsRecorded(t *testing.T
 func TestAReviewThatWouldPublishTheTokenIsNeverPosted(t *testing.T) {
 	e := newEnv(t)
 	bin := filepath.Join(t.TempDir(), "muse")
-	script := "#!/bin/sh\necho '{\"verdict\":\"the token is " + testToken + "\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}'\n"
+	script := "#!/bin/sh\necho '{\"verdict\":\"the token is " + testToken + "\",\"proof_tier\":\"unit\",\"summary\":[],\"proof\":[{\"requirement\":\"focused-tests\",\"status\":\"satisfied\",\"evidence\":\"go test ./... passed\"}],\"not_checked\":[],\"findings\":[]}'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 const canned = `{"verdict":"ok","proof_tier":"unit","summary":[],"not_checked":[],"findings":[]}`
@@ -154,6 +156,39 @@ func TestEchoReturnsItsReportWithoutRunningAnything(t *testing.T) {
 	out, err := Echo{Report: []byte(canned)}.Review(context.Background(), Request{})
 	if err != nil || string(out) != canned {
 		t.Errorf("Echo = %q, %v", out, err)
+	}
+}
+
+func TestEchoAccountsForEveryCatalogProofRequirementAsMissing(t *testing.T) {
+	eng, err := New("echo", "")
+	if err != nil {
+		t.Fatalf("New(echo) error = %v", err)
+	}
+	out, err := eng.Review(context.Background(), Request{})
+	if err != nil {
+		t.Fatalf("Review() error = %v", err)
+	}
+	var got struct {
+		Proof []struct {
+			Requirement string `json:"requirement"`
+			Status      string `json:"status"`
+			Evidence    string `json:"evidence"`
+		} `json:"proof"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal echo report: %v", err)
+	}
+	byReq := make(map[string]string, len(got.Proof))
+	for _, row := range got.Proof {
+		byReq[row.Requirement] = row.Status
+		if strings.TrimSpace(row.Evidence) == "" {
+			t.Errorf("echo proof row %q has blank evidence", row.Requirement)
+		}
+	}
+	for _, id := range proofreq.AllIDs() {
+		if byReq[id] != "missing" {
+			t.Errorf("echo proof status for %q = %q, want %q", id, byReq[id], "missing")
+		}
 	}
 }
 

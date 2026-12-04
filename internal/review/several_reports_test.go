@@ -9,7 +9,7 @@ import (
 )
 
 func reportWith(verdict, findings string) string {
-	return `{"verdict":"` + verdict + `","proof_tier":"unit","summary":[],"not_checked":[],"findings":[` + findings + `]}`
+	return `{"verdict":"` + verdict + `","proof_tier":"unit","summary":[],"proof":[` + satisfiedFocusedTestsProof + `],"not_checked":[],"findings":[` + findings + `]}`
 }
 
 func TestARevisedReportAfterTheFirstIsThePostedOneAndTheLogSaysSo(t *testing.T) {

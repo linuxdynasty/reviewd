@@ -21,7 +21,7 @@ for a in "$@"; do
   prev="$a"
 done
 { echo "ARGS: $*"; echo "ROOT_RULES: $(cat "$ws/AGENTS.md" 2>/dev/null)"; echo "PRIOR: $(cat "$ws/packet/prior-reviews.md" 2>/dev/null)"; echo "PROMPT: $(cat "$pf" 2>/dev/null)"; } >> ` + log + `
-echo '{"verdict":"fake muse","proof_tier":"unit","summary":[],"not_checked":[],"findings":[]}'
+echo '{"verdict":"fake muse","proof_tier":"unit","summary":[],"proof":[{"requirement":"focused-tests","status":"satisfied","evidence":"go test ./... passed"}],"not_checked":[],"findings":[]}'
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

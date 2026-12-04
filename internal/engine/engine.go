@@ -9,10 +9,13 @@ package engine
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 // MaxOutputBytes bounds the engine output reviewd will read.
@@ -94,7 +97,7 @@ func New(name, bin string) (Engine, error) {
 	case "pi":
 		return Pi{Bin: bin}, nil
 	case "echo":
-		return Echo{Report: []byte(`{"verdict":"echo engine: no review was performed","proof_tier":"none","summary":[],"not_checked":["everything"],"findings":[],"proof":[]}`)}, nil
+		return Echo{Report: echoReport()}, nil
 	}
 	return nil, fmt.Errorf("engine: unsupported engine %q (supported: %s)", name, strings.Join(Names(), ", "))
 }
@@ -105,6 +108,47 @@ type Echo struct{ Report []byte }
 
 // Review returns the canned report.
 func (e Echo) Review(context.Context, Request) ([]byte, error) { return e.Report, nil }
+
+// echoReport builds the canned JSON report returned by the echo engine. It
+// accounts for every catalog proof requirement with status "missing" so dry
+// runs and pipeline tests post a non-all-clear review instead of failing as an
+// engine formatting omission.
+func echoReport() []byte {
+	type proofRow struct {
+		Requirement string `json:"requirement"`
+		Status      string `json:"status"`
+		Evidence    string `json:"evidence"`
+	}
+	type report struct {
+		Verdict    string     `json:"verdict"`
+		ProofTier  string     `json:"proof_tier"`
+		Summary    []string   `json:"summary"`
+		NotChecked []string   `json:"not_checked"`
+		Findings   []struct{} `json:"findings"`
+		Proof      []proofRow `json:"proof"`
+	}
+	ids := proofreq.AllIDs()
+	proof := make([]proofRow, len(ids))
+	for i, id := range ids {
+		proof[i] = proofRow{
+			Requirement: id,
+			Status:      "missing",
+			Evidence:    "echo engine: no review was performed",
+		}
+	}
+	b, err := json.Marshal(report{
+		Verdict:    "echo engine: no review was performed",
+		ProofTier:  "none",
+		Summary:    []string{},
+		NotChecked: []string{"everything"},
+		Findings:   []struct{}{},
+		Proof:      proof,
+	})
+	if err != nil {
+		panic("engine: marshal echo report: " + err.Error())
+	}
+	return b
+}
 
 // Muse runs the Muse CLI headless with its file-write tool disabled and its
 // shell sandboxed. The shell can still write the workspace and /tmp.

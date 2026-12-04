@@ -123,6 +123,10 @@ func (g *fakeAppGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(b, &body)
 		g.reviews = append(g.reviews, body)
 		fmt.Fprint(w, `{"id":888}`)
+	case r.URL.Path == "/repos/o/r/issues/7/reactions" && r.Method == http.MethodPost:
+		g.repoAuths = append(g.repoAuths, auth)
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"id":1}`)
 	default:
 		g.t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
 		http.NotFound(w, r)
@@ -246,7 +250,7 @@ func TestAppNewAndOnceWithGitHubAppAuthAndRedaction(t *testing.T) {
 
 	// Engine leaking the minted installation token must never be posted or logged.
 	bin := filepath.Join(t.TempDir(), "muse")
-	script := "#!/bin/sh\necho '{\"verdict\":\"leaked " + testAppInstallToken + "\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}'\n"
+	script := "#!/bin/sh\necho '{\"verdict\":\"leaked " + testAppInstallToken + "\",\"proof_tier\":\"unit\",\"summary\":[],\"proof\":[{\"requirement\":\"focused-tests\",\"status\":\"satisfied\",\"evidence\":\"go test ./... passed\"}],\"not_checked\":[],\"findings\":[]}'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +323,7 @@ func TestAppPrivateKeyIsWithheldFromReviewsAndLogs(t *testing.T) {
 
 	// 1. Verbatim PEM echoed in JSON verdict must be refused and never logged.
 	logs := runCase("verbatim-pem-json",
-		"#!/bin/sh\nprintf '{\"verdict\":\"leaked %s\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}\\n' '"+middleLine+"'\n",
+		"#!/bin/sh\nprintf '{\"verdict\":\"leaked %s\",\"proof_tier\":\"unit\",\"summary\":[],\"proof\":[{\"requirement\":\"focused-tests\",\"status\":\"satisfied\",\"evidence\":\"go test ./... passed\"}],\"not_checked\":[],\"findings\":[]}\\n' '"+middleLine+"'\n",
 		0, 1)
 	if strings.Contains(logs, middleLine) {
 		t.Errorf("logs leaked PEM line in JSON case:\n%s", logs)
@@ -340,7 +344,7 @@ func TestAppPrivateKeyIsWithheldFromReviewsAndLogs(t *testing.T) {
 
 	// 3. Negative control: normal review prose mentioning "RSA private key" must post cleanly.
 	runCase("normal-prose-control",
-		"#!/bin/sh\necho '{\"verdict\":\"Validates RSA private key permissions cleanly.\",\"proof_tier\":\"unit\",\"summary\":[],\"not_checked\":[],\"findings\":[]}'\n",
+		"#!/bin/sh\necho '{\"verdict\":\"Validates RSA private key permissions cleanly.\",\"proof_tier\":\"unit\",\"summary\":[],\"proof\":[{\"requirement\":\"focused-tests\",\"status\":\"satisfied\",\"evidence\":\"go test ./... passed\"}],\"not_checked\":[],\"findings\":[]}'\n",
 		1, 0)
 	gh.mu.Lock()
 	if len(gh.reviews) != 1 {

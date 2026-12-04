@@ -90,7 +90,7 @@ func TestADryRunReviewsEvenWhenTheHeadWasAlreadyReviewed(t *testing.T) {
 }
 
 func TestReviewIsRefusedWhenTheEngineOutputHoldsASecret(t *testing.T) {
-	eng := &recordingEngine{out: []byte(`{"verdict":"found ghp_secret_value_for_the_test","proof_tier":"unit","summary":[],"not_checked":[],"findings":[]}`)}
+	eng := &recordingEngine{out: []byte(`{"verdict":"found ghp_secret_value_for_the_test","proof_tier":"unit","summary":[],"proof":[` + satisfiedFocusedTestsProof + `],"not_checked":[],"findings":[]}`)}
 	r, gh, ws := setup(t, eng)
 	r.Secrets = []string{"ghp_secret_value_for_the_test"}
 	_, err := r.Review(context.Background(), job)

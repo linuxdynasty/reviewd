@@ -58,6 +58,11 @@ func IDs(reqs []Requirement) []string {
 	return out
 }
 
+// AllIDs returns every requirement id in the catalog, in catalog order.
+func AllIDs() []string {
+	return IDs(catalog)
+}
+
 // ForFiles returns the proof the change described by files owes, in catalog
 // order with no duplicates. Pure documentation changes owe nothing.
 func ForFiles(files []string) []Requirement {

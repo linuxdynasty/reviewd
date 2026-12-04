@@ -62,6 +62,37 @@ ln -s "$tmp/outside" "$d/link"
 lines 1 "$d/a.go"
 expect "go.sum, ignored files and symlinks are skipped" 0 "$d"
 
+# binary FILE writes 600 lines after a NUL byte.
+binary() {
+	printf '\0' >"$1"
+	awk 'BEGIN { for (i = 0; i < 600; i++) print "x" }' >>"$1"
+}
+
+d=$(fresh binary)
+binary "$d/tracked.png"
+git -C "$d" add -A
+binary "$d/untracked.png"
+lines 1 "$d/a.go"
+expect "binary files are skipped" 0 "$d"
+lines 500 "$d/long.go"
+expect "a long text file beside binaries fails" 1 "$d" "long.go: 500 lines"
+
+# Root reads a file of any mode, so there is nothing to test as root.
+if (($(id -u) == 0)); then
+	echo "skip unreadable files: running as root"
+else
+	d=$(fresh unreadable)
+	lines 1 "$d/secret.go"
+	chmod 000 "$d/secret.go"
+	expect "an unreadable file has its own status" 3 "$d" "secret.go: cannot read it"
+	lines 500 "$d/long.go"
+	expect "unreadable outranks too long" 3 "$d" "secret.go: cannot read it"
+	expect "a long file is still named" 3 "$d" "long.go: 500 lines"
+	# The status holds when the long file is read after the unreadable one.
+	lines 500 "$d/z.go"
+	expect "a later long file does not lower the status" 3 "$d" "z.go: 500 lines"
+fi
+
 d=$(fresh empty)
 expect "a repository with no files is an error" 2 "$d"
 

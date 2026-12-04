@@ -1,0 +1,25 @@
+internal/findings/diff.go
+  s_5717a5ad6e40bf::t_358d3c90902aae 7,130-159
+internal/findings/quote_test.go
+  s_5717a5ad6e40bf::t_8e6eb8d38b1fd8 1-48
+internal/packet/packet.go
+  s_5717a5ad6e40bf::t_56f7e324d71d5d 23,143,146-148
+internal/packet/rebuilt_test.go
+  s_5717a5ad6e40bf::t_4596d053936f67 1-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6474297deca6144004cd6c80993c9d03e015bdd8",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

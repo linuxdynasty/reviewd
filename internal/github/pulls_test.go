@@ -75,6 +75,19 @@ func TestListFilesPaginatesAndKeepsPatch(t *testing.T) {
 	}
 }
 
+func TestListFilesKeepsTheNameARenamedFileHad(t *testing.T) {
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"filename":"moved/x.go","previous_filename":"core/x.go","status":"renamed"}]`)
+	}))
+	files, err := c.ListFiles(context.Background(), "o/r", 7)
+	if err != nil {
+		t.Fatalf("ListFiles() error = %v", err)
+	}
+	if len(files) != 1 || files[0].Filename != "moved/x.go" || files[0].PreviousFilename != "core/x.go" {
+		t.Errorf("files = %+v, want the new name and the previous one", files)
+	}
+}
+
 func TestListCheckRunsReadsWrappedList(t *testing.T) {
 	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/o/r/commits/abc/check-runs" {

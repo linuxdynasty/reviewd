@@ -192,6 +192,43 @@ func TestEchoAccountsForEveryCatalogProofRequirementAsMissing(t *testing.T) {
 	}
 }
 
+func TestEchoReportsOneMissingRowPerRequestedAndCatalogID(t *testing.T) {
+	eng, err := New("echo", "")
+	if err != nil {
+		t.Fatalf("New(echo) error = %v", err)
+	}
+	out, err := eng.Review(context.Background(), Request{ProofIDs: []string{"focused-tests", "repo-formal-model", "operator-soak"}})
+	if err != nil {
+		t.Fatalf("Review() error = %v", err)
+	}
+	var got struct {
+		Proof []struct {
+			Requirement string `json:"requirement"`
+			Status      string `json:"status"`
+			Evidence    string `json:"evidence"`
+		} `json:"proof"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal echo report: %v", err)
+	}
+	rows := map[string]int{}
+	for _, row := range got.Proof {
+		rows[row.Requirement]++
+		if row.Status != "missing" || row.Evidence != "echo engine: no review was performed" {
+			t.Errorf("echo row %+v, want the missing placeholder", row)
+		}
+	}
+	want := append(proofreq.AllIDs(), "repo-formal-model", "operator-soak")
+	for _, id := range want {
+		if rows[id] != 1 {
+			t.Errorf("echo has %d rows for %q, want 1", rows[id], id)
+		}
+	}
+	if len(got.Proof) != len(want) {
+		t.Errorf("echo has %d rows, want %d", len(got.Proof), len(want))
+	}
+}
+
 func TestNewKnowsOnlyRealEngines(t *testing.T) {
 	if e, err := New("muse", "/bin/muse"); err != nil || e == nil {
 		t.Errorf("New(muse) = %v, %v", e, err)

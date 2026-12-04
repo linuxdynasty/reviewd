@@ -60,6 +60,10 @@ type Checkout interface {
 	// the operator, not an input to validation.
 	Modified(ctx context.Context) ([]string, error)
 	ReadBase(ctx context.Context, baseSHA string, paths []string) (map[string]string, error)
+	// ReadBaseFile reads one regular file from the base commit's objects, not
+	// the checkout. A symlink, submodule, or file over limit is an error
+	// wrapping workspace.ErrUnusableBaseFile.
+	ReadBaseFile(ctx context.Context, baseSHA, path string, limit int64) (body string, found bool, err error)
 	// ExtractBase copies paths from the base commit into the workspace root and
 	// returns those that existed there.
 	ExtractBase(ctx context.Context, baseSHA string, paths []string) ([]string, error)
@@ -169,6 +173,11 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 			}
 		}
 	}
+	proofNotes, err := r.applyProofRules(ctx, co, job, &pk, baseTrusted)
+	if err != nil {
+		return poller.Result{}, err
+	}
+	notes = append(notes, proofNotes...)
 	// Running the change's code is for branches in the repository itself, which
 	// only people with write access can push. A fork can come from anyone.
 	runChecks := r.RunChecks && !pk.Pull.FromFork
@@ -206,6 +215,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		TrustWorkspace: trust,
 		RunChecks:      runChecks,
 		MaxProcs:       procs,
+		ProofIDs:       proofreq.IDs(pk.ProofRequirements),
 	})
 	if err != nil {
 		// The engine's error carries the tail of its stderr, which the sandboxed
@@ -225,10 +235,12 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		// last one is its final answer.
 		r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
 	}
-	rep.NotChecked = append(rep.NotChecked, notes...)
 	if pk.DiffTruncated {
-		rep.NotChecked = append(rep.NotChecked, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
+		notes = append(notes, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}
+	// reviewd's own notes go first: the posted list is capped, so an engine with
+	// a long list of its own must not push them out of the review.
+	rep.NotChecked = append(notes, rep.NotChecked...)
 	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
 	// Retry only when the report has no validated findings and attempts remain:
 	// finding-bearing reports must post their findings immediately, and the

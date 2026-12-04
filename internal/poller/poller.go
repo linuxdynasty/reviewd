@@ -22,6 +22,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 	"github.com/linuxdynasty/reviewd/internal/targets"
 )
 
@@ -54,6 +55,8 @@ type Job struct {
 	// FinalAttempt is true when a failure on this attempt would reach
 	// Poller.MaxAttempts and stop retries for this head.
 	FinalAttempt bool
+	// ProofRules are the operator's proof rules for this repository.
+	ProofRules []proofreq.Rule
 }
 
 // Result is what a successful review reports back.
@@ -359,6 +362,7 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		Model:        r.Model,
 		Recorded:     done,
 		FinalAttempt: p.failureCount(key)+1 >= p.maxAttempts(),
+		ProofRules:   r.ProofRules,
 	}
 	if ar != nil {
 		c.ready = append(c.ready, readyHead{key: key, job: job, since: p.markReady(key, p.now())})

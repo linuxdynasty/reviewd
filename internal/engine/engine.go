@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/proofreq"
@@ -51,6 +52,10 @@ type Request struct {
 	// environment, so the Go builds and tests its shell starts share the host
 	// with the other reviews. It does not bound other toolchains.
 	MaxProcs int
+	// ProofIDs are the proof requirement ids this change owes, including
+	// custom ones. Only the echo engine reads them; engines that run a model
+	// learn the ids from the packet's proof.md.
+	ProofIDs []string
 }
 
 // Engine produces a JSON report for a request.
@@ -110,23 +115,32 @@ func New(name, bin string) (Engine, error) {
 	case "pi":
 		return Pi{Bin: bin}, nil
 	case "echo":
-		return Echo{Report: echoReport()}, nil
+		return Echo{}, nil
 	}
 	return nil, fmt.Errorf("engine: unsupported engine %q (supported: %s)", name, strings.Join(Names(), ", "))
 }
 
-// Echo returns a fixed report without running anything. It exercises the rest
-// of the pipeline in tests and dry runs.
-type Echo struct{ Report []byte }
+// Echo returns a placeholder report without running anything. It exercises the
+// rest of the pipeline in tests and dry runs.
+type Echo struct {
+	// Report, when non-nil, is returned as is. Otherwise a placeholder is built
+	// for the request.
+	Report []byte
+}
 
-// Review returns the canned report.
-func (e Echo) Review(context.Context, Request) ([]byte, error) { return e.Report, nil }
+// Review returns Report, or the placeholder report for req.
+func (e Echo) Review(_ context.Context, req Request) ([]byte, error) {
+	if e.Report != nil {
+		return e.Report, nil
+	}
+	return echoReport(req.ProofIDs), nil
+}
 
-// echoReport builds the canned JSON report returned by the echo engine. It
-// accounts for every catalog proof requirement with status "missing" so dry
-// runs and pipeline tests post a non-all-clear review instead of failing as an
-// engine formatting omission.
-func echoReport() []byte {
+// echoReport builds the echo engine's placeholder JSON report. It accounts for
+// every catalog proof requirement, and every other id in required, with status
+// "missing", so dry runs and pipeline tests post a non-all-clear review instead
+// of failing as an engine formatting omission.
+func echoReport(required []string) []byte {
 	type proofRow struct {
 		Requirement string `json:"requirement"`
 		Status      string `json:"status"`
@@ -141,6 +155,11 @@ func echoReport() []byte {
 		Proof      []proofRow `json:"proof"`
 	}
 	ids := proofreq.AllIDs()
+	for _, id := range required {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
 	proof := make([]proofRow, len(ids))
 	for i, id := range ids {
 		proof[i] = proofRow{

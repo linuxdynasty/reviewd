@@ -8,7 +8,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
-// filenames returns the changed paths.
+// filenames returns the changed paths as they are named at the head.
 func filenames(files []github.File) []string {
 	out := make([]string, len(files))
 	for i, f := range files {
@@ -17,14 +17,35 @@ func filenames(files []github.File) []string {
 	return out
 }
 
+// assumedLine marks a requirement applied because its rule could not be
+// matched, so the reviewer does not waive it for want of a matching file.
+const assumedLine = "- Required without a match: reviewd could not match this rule's paths within its work limit for this change, so the requirement applies. " +
+	"That no listed file visibly matches is not a reason to answer `not_applicable`.\n"
+
+// proofInput is what proof.md is rendered from.
+type proofInput struct {
+	files  []github.File
+	checks []github.CheckRun
+	// body is the pull request description. It is untrusted: proof.md says
+	// only whether it mentions an expected artifact, never what it says.
+	body string
+	reqs []proofreq.Requirement
+	// sources says where custom proof rules came from, or why they did not.
+	sources []string
+	// previous holds, by requirement id, the renames that matched it only by
+	// their previous path.
+	previous map[string][]github.File
+}
+
 // renderProof states the proof reviewd computed for this change and, for
 // each requirement, which CI checks on this head could evidence it. The
 // expected-vs-ran gap is printed, not left to be inferred from an absence.
-func renderProof(files []github.File, checks []github.CheckRun, reqs []proofreq.Requirement) string {
-	names := filenames(files)
+func renderProof(in proofInput) string {
+	names := filenames(in.files)
 	var b strings.Builder
 	b.WriteString("# Required proof for this change\n\n")
-	if len(reqs) == 0 {
+	writeSources(&b, in.sources)
+	if len(in.reqs) == 0 {
 		b.WriteString("This change touches no surface that owes computed proof (for example, it is documentation only). Return an empty `proof` list.\n")
 		return b.String()
 	}
@@ -33,31 +54,43 @@ func renderProof(files []github.File, checks []github.CheckRun, reqs []proofreq.
 		"`missing`, or `skipped` when the proof exists but did not run (a credential- or DSN-gated test that skipped counts as skipped, never as passed). " +
 		"Use `not_applicable` only with the reason the surface is not really touched. " +
 		"A required proof that is missing or skipped on a surface this change touches is a finding under the severity rules, and this review cannot be an all-clear while one is undischarged.\n")
-	for _, r := range reqs {
+	for _, r := range in.reqs {
 		fmt.Fprintf(&b, "\n## %s (%s)\n\n%s\n", r.ID, r.Tier, r.Why)
-		if len(r.CheckPatterns) == 0 {
-			b.WriteString("- CI check names cannot evidence this requirement; judge it from the diff and the changed files below.\n")
-			continue
+		if origin := sourceLine(r.Source); origin != "" {
+			b.WriteString(origin)
 		}
-		matched := matchingChecks(checks, r.CheckPatterns)
-		if len(matched) == 0 {
-			fmt.Fprintf(&b, "- Expected vs ran: no CI check on this head matches %s.\n", strings.Join(r.CheckPatterns, ", "))
-			continue
+		if r.Assumed {
+			b.WriteString(assumedLine)
 		}
-		b.WriteString("- CI checks on this head that may evidence it:")
-		for _, c := range matched {
-			result := c.Conclusion
-			if c.Status != "completed" {
-				result = "PENDING (" + c.Status + ")"
-			}
-			fmt.Fprintf(&b, " %s: %s;", c.Name, result)
-		}
-		b.WriteString("\n  A matching check name is a lead, not proof: confirm the changed code's tests were selected and not skipped.\n")
+		writePreviousOnly(&b, in.previous[r.ID])
+		writeCheckEvidence(&b, in.checks, r.CheckPatterns)
+		writeArtifacts(&b, in.checks, in.body, r.Artifacts)
 	}
 	writeFileList(&b, "Changed test files", proofreq.TestFiles(names))
 	writeFileList(&b, "Changed contract, golden, or snapshot files", proofreq.ContractFiles(names))
 	writeFileList(&b, "Changed diagram or architecture files", proofreq.DiagramFiles(names))
 	return b.String()
+}
+
+func writeCheckEvidence(b *strings.Builder, checks []github.CheckRun, patterns []string) {
+	if len(patterns) == 0 {
+		b.WriteString("- CI check names cannot evidence this requirement; judge it from the diff and the changed files below.\n")
+		return
+	}
+	matched := matchingChecks(checks, patterns)
+	if len(matched) == 0 {
+		fmt.Fprintf(b, "- Expected vs ran: no CI check on this head matches %s.\n", strings.Join(patterns, ", "))
+		return
+	}
+	b.WriteString("- CI checks on this head that may evidence it:")
+	for _, c := range matched {
+		result := c.Conclusion
+		if c.Status != "completed" {
+			result = "PENDING (" + c.Status + ")"
+		}
+		fmt.Fprintf(b, " %s: %s;", quotedName(c.Name), result)
+	}
+	b.WriteString("\n  A matching check name is a lead, not proof: confirm the changed code's tests were selected and not skipped.\n")
 }
 
 func writeFileList(b *strings.Builder, heading string, files []string) {
@@ -67,7 +100,7 @@ func writeFileList(b *strings.Builder, heading string, files []string) {
 		return
 	}
 	for _, f := range files {
-		fmt.Fprintf(b, "- `%s`\n", oneLine(f))
+		fmt.Fprintf(b, "- `%s`\n", safeName(f))
 	}
 }
 

@@ -60,6 +60,10 @@ type Packet struct {
 	// EscapeHatches counts the suppressions and workarounds the change adds,
 	// as listed in escape-hatches.md.
 	EscapeHatches int
+
+	// files and checks are kept so ApplyProof can recompute proof.md.
+	files  []github.File
+	checks []github.CheckRun
 }
 
 // Build fetches the packet for pull request number of repo and writes it to
@@ -106,13 +110,16 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if note != "" {
 		truncated = true
 	}
-	reqs := proofreq.ForFiles(filenames(files))
+	reqs, previous, err := changeProof(ctx, files, nil)
+	if err != nil {
+		return Packet{}, fmt.Errorf("packet: %w", err)
+	}
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,
 		"files.md":         renderFiles(files),
 		"checks.md":        renderChecks(checks),
-		"proof.md":         renderProof(files, checks, reqs),
+		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs, previous: previous}),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
 	out["escape-hatches.md"] = hatchReport
@@ -121,7 +128,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches)}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches), files: files, checks: checks}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when
@@ -140,7 +147,7 @@ func fetchDiff(ctx context.Context, src Source, repo string, number int, files [
 	var omitted []string
 	for _, f := range files {
 		if f.Patch == "" {
-			omitted = append(omitted, findings.GitQuote(f.Filename))
+			omitted = append(omitted, quotedName(f.Filename))
 			continue
 		}
 		// The author chose the name, and git allows a newline in one.

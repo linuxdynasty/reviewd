@@ -15,7 +15,7 @@ Most automated PR reviewers fail in predictable ways: they skim a raw diff witho
 `reviewd` is built around a different contract:
 
 - **Reads the codebase before judging the diff.** For every new head commit, `reviewd` checks out the PR into an isolated worktree, loads your repository's own rules (`AGENTS.md`, `.agents/`) from the **base branch**, and hands the engine the diff alongside CI status and prior review threads.
-- **Proof requirements the model cannot waive.** `reviewd` computes `proof.md` directly from the changed paths, listing which surfaces owe focused tests, race runs, live database checks, contention proofs, producer-to-consumer traces, scaled runs, contract checks, or flow diagrams. The engine judges the evidence, not whether a requirement applies; missing or skipped proof withholds the all-clear automatically.
+- **Proof requirements the model cannot waive.** `reviewd` computes `proof.md` directly from the changed paths, listing which surfaces owe focused tests, race runs, live database checks, contention proofs, producer-to-consumer traces, scaled runs, contract checks, browser-level UI runs, or flow diagrams, plus any rules the repository declares in its default branch's `.reviewd.toml`. The engine judges the evidence, not whether a requirement applies; missing or skipped proof withholds the all-clear automatically.
 - **Every finding is verified against git.** Before posting, `reviewd` checks each finding's file path and quoted code against the reviewed commit in git (never the mutable working tree). Broken citations are dropped, and a dropped P0 or P1 withholds the all-clear.
 - **Blocking signal without nitpick noise.** Every review reports exact counts for `P0` through `P3`. `P0`–`P2` findings post as inline threads; `P3` notes stay in the review body so non-blocking suggestions never trip `required_review_thread_resolution`.
 - **Dedicated GitHub bot, zero inbound ports.** Run it on a laptop, a Mac mini, a home server, or a cloud VM. Authenticate with a fine-grained PAT to start fast, or register a self-hosted GitHub App for a `<slug>[bot]` identity, 1-hour owner-scoped tokens, and ruleset `integration_id` pinning.
@@ -181,6 +181,36 @@ auto_review_authors = ["@owner", "@member", "@collaborator", "trusted-contributo
 
 ---
 
+## Repository proof rules (`.reviewd.toml`)
+
+Built-in proof requirements come from the changed paths. A repository can add its own (a UI E2E lane, a formal model check, a domain contract suite) in a `.reviewd.toml` at its root, and an operator can add rules per target with `[[targets.proof_rules]]` in the reviewd config. Both use the same schema:
+
+```toml
+[[proof_rules]]
+id = "console-e2e"                 # a-z, 0-9, '.', '_', '-'; at most 64 characters
+tier = "e2e"                       # unit, integration, contract, scaled, or e2e (or the full tier name)
+why = "Console flows ran in Playwright against a real backend."
+paths = ["apps/console/**", "packages/ui/**/*.tsx"]
+check_patterns = ["playwright", "console-e2e"]   # case-insensitive substrings of CI check names
+require_artifact = ["screenshot"]  # screenshot, snapshot, statechart, measurement
+```
+
+- **Read only from the trusted base.** `.reviewd.toml` is read from git's objects at the pull request's base commit, and only when the base branch is the repository's default branch, the same condition that gates `AGENTS.md`. It is never read from the pull request's checkout, so a pull request cannot add, change, or remove the rules its own change is held to; a change to `.reviewd.toml` takes effect once it is merged. A symlink, submodule, or directory at that path, or a file over 64 KiB, is rejected rather than followed.
+- **Only adds proof.** A rule cannot reuse a built-in id, so it cannot replace or weaken built-in proof. There is no key to remove a requirement, and an unknown key is an error.
+- **A bad file is visible, not silent.** If the base `.reviewd.toml` is malformed, has an unknown key, or breaks a rule (bad glob, unknown tier or artifact, duplicate id, too many rules), none of its rules apply. The review says so under `NOT_CHECKED`, `proof.md` says so, and reviewd logs a warning. Built-in and operator requirements still apply. reviewd does not apply part of a file, because that would quietly narrow what the file asked for.
+- **Globs are anchored at the repository root and case-sensitive.** `*` and `?` never cross a `/`; a `**` segment matches zero or more directories. Use `**/*.tsx` for any depth; `*.tsx` matches only the root.
+- **A rename counts under both names.** Built-in and custom requirements match a renamed file's old path as well as its new one, so moving a file out of a guarded directory still owes that directory's proof. `files.md` names the previous path, and `proof.md` says when only a previous path matched a requirement.
+- **Rule text is printable text.** `why` and `check_patterns` may not hold control, format (such as bidirectional overrides or zero-width characters), or other unprintable characters. Line breaks and runs of spaces in `why` are collapsed to one space first.
+- **Operator rules win ties.** A `[[targets.proof_rules]]` rule with the same id as a `.reviewd.toml` rule replaces it, and `proof.md` names the replacement. Operator rules apply even when the base is not the default branch. They are validated when the config loads, so a bad one stops `reviewd` from starting.
+- **A repo target replaces the org target's rules.** When a `repo` target and an `org` target both select a repository, only the `repo` target's `proof_rules` apply; the two lists are not merged. A `repo` target with no `proof_rules` therefore leaves that repository with none of the org target's rules, so repeat the ones it still needs.
+- **Limits.** At most 15 rules in `.reviewd.toml` and 8 per target, 32 paths and 16 check patterns per rule. Together with the built-ins, that stays within the 32 proof rows a review accounts for. Matching rules against changed paths also has one work limit per review, so very many very deep paths cannot stall it. A large change with deep paths under many rules can reach it. A rule not settled within the limit is required, never skipped; `proof.md` marks it and reviewd logs a warning.
+
+Front-end component, page, and stylesheet changes (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.astro`, CSS, and `.ts`/`.js`/`.mjs`/`.html` under `components/`, `pages/`, `views/`, `screens/`, `layouts/`, or `widgets/`) owe the built-in `ui-runtime` proof: an E2E, Playwright, or accessibility run in a real browser, with before and after screenshots for a visual change.
+
+For each requirement that expects an artifact, `proof.md` says whether a CI check name or the pull request description suggests one exists. The description is untrusted: `proof.md` records only that it mentions the artifact, never its text, and treats the mention as a claim for the reviewer to verify.
+
+---
+
 ## Supported engines
 
 Set `engine` (and optional `model`) under `[defaults]` or override them per `[[targets]]`:
@@ -261,7 +291,7 @@ See [`reviewd.example.toml`](reviewd.example.toml) for every configuration key. 
 Pull request text, comments, and diffs are untrusted input to an engine that may have a shell. `reviewd` layers defenses and documents where each boundary stops:
 
 - **No GitHub credentials in the engine environment.** `reviewd` fetches the packet and posts reviews itself. Engine subprocesses get a strict environment allowlist; git receives tokens only via host-scoped env vars, ignores host global config, and runs no hooks.
-- **Base-branch rule isolation.** With `load_repo_skills = true`, `AGENTS.md` and `.agents/` are copied from the default base branch into the workspace root while the PR checkout sits under `repo/` as data. PRs stacked on non-default branches load no repository rules and note that in the review.
+- **Base-branch rule isolation.** With `load_repo_skills = true`, `AGENTS.md` and `.agents/` are copied from the default base branch into the workspace root while the PR checkout sits under `repo/` as data. PRs stacked on non-default branches load no repository rules and note that in the review. The same holds for `.reviewd.toml` proof rules, which are read from the base commit's git objects, never from the PR checkout.
 - **Strict output parsing, defusal, and redaction.** Engine output must parse cleanly into complete report objects; findings are verified against git. Before posting, control characters, `@mentions`, images, links, math, code fences, HTML entities, and tag openers are defused, private-key blocks are redacted through their `END` marker, and any output or log record containing an 8+ character non-prefix run of the active GitHub token (raw, base64, hex, percent-encoded, HTML/JSON-escaped, or Unicode-folded) is withheld.
 - **Engine sandboxing and network restriction.** Muse runs with `--disable-write` and `--sandbox-network restricted` (its default network mode is an open proxy, so the flag is mandatory) and skips personal user rules. Codex runs with `--sandbox read-only --ephemeral`, Cursor runs with `--mode plan --sandbox enabled`, and Claude, OpenCode, and Pi disable shell tools unless `run_checks = true` on a non-fork PR. Process groups are killed on timeout, though a child that calls `setsid` can outlive its group.
 - **Unsandboxed shells are instructed, not confined.** With `run_checks`, only Muse and Codex are told their shell is sandboxed with no network. Every other engine is told not to count on a sandbox, that the only network use allowed is a dependency download made by the build tool into the review's scratch caches, with checksum verification left on, never to connect to services, databases or other hosts, and never to read outside the review's directories. These are instructions to the model; reviewd enforces none of them.

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/linuxdynasty/reviewd/internal/config"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 // Repo is one repository as reported by the hosting API.
@@ -38,6 +39,8 @@ type Resolved struct {
 	AutoReviewAuthors []string
 	ExternalPRTrigger string
 	TriggerAuthors    []string
+	// ProofRules are the target's operator proof rules.
+	ProofRules []proofreq.Rule
 }
 
 func resolvedFrom(fullName string, eff config.Effective) Resolved {
@@ -49,6 +52,7 @@ func resolvedFrom(fullName string, eff config.Effective) Resolved {
 		AutoReviewAuthors: eff.AutoReviewAuthors,
 		ExternalPRTrigger: eff.ExternalPRTrigger,
 		TriggerAuthors:    eff.TriggerAuthors,
+		ProofRules:        eff.ProofRules,
 	}
 }
 

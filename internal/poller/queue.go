@@ -19,7 +19,8 @@ import (
 // and up to maxTransientKeeps rate-limited reviews in a row. It ends when the
 // head is dispatched, becomes a skipped draft, leaves its repository's open
 // list (closed, merged, or replaced by a push), or its repository leaves the
-// targets.
+// targets. A head that leaves while it is being reviewed keeps its entry until
+// the review ends, and gets its place back only if it is listed again by then.
 
 // maxTransientKeeps is how many rate-limited reviews in a row leave a head its
 // place in the queue. Further ones send it to the back, so a head that always
@@ -32,6 +33,9 @@ type readyState struct {
 	since time.Time
 	// transient counts the rate-limited reviews in a row.
 	transient int
+	// unlisted is set while a head under review is missing from the listing or
+	// its repository from the targets.
+	unlisted bool
 }
 
 // readyHead is a head found ready in this daemon cycle.
@@ -71,22 +75,39 @@ func (p *Poller) forgetReady(key string) {
 	}
 }
 
-// settleReady updates key's place after a review of a head that had been
-// waiting since since. A rate limit says nothing about the head, so it gets
-// that place back, unless it has had too many in a row. Any other result
-// resets the count.
-func (p *Poller) settleReady(key string, since time.Time, rateLimited bool) {
+// finish clears the in-flight mark of a reviewed head and, in one step so that
+// no listing falls between the two, settles its place in the queue. A rate
+// limit says nothing about the head, so a head that is still listed gets its
+// place back, unless it has had too many in a row. Any other result resets the
+// count. PollOnce records no places.
+func (p *Poller) finish(h readyHead, rateLimited bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !rateLimited {
+	delete(p.inFlight, h.key)
+	if h.since.IsZero() {
+		return
+	}
+	st := p.readySince[h.key]
+	if !rateLimited || st.unlisted {
+		delete(p.readySince, h.key)
+		return
+	}
+	st.transient++
+	if st.transient <= maxTransientKeeps {
+		st.since = h.since
+	}
+	p.setReadyLocked(h.key, st)
+}
+
+// dropReadyLocked forgets a head that is no longer listed. A head under review
+// is only marked, so that finish knows not to give it its place back.
+func (p *Poller) dropReadyLocked(key string) {
+	if !p.isInFlightLocked(key) {
 		delete(p.readySince, key)
 		return
 	}
 	st := p.readySince[key]
-	st.transient++
-	if st.transient <= maxTransientKeeps {
-		st.since = since
-	}
+	st.unlisted = true
 	p.setReadyLocked(key, st)
 }
 
@@ -100,9 +121,14 @@ func (p *Poller) pruneReady(repo string, prs []github.PullRequest) {
 	prefix := strings.ToLower(repo) + "#"
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for k := range p.readySince {
-		if strings.HasPrefix(k, prefix) && !open[k] {
-			delete(p.readySince, k)
+	for k, st := range p.readySince {
+		switch {
+		case !strings.HasPrefix(k, prefix):
+		case open[k]:
+			st.unlisted = false
+			p.readySince[k] = st
+		default:
+			p.dropReadyLocked(k)
 		}
 	}
 }
@@ -157,17 +183,14 @@ func (p *Poller) start(ctx context.Context, h readyHead, c *cycle, sink outcomeS
 	c.update(func(s *Stats) { s.Dispatched++ })
 	wg.Add(1)
 	go func() {
+		rateLimited := false
 		// Clear in-flight state and release the slot only after review (and its
 		// ledger write, failure count, or rate-limit backoff) has completed.
 		defer func() {
-			p.clearInFlight(h.key)
+			p.finish(h, rateLimited)
 			<-slots
 			wg.Done()
 		}()
-		rateLimited := p.review(ctx, h.job, sink)
-		// PollOnce records no ages.
-		if !h.since.IsZero() {
-			p.settleReady(h.key, h.since, rateLimited)
-		}
+		rateLimited = p.review(ctx, h.job, sink)
 	}()
 }

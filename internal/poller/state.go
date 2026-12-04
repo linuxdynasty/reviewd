@@ -54,12 +54,6 @@ func (p *Poller) markInFlight(key string) {
 	p.inFlight[key] = struct{}{}
 }
 
-func (p *Poller) clearInFlight(key string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.inFlight, key)
-}
-
 // forgetUnseen drops per-head state for heads that are no longer open (closed,
 // or replaced by a new push) or whose repository is no longer polled, which
 // bounds the maps. It is only called after a
@@ -79,8 +73,8 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 		}
 	}
 	for k := range p.readySince {
-		if !seen[k] && !p.isInFlightLocked(k) {
-			delete(p.readySince, k)
+		if !seen[k] {
+			p.dropReadyLocked(k)
 		}
 	}
 	for k := range p.lastStatus {

@@ -91,6 +91,22 @@ func TestRecurrencesJSONIsAnArrayOfGroups(t *testing.T) {
 	}
 }
 
+func TestALongContractIsCutInTheTextReportAndWholeInJSON(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	// Two bytes a character, so a cut by bytes would show.
+	long := strings.Repeat("\u00e9", 300)
+	seedLedger(t, home, time.Hour, long, "short")
+
+	_, out, _ := recurrences(t, home)
+	if want := "- " + strings.Repeat("\u00e9", 200) + "...\n"; !strings.Contains(out, want) {
+		t.Errorf("text report does not cut the contract at 200 characters:\n%s", out)
+	}
+	if _, out, _ := recurrences(t, home, "--json"); !strings.Contains(out, long) {
+		t.Errorf("--json does not carry the whole contract:\n%s", out)
+	}
+}
+
 func TestRecurrencesFlagsNarrowTheReport(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, goodConfig(home))

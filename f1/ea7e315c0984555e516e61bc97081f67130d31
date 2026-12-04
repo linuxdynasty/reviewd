@@ -1,0 +1,35 @@
+internal/prompt/escape_hatches_test.go
+  s_5717a5ad6e40bf::t_13d3772126e781 1-50
+.agents/skills/hostile-review/references/failure-classes.md
+  s_5717a5ad6e40bf::t_705e7ec4dbf9a2 36-39
+.agents/skills/hostile-review/references/hostile.md
+  s_5717a5ad6e40bf::t_4fbfea5f06634d 48-64
+internal/prompt/modules/core/60-hostile.md
+  s_5717a5ad6e40bf::t_ed44a84475adc9 46-62
+internal/prompt/modules/core/70-failure-classes.md
+  s_5717a5ad6e40bf::t_b416238c76de8a 34-37
+internal/prompt/modules/daemon/00-posture.md
+  s_5717a5ad6e40bf::t_556a50c7c57a4c 35-36
+internal/prompt/modules/daemon/20-packet.md
+  s_5717a5ad6e40bf::t_bba52c7d86a879 25-29
+internal/prompt/testdata/method_floor.json
+  s_5717a5ad6e40bf::t_d14935b9b84f2d 15-17,31,35
+internal/prompt/testdata/method_hashes.json
+  s_5717a5ad6e40bf::t_15fabcbbded378 6-7,11,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f1ea7e315c0984555e516e61bc97081f67130d31",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

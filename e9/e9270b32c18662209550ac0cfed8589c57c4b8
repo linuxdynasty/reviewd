@@ -1,0 +1,25 @@
+scripts/check-depguard_test.sh
+  s_5717a5ad6e40bf::t_a69873643a8a9a 1-103
+.github/workflows/ci.yml
+  s_5717a5ad6e40bf::t_ce896ed4b00901 32-35
+.golangci.yml
+  s_5717a5ad6e40bf::t_703eaf85eaad4c 12-13
+AGENTS.md
+  s_5717a5ad6e40bf::t_07b6e341ee2bdd 57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e9e9270b32c18662209550ac0cfed8589c57c4b8",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

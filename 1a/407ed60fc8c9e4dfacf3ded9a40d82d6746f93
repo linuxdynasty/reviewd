@@ -1,0 +1,23 @@
+internal/packet/proof.go
+  s_5717a5ad6e40bf::t_ae77b91b0df154 70
+internal/packet/render.go
+  s_5717a5ad6e40bf::t_93fe5fe759eb61 37
+internal/packet/render_names_test.go
+  s_5717a5ad6e40bf::t_652fe680f5b4d0 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a407ed60fc8c9e4dfacf3ded9a40d82d6746f93",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+internal/poster/redact_adjacent_test.go
+  s_5717a5ad6e40bf::t_2659392d74dbe0 1-88
+internal/poster/fuzz_test.go
+  s_5717a5ad6e40bf::t_f750c66df624c3 121-126,155-160,185,194-195,205-229
+internal/poster/render.go
+  s_5717a5ad6e40bf::t_fb20ee0ad8fe12 68-70,77-78,80-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1ac04ca8b621917e4595737401fa5cc613a14d6",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

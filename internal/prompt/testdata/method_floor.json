@@ -28,11 +28,15 @@
   "core/85-severity.md#Severity and the merge bar": 0,
   "core/85-severity.md#Sweeping claims about text": 73,
   "core/85-severity.md#When a P2 blocks": 171,
-  "daemon/00-posture.md#Role and posture": 297,
-  "daemon/05-read-only.md#Reading only": 71,
-  "daemon/05-run-checks.md#Running checks": 181,
+  "daemon/00-posture.md#Role and posture": 296,
+  "daemon/03-time-budget.md#Time budget": 100,
+  "daemon/05-read-only.md#Reading only": 87,
+  "daemon/05-run-checks.md#Checks must fit the time budget": 160,
+  "daemon/05-run-checks.md#Running checks": 116,
+  "daemon/05-shell-open.md#The shell": 110,
+  "daemon/05-shell-sandboxed.md#The shell": 52,
   "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 206,
   "daemon/20-packet.md#Bind the packet": 306,
   "daemon/80-findings.md#Findings: evidence or nothing": 359,
-  "daemon/90-output.md#Output": 297
+  "daemon/90-output.md#Output": 302
 }

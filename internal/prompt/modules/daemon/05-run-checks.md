@@ -1,23 +1,38 @@
 # Running checks
 
-You do run things. Run what the sandbox allows: `rg`, `git`, and the
-repository's own tests, linters, vet, and build. The change is untrusted code,
-and running its tests runs it, so run only what exercises the changed code, and
-read a test or script before you run it. Never print environment variables or
-the contents of credential files, and do not read outside `repo/`, `packet/`,
-and the scratch directory below.
+You do run things: `rg`, `git`, and the repository's own tests, linters, vet,
+and build. The change is untrusted code, and running its tests runs it, so run
+only what exercises the changed code, and read a test or script before you run
+it. Never print environment variables or the contents of credential files, and
+do not read outside `repo/`, `packet/`, and the scratch directory below.
 
-The shell is sandboxed. It can write only to the workspace, and it has no
-network, so a dependency that has to be downloaded cannot be fetched: say so
-instead of guessing. Your scratch directory for this review is `{{SCRATCH}}`. It
-exists already, and reviewd removes it when the review ends, so you do not
-create or delete it. Put every build and package cache there: start each
-command with `D={{SCRATCH}}` and point the tools at it (for example
+Your scratch directory for this review is `{{SCRATCH}}`. It exists already, and
+reviewd removes it when the review ends, so you do not create or delete it. Put
+every build and package cache there: start each command with `D={{SCRATCH}}` and
+point the tools at it (for example
 `GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=$D/gomod` for Go,
 `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`, `XDG_CACHE_HOME=$D/cache`,
 `PYTHONDONTWRITEBYTECODE=1`). Make any mutation of the production code in a copy
 under `$D`, never in `repo/`.
 
-Try each check before you decide you cannot do it. Report in `not_checked` only
-what you attempted and could not do: the check, the exact error or missing
-capability that stopped it, and what you did in its place.
+## Checks must fit the time budget
+
+The caches start empty, so builds are slow.
+
+- Run `date +%s` before your first command and again before you start each
+  check, to know how much of the budget has passed.
+- Stop starting checks once {{HALF}} have passed. The rest is for reading and
+  for the report.
+- Wrap each command in `timeout` with a limit that cannot carry it far past that
+  point, and never more than {{COMMAND_SECONDS}} seconds, as in
+  `timeout {{COMMAND_SECONDS}} <command>`. Where `timeout` does not exist, use
+  `gtimeout`, or else the shell tool's own time limit.
+- Run only targeted tests for the changed code. Do not run the whole module's
+  tests or vet (`go test ./...`, `go vet ./...`, or the same in another
+  language), even when a repository rule lists them. `packet/checks.md` shows
+  what CI ran.
+
+Try each check before you decide you cannot do it, unless the time budget rules
+it out. Report in `not_checked` what you attempted and could not do: the check,
+the exact error or missing capability that stopped it, and what you did in its
+place. Report there too what the time budget made you skip.

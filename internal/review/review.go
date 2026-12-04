@@ -104,6 +104,9 @@ type Reviewer struct {
 	LoadRepoSkills bool
 	// RunChecks lets the engine run the change's own tests and build.
 	RunChecks bool
+	// CheckProcs caps the processors each review's checks may use. Zero sets
+	// no cap.
+	CheckProcs int
 	// SkipIfPosted makes Review return the existing review instead of reviewing
 	// again when reviewd already posted one for this head. It covers a review
 	// that posted but whose ledger write failed. A dry run leaves it off.
@@ -172,7 +175,8 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if r.RunChecks && pk.Pull.FromFork {
 		notes = append(notes, "This pull request comes from a fork, so its code was not run: running a stranger's code is not allowed here, and what the method asks you to run was checked by reading only.")
 	}
-	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks, ScratchDir: co.ScratchDir()})
+	text, err := prompt.Build(prompt.Inputs{Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, Repush: job.Repush, Rules: ruleList, RunChecks: runChecks, ScratchDir: co.ScratchDir(),
+		Timeout: r.Timeout, SandboxedShell: engine.ShellSandboxed(job.Engine)})
 	if err != nil {
 		return poller.Result{}, err
 	}
@@ -189,6 +193,10 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		}
 	}
 
+	procs := 0
+	if runChecks {
+		procs = r.CheckProcs
+	}
 	ectx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	raw, err := eng.Review(ectx, engine.Request{
@@ -196,7 +204,8 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		Prompt:         text,
 		Model:          job.Model,
 		TrustWorkspace: trust,
-		RunChecks:      r.RunChecks && !pk.Pull.FromFork,
+		RunChecks:      runChecks,
+		MaxProcs:       procs,
 	})
 	if err != nil {
 		// The engine's error carries the tail of its stderr, which the sandboxed

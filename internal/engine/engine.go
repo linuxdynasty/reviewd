@@ -47,6 +47,10 @@ type Request struct {
 	// pi) to keep shell execution enabled for running tests and build checks.
 	// When false, those engines disable shell execution completely.
 	RunChecks bool
+	// MaxProcs, when positive, is set as GOMAXPROCS in the engine's
+	// environment, so the Go builds and tests its shell starts share the host
+	// with the other reviews. It does not bound other toolchains.
+	MaxProcs int
 }
 
 // Engine produces a JSON report for a request.
@@ -78,6 +82,15 @@ func Binaries(name string) []string {
 	default:
 		return nil
 	}
+}
+
+// ShellSandboxed reports whether reviewd starts the shell of the engine called
+// name in a sandbox with the network closed: muse with its restricted sandbox
+// network and codex in its read-only sandbox, both as their vendors document.
+// Every other name is false. Cursor is started with its sandbox enabled, but
+// reviewd sets no network policy for it, so it is not counted.
+func ShellSandboxed(name string) bool {
+	return name == "muse" || name == "codex"
 }
 
 // New returns the engine called name. bin is the path to its executable and
@@ -210,5 +223,6 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 		args:        args,
 		dir:         req.Workspace,
 		envPrefixes: []string{"MUSE_", "META_"},
+		extraEnv:    limitEnv(req),
 	})
 }

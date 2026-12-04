@@ -9,7 +9,8 @@
 poll_seconds = 90
 
 # How many reviews may run at the same time across all targets (1-16). Each one
-# runs an engine process, so raise it with the engine's rate limits in mind.
+# runs an engine process, so raise it with the engine's rate limits in mind. With
+# run_checks, each gets GOMAXPROCS = CPUs / this number (at least 2).
 max_concurrent_reviews = 1
 
 # The reviewer engine: "muse" (default), "codex", "claude", "opencode",
@@ -64,7 +65,8 @@ load_repo_skills = true
 # from a fork is never run, whatever this says.
 run_checks = false
 
-# Stop an engine run that takes longer than this (1-240).
+# Stop an engine run that takes longer than this (1-240). The engine is told this
+# budget so it can report before it runs out.
 review_timeout_minutes = 30
 
 # The login the token must belong to. reviewd refuses to start otherwise.

@@ -48,5 +48,6 @@ func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
 		dir:         req.Workspace,
 		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: prefixes,
+		extraEnv:    limitEnv(req),
 	})
 }

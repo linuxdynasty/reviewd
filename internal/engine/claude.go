@@ -54,6 +54,7 @@ func (c Claude) Review(ctx context.Context, req Request) ([]byte, error) {
 		dir:         req.Workspace,
 		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: []string{"CLAUDE_", "ANTHROPIC_"},
+		extraEnv:    limitEnv(req),
 	})
 	if err != nil {
 		return nil, err

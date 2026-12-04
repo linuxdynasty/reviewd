@@ -2,7 +2,8 @@
 
 This review does not execute code from the change. Do not run the
 repository's tests, build, scripts, or install steps. Use `rg`, `git`, and file
-reads.
+reads. Do not read outside `repo/` and `packet/`, and do not connect to a
+service, a database, or the network.
 
 Whatever the method asks you to run, measure, or mutate, do the part you can by
 reading: trace which assertion a mutation would break, and read the CI

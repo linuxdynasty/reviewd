@@ -22,6 +22,7 @@ var tokenKinds = []tokenKind{
 	{"github_pat", "github" + "_pat_", func(raw string) string { return raw[:18] + "_" + raw[18:] }},
 	{"sk", "sk" + "-", func(raw string) string { return raw }},
 	{"xoxb", "xo" + "xb-", func(raw string) string { return raw[:12] + "-" + raw[12:] }},
+	{"xoxb with --", "xo" + "xb-", func(raw string) string { return raw[:12] + "--" + raw[12:] }},
 	{"AKIA", "AK" + "IA", func(raw string) string { return strings.ToUpper(raw[:16]) }},
 }
 
@@ -53,6 +54,15 @@ func TestAdjacentTokensAreAllRedacted(t *testing.T) {
 			t.Errorf("three %s tokens: left %q", first.name, got)
 		}
 	}
+	// An AWS key ID prefix with too few characters of its own, glued to a real
+	// key, must not use up the start of that key and leave the rest of it.
+	prefix := "AK" + "IA"
+	key := prefix + strings.ToUpper(raw[:16])
+	for n := range 17 {
+		if got := leftover("a " + prefix + strings.ToUpper(raw[:n]) + key + " z"); got != "a  z" {
+			t.Errorf("AWS prefix and %d characters before a key: left %q", n, got)
+		}
+	}
 }
 
 func TestATokenBeforeAPrivateKeyDoesNotUncoverTheKey(t *testing.T) {
@@ -73,12 +83,33 @@ func TestATokenBeforeAPrivateKeyDoesNotUncoverTheKey(t *testing.T) {
 	}
 }
 
+// A Slack token is matched by two patterns, and one that follows another token
+// is matched in part by each. Matches that overlap make one note.
+func TestOverlappingMatchesMakeOneNote(t *testing.T) {
+	raw := strings.Repeat("Ab1C", 9)
+	slack := "xo" + "xb-" + raw[:12] + "--" + raw[12:]
+	ghp := "gh" + "p_" + raw
+	for in, want := range map[string]string{
+		slack:                     redacted,
+		"a " + slack + " z":       "a " + redacted + " z",
+		ghp + slack + " z":        redacted + " z",
+		slack + " " + slack:       redacted + " " + redacted,
+		slack + "_" + ghp + "--k": redacted + "--k",
+		// The Slack pattern's match comes before a later token of the other.
+		ghp + slack + " " + ghp: redacted + " " + redacted,
+	} {
+		if got := redactSecrets(in); got != want {
+			t.Errorf("%d characters redacted to %q, want %q", len(in), got, want)
+		}
+	}
+}
+
 // A "-" is part of a token only before a letter, digit or "_", so a run of
 // dashes, such as a Markdown rule, stays.
 func TestRedactionStopsAtARunOfDashes(t *testing.T) {
 	raw := strings.Repeat("Ab1C", 9)
 	for _, k := range tokenKinds {
-		if k.name == "xoxb" {
+		if strings.HasPrefix(k.name, "xoxb") {
 			continue // its body may hold any number of "-"
 		}
 		if got := leftover(k.token(raw) + "--keep"); got != "--keep" {

@@ -68,3 +68,15 @@ func TestAddedLinesOfAnEmptyDiffIsEmpty(t *testing.T) {
 		t.Errorf("AddedLines(\"\") = %#v, want none", got)
 	}
 }
+
+// A hunk that no "+++" header names belongs to no file to report it under.
+func TestAddedLinesSkipsAHunkWithNoFile(t *testing.T) {
+	for _, diff := range []string{
+		"@@ -0,0 +1 @@\n+orphan\n",
+		"+++ b/a.go\ndiff --git a/b.go b/b.go\n@@ -0,0 +1 @@\n+orphan\n",
+	} {
+		if got := AddedLines(diff); len(got) != 0 {
+			t.Errorf("AddedLines(%q) = %#v, want none", diff, got)
+		}
+	}
+}

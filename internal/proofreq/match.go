@@ -12,8 +12,10 @@ import (
 // segment). The change's author chooses
 // how many paths there are, how deep they go and how long their segments are,
 // so a bound on any one of them would not bound the review. 3000 renamed files
-// with 150-byte paths, under the most rules, stay under three quarters of it;
-// spending all of it can take minutes on a loaded host, longest for patterns
+// with 150-byte paths, under the most rules with short patterns (under 20
+// bytes), stay under three quarters of it. Longer patterns cost more, so rules
+// near the size limits can run out on far fewer files, and are then required.
+// Spending all of it can take minutes on a loaded host, longest for patterns
 // with character classes, which cost more than the units charged for them.
 // Patterns come from the base branch or the operator, and matching still stops
 // when the review is cancelled between paths.

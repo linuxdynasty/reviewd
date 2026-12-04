@@ -32,7 +32,8 @@ func maxRules(t *testing.T, format string) []Custom {
 }
 
 // A large but honest change must not reach the bound: 3000 files, GitHub's
-// most, all renamed, with long deep paths, under the most rules. Work is
+// most, all renamed, with long deep paths, under the most rules with short
+// patterns. It says nothing about patterns near maxGlobBytes. Work is
 // proportional to the files, so a hundredth of them is measured.
 func TestTheLargestOrdinaryChangeStaysInsideTheBudget(t *testing.T) {
 	dir := "services/payments-gateway/modules/settlement/src/main/java/com/example/platform/payments/reconciliation/internal/adapters/persistence/"

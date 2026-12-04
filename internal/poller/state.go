@@ -61,7 +61,8 @@ func (p *Poller) clearInFlight(key string) {
 }
 
 // forgetUnseen drops per-head state for heads that are no longer open (closed,
-// or replaced by a new push), which bounds the maps. It is only called after a
+// or replaced by a new push) or whose repository is no longer polled, which
+// bounds the maps. It is only called after a
 // cycle that listed every repository, so an outage cannot erase the memory, and
 // it never evicts any head that currently has a review in flight.
 func (p *Poller) forgetUnseen(seen map[string]bool) {
@@ -75,6 +76,11 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 	for k := range p.firstPending {
 		if !seen[k] && !p.isInFlightLocked(k) {
 			delete(p.firstPending, k)
+		}
+	}
+	for k := range p.readySince {
+		if !seen[k] && !p.isInFlightLocked(k) {
+			delete(p.readySince, k)
 		}
 	}
 	for k := range p.lastStatus {

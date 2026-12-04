@@ -16,9 +16,23 @@ import (
 //
 // A head's age (Poller.readySince, in memory only) starts when this process
 // first finds it ready. It survives a failed listing, a wait on CI or approval,
-// and a rate-limited review. It ends when the head is dispatched, becomes a
-// skipped draft, or leaves its repository's open list (closed, merged, or
-// replaced by a push).
+// and up to maxTransientKeeps rate-limited reviews in a row. It ends when the
+// head is dispatched, becomes a skipped draft, leaves its repository's open
+// list (closed, merged, or replaced by a push), or its repository leaves the
+// targets.
+
+// maxTransientKeeps is how many rate-limited reviews in a row leave a head its
+// place in the queue. Further ones send it to the back, so a head that always
+// fails this way cannot hold the slots.
+const maxTransientKeeps = 3
+
+// readyState is a head's place in the daemon's queue.
+type readyState struct {
+	// since is when the head started waiting; zero means it is not waiting.
+	since time.Time
+	// transient counts the rate-limited reviews in a row.
+	transient int
+}
 
 // readyHead is a head found ready in this daemon cycle.
 type readyHead struct {
@@ -32,21 +46,48 @@ type readyHead struct {
 func (p *Poller) markReady(key string, now time.Time) time.Time {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if t, ok := p.readySince[key]; ok {
-		return t
+	st := p.readySince[key]
+	if st.since.IsZero() {
+		st.since = now
+		p.setReadyLocked(key, st)
 	}
-	if p.readySince == nil {
-		p.readySince = map[string]time.Time{}
-	}
-	p.readySince[key] = now
-	return now
+	return st.since
 }
 
-// forgetReady drops key's age.
+func (p *Poller) setReadyLocked(key string, st readyState) {
+	if p.readySince == nil {
+		p.readySince = map[string]readyState{}
+	}
+	p.readySince[key] = st
+}
+
+// forgetReady ends key's wait. Its count of rate-limited reviews stays.
 func (p *Poller) forgetReady(key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.readySince, key)
+	if st, ok := p.readySince[key]; ok {
+		st.since = time.Time{}
+		p.readySince[key] = st
+	}
+}
+
+// settleReady updates key's place after a review of a head that had been
+// waiting since since. A rate limit says nothing about the head, so it gets
+// that place back, unless it has had too many in a row. Any other result
+// resets the count.
+func (p *Poller) settleReady(key string, since time.Time, rateLimited bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !rateLimited {
+		delete(p.readySince, key)
+		return
+	}
+	st := p.readySince[key]
+	st.transient++
+	if st.transient <= maxTransientKeeps {
+		st.since = since
+	}
+	p.setReadyLocked(key, st)
 }
 
 // pruneReady drops the ages of repo's heads that are not in prs, its freshly
@@ -123,10 +164,10 @@ func (p *Poller) start(ctx context.Context, h readyHead, c *cycle, sink outcomeS
 			<-slots
 			wg.Done()
 		}()
-		// A rate limit says nothing about the head, so it keeps its place in
-		// the daemon's queue. PollOnce records no ages.
-		if p.review(ctx, h.job, sink) && !h.since.IsZero() {
-			p.markReady(h.key, h.since)
+		rateLimited := p.review(ctx, h.job, sink)
+		// PollOnce records no ages.
+		if !h.since.IsZero() {
+			p.settleReady(h.key, h.since, rateLimited)
 		}
 	}()
 }

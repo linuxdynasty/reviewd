@@ -132,7 +132,7 @@ type Poller struct {
 	mu               sync.Mutex
 	failures         map[string]int
 	firstPending     map[string]time.Time
-	readySince       map[string]time.Time
+	readySince       map[string]readyState
 	lastStatus       map[string]string
 	inFlight         map[string]struct{}
 	actionsWarned    map[string]bool

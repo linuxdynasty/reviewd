@@ -97,12 +97,14 @@ func (a *asyncRun) consumeBackoff(now time.Time) time.Duration {
 }
 
 // pollAsync runs one non-blocking daemon cycle: it lists open PRs, updates
-// commit statuses, skips heads already in flight, and dispatches ready heads
-// into free concurrency slots without waiting for running reviews to finish.
+// commit statuses, skips heads already in flight, and then dispatches the
+// longest-waiting ready heads into free concurrency slots without waiting for
+// running reviews to finish.
 func (p *Poller) pollAsync(ctx context.Context, repos []targets.Resolved, ar *asyncRun) Stats {
 	c := cycle{seen: map[string]bool{}, ar: ar}
 	start := time.Now()
 	p.pollRepos(ctx, repos, &c, ar.slots, &ar.wg, ar)
+	p.startReady(ctx, &c, &ar.wg, ar)
 	st := c.st
 	ar.drainInto(&st)
 	if st.RepoErrors == 0 && st.Backoff == 0 && ctx.Err() == nil {

@@ -80,10 +80,33 @@ func compileGlob(pattern string) (glob, error) {
 			if _, err := path.Match(seg, ""); errors.Is(err, path.ErrBadPattern) {
 				return glob{}, fmt.Errorf("path pattern %q is malformed", pattern)
 			}
+			if reversedRange(seg) {
+				return glob{}, fmt.Errorf("path pattern %q holds a character range that runs backwards and can never match", pattern)
+			}
 		}
 		segs = append(segs, seg)
 	}
 	return newGlob(segs), nil
+}
+
+// reversedRange reports whether a character class in seg, a segment
+// path.Match accepts, holds a range whose first character is after its last.
+// path.Match takes such a range and never matches it. In an accepted segment a
+// "-" inside a class is always a range, with its two ends on either side.
+func reversedRange(seg string) bool {
+	rs := []rune(seg)
+	inClass := false
+	for i, r := range rs {
+		switch {
+		case r == '[':
+			inClass = true
+		case r == ']':
+			inClass = false
+		case r == '-' && inClass && rs[i-1] > rs[i+1]:
+			return true
+		}
+	}
+	return false
 }
 
 // match reports whether name, a slash-separated repository path, matches.

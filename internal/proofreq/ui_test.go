@@ -17,6 +17,7 @@ func TestFrontendComponentsAndPagesOweUIRuntimeProof(t *testing.T) {
 		"web/src/components/button.ts",
 		"web/src/pages/home.js",
 		"web/templates/views/index.html",
+		"web/src/components/App.mjs",
 	} {
 		got := ids([]string{f})
 		if !slices.Contains(got, "ui-runtime") {

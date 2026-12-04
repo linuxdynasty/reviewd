@@ -1,0 +1,49 @@
+internal/poller/findings_test.go
+  s_5717a5ad6e40bf::t_82e92722b0da54 1-36
+internal/ledger/findings_test.go
+  s_5717a5ad6e40bf::t_c39d085be4960e 1-288
+internal/review/ledger_findings_test.go
+  s_5717a5ad6e40bf::t_83a7398ac18430 1-72
+internal/poster/plain.go
+  s_5717a5ad6e40bf::t_786f6772542b14 1-9
+internal/review/ledger_findings.go
+  s_5717a5ad6e40bf::t_6d81ecc79e60c2 1-34
+internal/app/findings_test.go
+  s_5717a5ad6e40bf::t_36805a12b82863 1-104
+cmd/reviewd/recurrences_test.go
+  s_5717a5ad6e40bf::t_758a2a62624a3b 1-198
+internal/app/recurrences.go
+  s_5717a5ad6e40bf::t_e20b22a0c1f1d7 1-101
+cmd/reviewd/recurrences.go
+  s_5717a5ad6e40bf::t_f8032cc7eb8ee4 1-49
+internal/ledger/findings.go
+  s_5717a5ad6e40bf::t_db6e3a7edd01cc 1-148
+README.md
+  s_5717a5ad6e40bf::t_d814af901c9c57 42,227,232-252
+cmd/reviewd/main.go
+  s_5717a5ad6e40bf::t_dfd83c0727366c 34,92-93
+internal/app/fixture_test.go
+  s_5717a5ad6e40bf::t_167baf79fa7a10 31-32,94-95
+internal/ledger/ledger.go
+  s_5717a5ad6e40bf::t_92817889c779fb 2-3,27,53-65,84-86,152-154,156-180
+internal/poller/poller.go
+  s_5717a5ad6e40bf::t_04ae269e69cbd9 66-67,416,425
+internal/review/review.go
+  s_5717a5ad6e40bf::t_6080b757af3789 252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "20ad3d346082c75f9f0a45178e5a80e6bfcb46f6",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

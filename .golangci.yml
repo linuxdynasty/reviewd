@@ -22,6 +22,8 @@ linters:
               desc: it resolves the GitHub token and App private key
             - pkg: github.com/linuxdynasty/reviewd/internal/workspace
               desc: it authenticates git fetches with the token
+            - pkg: github.com/linuxdynasty/reviewd/internal/logguard
+              desc: its Handler.Secrets returns the live tokens
         # Findings are validated against a findings.Source, never against the
         # host filesystem or a subprocess.
         findings-is-pure:

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,6 +176,33 @@ func readTree(dir string) (map[string]string, error) {
 	return out, err
 }
 
+// markOld puts generated content older than what ships into an installed file,
+// so a later rewrite shows even when it writes the shipped content.
+func markOld(t *testing.T, skills string) {
+	t.Helper()
+	path := filepath.Join(skills, Name, "references", "verdict.md")
+	if err := os.WriteFile(path, []byte(Marker+"\nold verdict\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// changedPaths names the paths that were added, removed or rewritten.
+func changedPaths(before, after map[string]string) []string {
+	var out []string
+	for path, content := range before {
+		if got, ok := after[path]; !ok || got != content {
+			out = append(out, path)
+		}
+	}
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			out = append(out, path)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // A partial tree would let a before-and-after comparison pass on files it never
 // saw, so every read failure has to be returned.
 func TestReadTreeReturnsWhatItCannotRead(t *testing.T) {
@@ -232,6 +261,7 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 	})
 	t.Run("agent path is a directory", func(t *testing.T) {
 		skills, agents := installed(t), t.TempDir()
+		markOld(t, skills)
 		before := snapshot(t, filepath.Join(skills, Name))
 		if err := os.Mkdir(filepath.Join(agents, AgentName+".md"), 0o755); err != nil {
 			t.Fatal(err)
@@ -244,8 +274,8 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 			t.Errorf("%d renames happened before the agent path was found unusable", *renames)
 		}
 		after := snapshot(t, filepath.Join(skills, Name))
-		if len(after) != len(before) {
-			t.Errorf("the previous install changed: %d files, was %d", len(after), len(before))
+		if !maps.Equal(before, after) {
+			t.Errorf("the previous install changed: %q added, removed or rewritten", changedPaths(before, after))
 		}
 	})
 	t.Run("a directory where a shipped file goes", func(t *testing.T) {
@@ -258,6 +288,7 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 			if err := os.Mkdir(target, 0o755); err != nil {
 				t.Fatal(err)
 			}
+			markOld(t, skills)
 			before := snapshot(t, filepath.Join(skills, Name))
 			renames := countRenames(t)
 			err := Install(Options{SkillsDir: skills, Force: force}, &bytes.Buffer{})
@@ -267,8 +298,8 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 			if *renames != 0 {
 				t.Errorf("force=%v: %d renames happened before the directory was found", force, *renames)
 			}
-			if after := snapshot(t, filepath.Join(skills, Name)); len(after) != len(before) {
-				t.Errorf("force=%v: the previous install changed", force)
+			if after := snapshot(t, filepath.Join(skills, Name)); !maps.Equal(before, after) {
+				t.Errorf("force=%v: the previous install changed: %q added, removed or rewritten", force, changedPaths(before, after))
 			}
 		}
 	})

@@ -15,8 +15,9 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 
 # The module needs nothing but the installed toolchain. A few executions show
-# that a target is fuzzed.
-export GOTOOLCHAIN=local GOPROXY=off GOWORK=off FUZZTIME=20x
+# that a target is fuzzed. By default a -race binary sleeps for a second before
+# it exits, which finds nothing in these trivial targets.
+export GOTOOLCHAIN=local GOPROXY=off GOWORK=off FUZZTIME=20x GORACE=atexit_sleep_ms=0
 
 targets=(FuzzParseAll FuzzParseDiff FuzzDefuse FuzzLeaksText)
 
@@ -75,6 +76,20 @@ done
 write_module
 echo 'func broken() { nope() }' >>"$tmp/repo/internal/findings/FuzzParseAll_test.go"
 expect "a package that does not compile fails" 1 "undefined: nope"
+
+# go test -list runs the test binary, so one that fails there has listed nothing.
+write_module
+echo 'func init() { panic("planted init panic") }' >>"$tmp/repo/internal/findings/FuzzParseAll_test.go"
+expect "a test binary that panics at start fails" 1 "planted init panic" \
+	"fuzz: cannot list the fuzz targets of ./internal/findings"
+
+# go exits 1 for each failure above, so a stub shows that its status is passed on.
+write_module
+mkdir "$tmp/bin"
+printf '#!/bin/sh\necho "stub go output"\nexit 3\n' >"$tmp/bin/go"
+chmod +x "$tmp/bin/go"
+PATH="$tmp/bin:$PATH" expect "a failed listing keeps the status of go" 3 "stub go output" \
+	"fuzz: cannot list the fuzz targets of ./internal/findings"
 
 write_module
 rm -r "$tmp/repo/internal/poster"

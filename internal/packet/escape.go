@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/linuxdynasty/reviewd/internal/findings"
@@ -70,8 +71,10 @@ func scanEscapeHatches(diff string, files []github.File) []hatch {
 		report := func(kind hatchKind, at int) {
 			out = append(out, hatch{Kind: kind, File: added.File, Line: added.Line, Text: excerpt(text, at)})
 		}
-		if isLinterConfig(added.File) && isConfigSetting(text) {
-			report(linterConfig, len(text)-len(strings.TrimLeft(text, " \t")))
+		if isLinterConfig(added.File) {
+			if at, ok := configSetting(text); ok {
+				report(linterConfig, at)
+			}
 		}
 		for _, rule := range lineRules {
 			if !containsAny(text, rule.needs) {
@@ -103,18 +106,31 @@ func isLinterConfig(p string) bool {
 	}
 }
 
-// isConfigSetting reports whether a linter configuration line can change what
-// is checked. Whether it excludes something depends on the keys around it,
-// which an added line alone does not show, so every setting is reported and
-// the reviewer reads the file. Blank, comment, and bracket-only lines are not.
-func isConfigSetting(line string) bool {
+// configSetting reports whether a linter configuration line can change what is
+// checked, and where on the line that setting starts. Whether it excludes
+// something depends on the keys around it, which an added line alone does not
+// show, so every setting is reported and the reviewer reads the file. Block
+// comments closed at the start of the line are skipped; what is left is not a
+// setting when it is blank, a comment, or only brackets.
+func configSetting(line string) (at int, ok bool) {
 	t := strings.TrimSpace(line)
-	for _, comment := range []string{"#", "//", "/*", "* ", "*/"} {
+	for strings.HasPrefix(t, "/*") {
+		_, rest, closed := strings.Cut(t[2:], "*/")
+		if !closed {
+			return 0, false
+		}
+		t = strings.TrimSpace(rest)
+	}
+	for _, comment := range []string{"#", "//", "* ", "*/"} {
 		if strings.HasPrefix(t, comment) {
-			return false
+			return 0, false
 		}
 	}
-	return strings.Trim(t, "{}[](),; ") != ""
+	if strings.Trim(t, "{}[](),; ") == "" {
+		return 0, false
+	}
+	// t is what remains at the end of the line, less trailing space.
+	return len(strings.TrimRightFunc(line, unicode.IsSpace)) - len(t), true
 }
 
 // isProse reports whether p is a prose format, where a mention of a

@@ -64,7 +64,9 @@ func scanEscapeHatches(diff string, files []github.File) []hatch {
 		if isProse(added.File) {
 			continue
 		}
-		text := added.Text
+		// The diff is bytes from the author. excerpt cuts on character
+		// boundaries, which only exist in valid UTF-8.
+		text := strings.ToValidUTF8(added.Text, "\uFFFD")
 		report := func(kind hatchKind, at int) {
 			out = append(out, hatch{Kind: kind, File: added.File, Line: added.Line, Text: excerpt(text, at)})
 		}

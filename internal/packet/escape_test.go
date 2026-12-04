@@ -174,3 +174,18 @@ func TestScanKeepsTheMatchVisibleInALongLine(t *testing.T) {
 		t.Errorf("excerpt is %d bytes, valid UTF-8 = %v", len(text), utf8.ValidString(text))
 	}
 }
+
+// A diff is bytes from the author. Cutting a long line must not assume they are
+// UTF-8: a run of continuation bytes has no rune start to stop at.
+func TestScanSurvivesALongLineThatIsNotUTF8(t *testing.T) {
+	junk := strings.Repeat("\x80", 300)
+	for path, line := range map[string]string{
+		"a.go":             junk + "time.Sleep(1)" + junk,
+		"eslint.config.js": junk,
+	} {
+		got := scanEscapeHatches(newFileDiff(path, line), nil)
+		if len(got) != 1 || !utf8.ValidString(got[0].Text) || len(got[0].Text) > maxExcerptBytes+len("......") {
+			t.Errorf("%s: got %+v, want one entry with a bounded, valid excerpt", path, got)
+		}
+	}
+}

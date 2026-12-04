@@ -155,33 +155,54 @@ func TestJSONUnescapeAgreesWithEncodingJSONWhereBothSucceed(t *testing.T) {
 }
 
 func TestADenseFloodOfEscapesIsCheapToCheck(t *testing.T) {
-	start := time.Now()
-	LeaksText(strings.Repeat(`\n`, 500000), []string{splitTok})
-	LeaksText(strings.Repeat(`A`, 170000), []string{splitTok})
-	LeaksText(strings.Repeat(`&amp;`, 200000), []string{splitTok})
-	LeaksText(strings.Repeat(`%41`, 300000), []string{splitTok})
-	if d := time.Since(start); d > 3*time.Second {
-		t.Errorf("four 1 MB floods took %v", d)
-	}
-
-	// The most work a text can cause: an "x" and two hex digits behind one, two
-	// and three layers of escapes, so every round makes new forms, with and
-	// without the prefix removal. It is held to a multiple of an ordinary flood
-	// of the same size, not to the limit above, so that a slow host or the race
-	// detector stretches both sides alike.
-	worst := strings.Repeat("%7841 %257841 %25257841 ", 41700)
-	if n := len(decodedForms(worst)); n != 9 {
-		t.Fatalf("the worst-case flood makes %d forms, want 9", n)
-	}
+	// Each limit is a multiple of what ordinary text of the same size costs in
+	// the same run, so that a slow host or the race detector stretches both
+	// sides alike. The ordinary text has no escape: no decoder rewrites it, so a
+	// slow decoder does not slow the baseline along with the floods. A linear
+	// check keeps each flood near the ordinary cost; one that copies its output
+	// for every escape does not.
+	const size = 1 << 19
+	flood := func(unit string) string { return strings.Repeat(unit, size/len(unit)) }
 	cost := func(text string) time.Duration {
 		start := time.Now()
 		LeaksText(text, []string{splitTok})
 		return time.Since(start)
 	}
-	ordinary := cost(strings.Repeat(`%41`, len(worst)/3))
-	if d := cost(worst); d > 20*ordinary {
-		t.Errorf("the worst-case flood took %v, over 20 times the %v of an ordinary one", d, ordinary)
+	plain := flood("an ordinary sentence of review text. ")
+	if n := len(decodedForms(plain)); n != 1 {
+		t.Fatalf("the ordinary text makes %d forms, want 1", n)
 	}
+	cost("builds and caches the needles")
+	ordinary := cost(plain)
+	check := func(unit string, limit time.Duration) {
+		d := cost(flood(unit))
+		t.Logf("flood of %q: %v, %.1f times the ordinary %v", unit, d, float64(d)/float64(ordinary), ordinary)
+		if d > limit*ordinary {
+			t.Errorf("a flood of %q took %v, over %d times the %v of ordinary text", unit, d, limit, ordinary)
+		}
+	}
+
+	bs := string(rune(92))
+	for _, unit := range []string{bs + "n", bs + "u0041", "&amp;", "%41"} {
+		if len(decodedForms(unit)) < 2 {
+			t.Fatalf("%q is not an escape the check decodes", unit)
+		}
+		check(unit, 4)
+	}
+	// The worst case makes the most forms, so a check that already failed above
+	// would run it into the package timeout.
+	if t.Failed() {
+		return
+	}
+
+	// The most work a text can cause: an "x" and two hex digits behind one, two
+	// and three layers of escapes, so every round makes new forms, with and
+	// without the prefix removal.
+	worst := "%7841 %257841 %25257841 "
+	if n := len(decodedForms(flood(worst))); n != 9 {
+		t.Fatalf("the worst-case flood makes %d forms, want 9", n)
+	}
+	check(worst, 20)
 }
 
 func TestPercentDecodeOnlyDecodesTwoHexDigits(t *testing.T) {

@@ -34,7 +34,11 @@ func renderFiles(files []github.File) string {
 		if f.Patch == "" {
 			note = " (no patch: binary, renamed without changes, or too large)"
 		}
-		fmt.Fprintf(&b, "- %s `%s` (+%d -%d)%s\n", f.Status, oneLine(f.Filename), f.Additions, f.Deletions, note)
+		from := ""
+		if f.PreviousFilename != "" {
+			from = " from `" + oneLine(f.PreviousFilename) + "`"
+		}
+		fmt.Fprintf(&b, "- %s `%s`%s (+%d -%d)%s\n", f.Status, oneLine(f.Filename), from, f.Additions, f.Deletions, note)
 	}
 	return b.String()
 }

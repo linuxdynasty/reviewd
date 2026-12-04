@@ -111,12 +111,16 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 		truncated = true
 	}
 	reqs := proofreq.ForFiles(requirementPaths(files))
+	previous, err := previousOnly(ctx, files, nil)
+	if err != nil {
+		return Packet{}, fmt.Errorf("packet: %w", err)
+	}
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,
 		"files.md":         renderFiles(files),
 		"checks.md":        renderChecks(checks),
-		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs}),
+		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs, previous: previous}),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
 	out["escape-hatches.md"] = hatchReport

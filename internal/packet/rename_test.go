@@ -11,7 +11,8 @@ import (
 )
 
 // A rename changes both paths, so requirements follow both. Everything that
-// lists or anchors files still names only the path that exists at the head.
+// lists, scans or anchors files still names only the path that exists at the
+// head; files.md and proof.md mention the previous one only as an annotation.
 func TestARenameOwesTheOldPathsProofWithoutListingItAsAFile(t *testing.T) {
 	src := baseSource()
 	src.files = []github.File{
@@ -36,7 +37,8 @@ func TestARenameOwesTheOldPathsProofWithoutListingItAsAFile(t *testing.T) {
 		for _, name := range []string{"files.md", "proof.md", "escape-hatches.md"} {
 			got := read(t, dir, name)
 			for _, old := range []string{"core/queue.go", "core/old_name_test.go"} {
-				if strings.Contains(got, old) {
+				listed := strings.Contains(got, "\n- `"+old) || strings.Contains(got, " renamed `"+old)
+				if listed || (name == "escape-hatches.md" && strings.Contains(got, old)) {
 					t.Errorf("after %s, %s lists %s, which is not a file at the head:\n%s", stage, name, old, got)
 				}
 			}

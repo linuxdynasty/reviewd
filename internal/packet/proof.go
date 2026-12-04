@@ -41,6 +41,9 @@ type proofInput struct {
 	reqs []proofreq.Requirement
 	// sources says where custom proof rules came from, or why they did not.
 	sources []string
+	// previous holds, by requirement id, the renames that matched it only by
+	// their previous path.
+	previous map[string][]github.File
 }
 
 // renderProof states the proof reviewd computed for this change and, for
@@ -65,6 +68,7 @@ func renderProof(in proofInput) string {
 		if origin := sourceLine(r.Source); origin != "" {
 			b.WriteString(origin)
 		}
+		writePreviousOnly(&b, in.previous[r.ID])
 		writeCheckEvidence(&b, in.checks, r.CheckPatterns)
 		writeArtifacts(&b, in.checks, in.body, r.Artifacts)
 	}

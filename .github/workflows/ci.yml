@@ -16,9 +16,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check the 500-line file cap
+        run: |
+          scripts/check-line-cap_test.sh
+          scripts/check-line-cap.sh
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
+      - name: Lint and check package boundaries
+        uses: golangci/golangci-lint-action@v9
+        with:
+          # Run the same version locally; .golangci.yml holds the rules.
+          version: v2.15.0
       - name: Test with race detector
         run: go test -race -timeout 120s ./...
+      # go test fuzzes one target of one package at a time.
+      - name: Fuzz untrusted-input handling
+        run: |
+          go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseAll$' -fuzztime=10s ./internal/findings
+          go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseDiff$' -fuzztime=10s ./internal/findings
+          go test -race -timeout 120s -run '^$' -fuzz '^FuzzDefuse$' -fuzztime=10s ./internal/poster
+          go test -race -timeout 120s -run '^$' -fuzz '^FuzzLeaksText$' -fuzztime=10s ./internal/poster

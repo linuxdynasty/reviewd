@@ -66,6 +66,6 @@ env -u GOROOT scripts/run-fuzz.sh        # each target for 10s; a missing one fa
 env -u GOROOT scripts/run-fuzz_test.sh   # when the fuzz script changes
 ```
 
-A new fuzz target needs its line in both scripts. A failing input is saved under the package's `testdata/fuzz/`. Add it with the
-fix as an `f.Add` seed or a test, and build anything token-shaped from pieces at
-run time.
+A new fuzz target needs its line in both scripts. A failing input is saved under
+the package's `testdata/fuzz/`. Add it with the fix as an `f.Add` seed or a test,
+and build anything token-shaped from pieces at run time.

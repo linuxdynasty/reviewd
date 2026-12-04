@@ -1,0 +1,23 @@
+internal/skill/install_safety_test.go
+  s_5717a5ad6e40bf::t_702acf34d20c60 7,10,179-205,264,277-278,291,301-302
+scripts/run-fuzz.sh
+  s_5717a5ad6e40bf::t_2bac524b46a490 10-15,24-31
+scripts/run-fuzz_test.sh
+  s_5717a5ad6e40bf::t_6918eac9982bb8 18-20,80-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc01716484b86f2d25e9e2db3bfe3c423af0ebab",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

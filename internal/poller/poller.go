@@ -3,6 +3,8 @@
 // reviewed yet, and record the result.
 //
 // Dispatch is serial and reviews run concurrently up to Poller.MaxConcurrent.
+// When slots are scarce the daemon gives the next free one to the ready head
+// that has waited longest, across repositories.
 // A review is recorded only after the Reviewer reports success, so a failed or
 // crashed review is retried on the next cycle. One failing repository, review, or engine panic never
 // stops the rest of the cycle.
@@ -130,6 +132,7 @@ type Poller struct {
 	mu               sync.Mutex
 	failures         map[string]int
 	firstPending     map[string]time.Time
+	readySince       map[string]readyState
 	lastStatus       map[string]string
 	inFlight         map[string]struct{}
 	actionsWarned    map[string]bool
@@ -192,6 +195,9 @@ type cycle struct {
 	st   Stats
 	seen map[string]bool
 	ar   *asyncRun
+	// ready collects the daemon cycle's ready heads; only the dispatching
+	// goroutine touches it.
+	ready []readyHead
 }
 
 // markSeen records a head as handled this cycle and reports whether it already was.
@@ -268,6 +274,7 @@ func (p *Poller) pollRepos(ctx context.Context, repos []targets.Resolved, c *cyc
 			p.noteRateLimit(c, err)
 			continue
 		}
+		p.pruneReady(r.FullName, prs)
 		for _, pr := range prs {
 			if c.stopping(ctx) {
 				break
@@ -289,12 +296,11 @@ func (p *Poller) logCycle(st Stats, start time.Time) {
 		"duration", time.Since(start).Round(time.Millisecond).String())
 }
 
-// dispatch decides whether a pull request needs a review and, if so, starts
-// it on a worker once a concurrency slot is free. The ledger checks run here,
-// on the dispatching goroutine, so workers only ever review and record.
-// When ar is non-nil (daemon mode), slot acquisition is non-blocking so the
-// poll loop can keep stamping statuses and filling free slots while slow
-// reviews run in the background.
+// dispatch decides whether a pull request needs a review. The ledger checks run
+// here, on the dispatching goroutine, so workers only ever review and record.
+// When ar is nil it starts the review once a concurrency slot is free. When ar
+// is non-nil (daemon mode) it only collects the head, and startReady fills the
+// free slots after the walk without blocking.
 func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.PullRequest, c *cycle, slots chan struct{}, wg *sync.WaitGroup, ar *asyncRun) {
 	key := headKey(r.FullName, pr)
 	if c.markSeen(key) {
@@ -307,6 +313,7 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		return
 	}
 	if pr.Draft && p.SkipDrafts {
+		p.forgetReady(key)
 		c.update(func(s *Stats) { s.Drafts++ })
 		return
 	}
@@ -342,35 +349,8 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		p.log().Error("ledger lookup failed", "repo", r.FullName, "pr", pr.Number, "error", err)
 		return
 	}
-
-	if ar != nil {
-		select {
-		case slots <- struct{}{}:
-		default:
-			p.publishStatus(ctx, r.FullName, pr.HeadSHA, key, "pending", "queued for review", "")
-			c.update(func(s *Stats) { s.Queued++ })
-			p.log().Info("all review slots busy; queued for review",
-				"repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA, "max_concurrent", p.limit())
-			return
-		}
-	} else {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return
-		}
-	}
-	// A running review may have hit a rate limit while this one waited.
-	if c.stopping(ctx) {
-		<-slots
-		return
-	}
-	p.markInFlight(key)
-	c.update(func(s *Stats) { s.Dispatched++ })
-	var sink outcomeSink = c
-	if ar != nil {
-		sink = ar
-	}
+	// The head is not in flight, so its failure count cannot change before the
+	// daemon starts it after the walk.
 	job := Job{
 		Repo:         r.FullName,
 		PR:           pr,
@@ -380,21 +360,26 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		Recorded:     done,
 		FinalAttempt: p.failureCount(key)+1 >= p.maxAttempts(),
 	}
-	wg.Add(1)
-	go func() {
-		// Clear in-flight state and release the slot only after review (and its
-		// ledger write, failure count, or rate-limit backoff) has completed.
-		defer func() {
-			p.clearInFlight(key)
-			<-slots
-			wg.Done()
-		}()
-		p.review(ctx, job, sink)
-	}()
+	if ar != nil {
+		c.ready = append(c.ready, readyHead{key: key, job: job, since: p.markReady(key, p.now())})
+		return
+	}
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	// A running review may have hit a rate limit while this one waited.
+	if c.stopping(ctx) {
+		<-slots
+		return
+	}
+	p.start(ctx, readyHead{key: key, job: job}, c, c, slots, wg)
 }
 
-// review runs one dispatched review and records it on success.
-func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
+// review runs one dispatched review and records it on success. It reports
+// whether the review failed on a rate limit.
+func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) (rateLimited bool) {
 	pr := job.PR
 	key := headKey(job.Repo, pr)
 	log := p.log().With("repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "repush", job.Repush, "engine", job.Engine)
@@ -405,12 +390,13 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
 	if err != nil {
 		sink.noteFailed()
 		log.Error("review failed; not recorded, will retry", "error", err, "duration", time.Since(began).Round(time.Millisecond).String())
-		if !p.noteRateLimit(sink, err) {
-			if n := p.noteFailure(key); n >= p.maxAttempts() {
-				p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "error", fmt.Sprintf("reviewd gave up after %d failed attempts", n), "")
-			}
+		if p.noteRateLimit(sink, err) {
+			return true
 		}
-		return
+		if n := p.noteFailure(key); n >= p.maxAttempts() {
+			p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "error", fmt.Sprintf("reviewd gave up after %d failed attempts", n), "")
+		}
+		return false
 	}
 	p.publishReviewOutcome(ctx, job, res)
 	if job.Recorded {
@@ -420,7 +406,7 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
 		sink.noteReviewed()
 		log.Info("re-review posted; ledger unchanged", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2,
 			"duration", time.Since(began).Round(time.Millisecond).String())
-		return
+		return false
 	}
 	err = p.Store.Record(ctx, ledger.Entry{
 		Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, ReviewID: res.ReviewID,
@@ -430,11 +416,12 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) {
 		sink.noteRecordError()
 		log.Error("review posted but ledger write failed; this head will be reviewed again",
 			"review_id", res.ReviewID, "error", err)
-		return
+		return false
 	}
 	sink.noteReviewed()
 	log.Info("review recorded", "review_id", res.ReviewID, "p0", res.P0, "p1", res.P1, "p2", res.P2, "findings", len(res.Findings),
 		"duration", time.Since(began).Round(time.Millisecond).String())
+	return false
 }
 
 // safeReview runs the reviewer and turns a panic into an error, so a buggy

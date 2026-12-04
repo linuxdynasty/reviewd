@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -87,6 +88,15 @@ func (s stopOnError) Write(p []byte) (int, error) {
 		s.stop()
 	}
 	return n, err
+}
+
+// limitEnv returns the variables that bound what a review may use on the host.
+// They are appended after the allowlist, which drops any inherited value.
+func limitEnv(req Request) []string {
+	if req.MaxProcs <= 0 {
+		return nil
+	}
+	return []string{"GOMAXPROCS=" + strconv.Itoa(req.MaxProcs)}
 }
 
 // engineEnv passes the engine only base POSIX/XDG variables and variables whose

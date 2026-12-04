@@ -70,7 +70,7 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		dir:         req.Workspace,
 		stdin:       strings.NewReader(req.Prompt + schemaNote + string(reportSchema)),
 		envPrefixes: prefixes,
-		extraEnv:    []string{"OPENCODE_CONFIG=" + cfgFile},
+		extraEnv:    append(limitEnv(req), "OPENCODE_CONFIG="+cfgFile),
 		stdout:      newEventFilter(),
 	})
 	if err != nil {

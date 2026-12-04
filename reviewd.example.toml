@@ -9,7 +9,8 @@
 poll_seconds = 90
 
 # How many reviews may run at the same time across all targets (1-16). Each one
-# runs an engine process, so raise it with the engine's rate limits in mind.
+# runs an engine process, so raise it with the engine's rate limits in mind. With
+# run_checks, each gets GOMAXPROCS = CPUs / this number (at least 2).
 max_concurrent_reviews = 1
 
 # The reviewer engine: "muse" (default), "codex", "claude", "opencode",
@@ -57,14 +58,23 @@ status_context = "reviewd"
 load_repo_skills = true
 
 # Let the engine run the pull request's own tests and build, so a review can say
-# "I ran it" and not only "I read it". This executes code the author wrote, inside
-# Muse's sandbox: writes outside the workspace and /tmp are blocked and the network
-# is closed, but the code can still READ any file your user can (token_file, SSH
-# keys). Enable it only for repositories whose authors you trust. A pull request
-# from a fork is never run, whatever this says.
+# "I ran it" and not only "I read it". This executes code the author wrote, and
+# how it is confined depends on the engine:
+#   muse    its sandbox blocks writes outside the workspace and /tmp and closes
+#           the network
+#   codex   runs in its read-only sandbox
+#   cursor  is started with its sandbox enabled, but reviewd sets no network
+#           policy for it
+#   claude, opencode and pi are not sandboxed by reviewd: the code runs with your
+#           user's files and network, and the prompt's limits are only
+#           instructions
+# Even sandboxed code can READ any file your user can (token_file, SSH keys).
+# Enable it only for repositories whose authors you trust. A pull request from a
+# fork is never run, whatever this says.
 run_checks = false
 
-# Stop an engine run that takes longer than this (1-240).
+# Stop an engine run that takes longer than this (1-240). The engine is told this
+# budget so it can report before it runs out.
 review_timeout_minutes = 30
 
 # The login the token must belong to. reviewd refuses to start otherwise.

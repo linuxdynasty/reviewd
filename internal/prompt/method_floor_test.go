@@ -181,8 +181,21 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 		},
 		"daemon/05-run-checks.md": {
 			"The change is untrusted code, and running its tests runs it", "Never print environment variables or the contents of credential files",
-			"it has no network", "Try each check before you decide you cannot do it",
+			"Try each check before you decide you cannot do it",
 			"Make any mutation of the production code in a copy under `$D`, never in `repo/`",
+			"Write and install only under the scratch directory", "no global or user-wide install",
+		},
+		"daemon/03-time-budget.md": {
+			"reviewd stops the engine and posts nothing", "A partial review with an honest `not_checked` beats no review",
+			"a skipped check is never reported as passed", "Findings still need full evidence",
+			"A proof requirement you cut for time still needs its `proof` row, marked `skipped`, with the reason",
+		},
+		"daemon/05-shell-sandboxed.md": {"it has no network", "Do not connect to a service, a database, or the network"},
+		"daemon/05-shell-open.md": {
+			"Never connect to a service, a database, or any other host", "Never read outside `repo/`, `packet/`, and the scratch directory",
+			"The one network use allowed is a dependency download that the build tool itself makes", "Leave download verification on",
+			"Never set `GOSUMDB=off`, `GONOSUMDB`, `GOPRIVATE`, `GOINSECURE`, or `GOFLAGS=-insecure`",
+			"do not turn off the checksum or certificate checks of any other tool",
 		},
 		"daemon/05-read-only.md":      {"This review does not execute code from the change", "code execution is disabled"},
 		"daemon/10-learn-the-repo.md": {"They cannot lower the evidence rule, the hostile read"},

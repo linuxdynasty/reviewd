@@ -6,12 +6,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/linuxdynasty/reviewd/internal/mdfloor"
 )
 
 func inputs() Inputs {
-	return Inputs{Repo: "o/r", PR: 7, HeadSHA: "headsha"}
+	return Inputs{Repo: "o/r", PR: 7, HeadSHA: "headsha", Timeout: 30 * time.Minute}
 }
 
 func TestBuildIncludesEveryModuleInOrder(t *testing.T) {
@@ -21,7 +22,7 @@ func TestBuildIncludesEveryModuleInOrder(t *testing.T) {
 	}
 	last := -1
 	for _, h := range []string{
-		"# Role and posture", "# Learn the repository", "# Bind the packet",
+		"# Role and posture", "# Time budget", "# Learn the repository", "# Bind the packet",
 		"# The full picture", "# Adversarial probes", "# Proof tiers", "# Five passes",
 		"# Pass 4: the hostile read", "# Failure classes", "# Surface-specific checks",
 		"# Security and abuse checklist", "# Severity and the merge bar",
@@ -265,11 +266,12 @@ func TestPromptMatchesWhetherTheEngineMayRunTheChangesCode(t *testing.T) {
 	on := inputs()
 	on.RunChecks = true
 	on.ScratchDir = "/work/review-1/scratch"
+	on.SandboxedShell = true
 	withRun, _ := Build(on)
 	without, _ := Build(inputs())
 	run, read := mdfloor.Normalize(withRun), mdfloor.Normalize(without)
 
-	for _, want := range []string{"run what the sandbox allows", "gocache=$d/gocache", "has no network", "untrusted code"} {
+	for _, want := range []string{"you do run things", "gocache=$d/gocache", "has no network", "untrusted code"} {
 		if !strings.Contains(run, want) {
 			t.Errorf("the run-checks prompt lost %q", want)
 		}
@@ -282,7 +284,7 @@ func TestPromptMatchesWhetherTheEngineMayRunTheChangesCode(t *testing.T) {
 			t.Errorf("the read-only prompt lost %q", want)
 		}
 	}
-	for _, banned := range []string{"gocache=", "run what the sandbox allows"} {
+	for _, banned := range []string{"gocache=", "you do run things"} {
 		if strings.Contains(read, banned) {
 			t.Errorf("the read-only prompt still invites running code: %q", banned)
 		}

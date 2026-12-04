@@ -88,10 +88,15 @@ type Defaults struct {
 	// the pull request, so an author cannot rewrite how their own change is
 	// reviewed.
 	LoadRepoSkills bool `toml:"load_repo_skills"`
-	// RunChecks lets the engine run a pull request's own tests and build in its
-	// sandbox. That executes code the author wrote, on a host where the sandbox
-	// still lets that code read files, so it is off unless you choose it for
-	// repositories whose authors you trust.
+	// RunChecks lets the engine run a pull request's own tests and build. That
+	// executes code the author wrote, and how it is confined depends on the
+	// engine. muse's sandbox blocks writes outside the workspace and /tmp and
+	// closes the network; codex runs in its read-only sandbox; cursor is
+	// started with its sandbox enabled, but reviewd sets no network policy for
+	// it. claude, opencode and pi are not sandboxed by reviewd: the code runs
+	// with the daemon user's files and network, and the prompt's limits are only
+	// instructions. Even sandboxed code can read files, so it is off unless you
+	// choose it for repositories whose authors you trust.
 	RunChecks bool `toml:"run_checks"`
 	// GitHubUser is the login the token must resolve to at startup. Empty
 	// disables the check.

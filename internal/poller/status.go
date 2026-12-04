@@ -21,16 +21,18 @@ func (p *Poller) statusContext() string {
 	return p.StatusContext
 }
 
-// publishStatus publishes a commit status when Statuses is configured. Identical
-// consecutive (state, description, targetURL) tuples for the same head key are
-// skipped so repeated wait cycles do not spam the GitHub statuses API. Errors
-// are logged as warnings and never fail a review or block ledger writes.
+// publishStatus publishes a commit status when Statuses is configured. A
+// (state, description, targetURL) tuple that was the last one published for the
+// head key is skipped so repeated wait cycles do not spam the GitHub statuses
+// API. A failed publish is not remembered, so the next cycle that asks for it
+// tries again. Errors are logged as warnings and never fail a review or block
+// ledger writes.
 func (p *Poller) publishStatus(ctx context.Context, repo, sha, key, state, desc, targetURL string) {
 	if p.Statuses == nil {
 		return
 	}
 	sig := state + "\x00" + desc + "\x00" + targetURL
-	if !p.markStatus(key, sig) {
+	if p.statusPublished(key, sig) {
 		return
 	}
 	err := p.Statuses.CreateCommitStatus(ctx, repo, sha, github.CommitStatus{
@@ -42,20 +44,25 @@ func (p *Poller) publishStatus(ctx context.Context, repo, sha, key, state, desc,
 	if err != nil {
 		p.log().Warn("publish commit status failed; continuing",
 			"repo", repo, "sha", sha, "state", state, "context", p.statusContext(), "error", err)
+		return
 	}
+	p.markStatus(key, sig)
 }
 
-func (p *Poller) markStatus(key, sig string) bool {
+func (p *Poller) statusPublished(key, sig string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastStatus[key] == sig
+}
+
+// markStatus remembers sig as the last status published for key.
+func (p *Poller) markStatus(key, sig string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.lastStatus == nil {
 		p.lastStatus = map[string]string{}
 	}
-	if p.lastStatus[key] == sig {
-		return false
-	}
 	p.lastStatus[key] = sig
-	return true
 }
 
 func (p *Poller) publishReviewOutcome(ctx context.Context, job Job, res Result) {

@@ -40,6 +40,7 @@ func (c Cursor) Review(ctx context.Context, req Request) ([]byte, error) {
 		dir:         req.Workspace,
 		stdin:       strings.NewReader(req.Prompt),
 		envPrefixes: []string{"CURSOR_"},
+		extraEnv:    limitEnv(req),
 	})
 	if err != nil {
 		return nil, err

@@ -10,9 +10,9 @@ format.
 - `proof_tier`: the tiers each touched surface required and why, in one line.
 - `summary`: two to four short bullets. Group passes that found nothing into one
   bullet instead of listing each.
-- `not_checked`: each check you attempted and could not do, what stopped it, and
-  what you did instead. Empty when you ran or verified everything the change
-  claims.
+- `not_checked`: each check you attempted and could not do or cut for the time
+  budget, what stopped it, and what you did instead. Empty when you ran or
+  verified everything the change claims.
 - Statements the method asks you to make, such as the blast radius, whether each
   failure class applies, and each security item you checked, go in `summary`,
   grouped. Findings carry defects only. Missing applicable context that points at

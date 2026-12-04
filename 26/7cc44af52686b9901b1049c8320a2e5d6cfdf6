@@ -1,0 +1,75 @@
+internal/proofreq/ui_test.go
+  s_5717a5ad6e40bf::t_908c98588a5e08 1-67
+internal/packet/proofrules_test.go
+  s_5717a5ad6e40bf::t_5072c36705b870 1-108
+internal/proofreq/repofile.go
+  s_5717a5ad6e40bf::t_0e97ab2960b21e 1-45
+internal/workspace/basefile_test.go
+  s_5717a5ad6e40bf::t_5c02e744f4a58a 1-106
+internal/proofreq/rules.go
+  s_5717a5ad6e40bf::t_02915c41cb7653 1-239
+internal/proofreq/repofile_test.go
+  s_5717a5ad6e40bf::t_25b7f2c7267f50 1-67
+internal/proofreq/glob_test.go
+  s_5717a5ad6e40bf::t_76e4a1cb543424 1-56
+internal/proofreq/rules_test.go
+  s_5717a5ad6e40bf::t_2ff41b3b170ee4 1-169
+internal/workspace/basefile.go
+  s_5717a5ad6e40bf::t_f8e73ed0e05790 1-82
+  s_5717a5ad6e40bf::t_f9307e6a52c6cd 83
+internal/review/proofrules_test.go
+  s_5717a5ad6e40bf::t_1166bb2eed000c 1-190
+internal/review/proofrules.go
+  s_5717a5ad6e40bf::t_769789395e101a 1-40,42,45,53-78
+  s_5717a5ad6e40bf::t_4c25cdd93252e1 41,43-44,46-52
+internal/proofreq/glob.go
+  s_5717a5ad6e40bf::t_1b870f008e9f5a 1-85
+internal/proofreq/artifacts.go
+  s_5717a5ad6e40bf::t_d1a62b2a8c18b1 1-59
+internal/config/proof_config_test.go
+  s_5717a5ad6e40bf::t_f408ca337e5dad 1-52
+README.md
+  s_5717a5ad6e40bf::t_8cc3456e3943b3 18,184-210,267
+internal/config/config.go
+  s_5717a5ad6e40bf::t_803acfbf1b0af4 15,19-20,145-149,162,221,331-333
+internal/packet/packet.go
+  s_5717a5ad6e40bf::t_5c228b19c2a993 59-62,111,119
+internal/packet/proof.go
+  s_5717a5ad6e40bf::t_fa2edfcb1745c7 20-31,35-36,39-40,49,51-52,54-55,63-83
+internal/packet/proofrules.go
+  s_5717a5ad6e40bf::t_c0cf5cea7e65ce 1-85
+internal/poller/poller.go
+  s_5717a5ad6e40bf::t_1bf4f27a747b06 23,53-54,372
+internal/poller/proof_rules_test.go
+  s_5717a5ad6e40bf::t_03e68085942a48 1-22
+internal/proofreq/proofreq.go
+  s_5717a5ad6e40bf::t_fd143c5fd0c259 30-35,40-86,154-156,259,261
+internal/proofreq/readme_test.go
+  s_5717a5ad6e40bf::t_665324b7081def 1-31
+internal/proofreq/ui.go
+  s_5717a5ad6e40bf::t_1c52253d31de98 1-45
+internal/review/review.go
+  s_5717a5ad6e40bf::t_987c28e2e3d4f9 63-66,173-177
+internal/targets/proof_rules_test.go
+  s_5717a5ad6e40bf::t_3ffd5cb7518169 1-36
+internal/targets/targets.go
+  s_5717a5ad6e40bf::t_bd0a65f6d0c07f 13,42-43,55
+reviewd.example.toml
+  s_5717a5ad6e40bf::t_23b1a3366b05f8 102-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "267cc44af52686b9901b1049c8320a2e5d6cfdf6",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

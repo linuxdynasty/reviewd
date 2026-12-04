@@ -1,6 +1,7 @@
 package findings
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -97,11 +98,16 @@ func TestParseDiffIgnoresNoNewlineMarker(t *testing.T) {
 }
 
 func TestParseDiffSkipsNoNewlineMarkerInsideAHunk(t *testing.T) {
-	// "a" without a trailing newline becomes "b" without one: the marker lines
-	// sit between the changed lines and must not be counted as context.
-	idx := ParseDiff("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n")
-	if !idx.Has("x", 1) || idx.Has("x", 2) {
-		t.Errorf("marker line was counted as a line: %v", idx)
+	// A marker follows the removed line, and the hunk goes on to end with an
+	// added line that reads "+++ b/other". Counting the marker as a line of the
+	// hunk indexes the same numbers here but ends the hunk one line early, so
+	// that last line reads as a file header and the next hunk is indexed under
+	// "other". git writes no hunk after such a marker, so this diff is built by
+	// hand: without the second hunk the mistake cannot be seen in the index.
+	got := ParseDiff("--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+b\n+++ b/other\n@@ -10 +11 @@\n c\n")
+	want := DiffIndex{"x": {1: true, 2: true, 11: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseDiff = %v, want %v", got, want)
 	}
 }
 

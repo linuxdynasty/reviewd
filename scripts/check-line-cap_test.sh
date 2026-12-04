@@ -16,12 +16,16 @@ fresh() {
 	printf '%s\n' "$tmp/$1"
 }
 
-# expect NAME STATUS DIR [TEXT] runs the gate on DIR and checks its exit status
-# and, when given, that the output holds TEXT.
+# expect NAME STATUS DIR [TEXT...] runs the gate on DIR and checks its exit
+# status and that the output holds every TEXT.
 expect() {
-	local name=$1 want=$2 dir=$3 text=${4:-} got=0 out
+	local name=$1 want=$2 dir=$3 got=0 out text missing=''
+	shift 3
 	out=$(bash "$gate" "$dir" 2>&1) || got=$?
-	if [[ $got -ne $want || ($text != "" && $out != *"$text"*) ]]; then
+	for text in "$@"; do
+		[[ $out == *"$text"* ]] || missing=$text
+	done
+	if [[ $got -ne $want || $missing != "" ]]; then
 		printf 'FAIL %s: exit %d want %d, output: %s\n' "$name" "$got" "$want" "$out"
 		failures=$((failures + 1))
 	else
@@ -51,7 +55,7 @@ expect "tracked non-Go file with spaces fails" 1 "$d" "sub dir/long = name.md: 6
 d=$(fresh several)
 lines 500 "$d/a.go"
 lines 500 "$d/b.go"
-expect "every offender is named" 1 "$d" "b.go: 500 lines"
+expect "every offender is named" 1 "$d" "a.go: 500 lines" "b.go: 500 lines"
 
 d=$(fresh exempt)
 lines 900 "$d/go.sum"

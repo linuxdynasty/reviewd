@@ -3,6 +3,7 @@ package skill
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,19 +149,68 @@ func countRenames(t *testing.T) *int {
 // snapshot returns every regular file under dir by relative path.
 func snapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	out := map[string]string{}
-	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			b, _ := os.ReadFile(p)
-			rel, _ := filepath.Rel(dir, p)
-			out[rel] = string(b)
-		}
-		return nil
-	})
+	out, err := readTree(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// readTree is snapshot without the test: it returns what it could not read.
+func readTree(dir string) (map[string]string, error) {
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		out[rel] = string(b)
+		return err
+	})
+	return out, err
+}
+
+// A partial tree would let a before-and-after comparison pass on files it never
+// saw, so every read failure has to be returned.
+func TestReadTreeReturnsWhatItCannotRead(t *testing.T) {
+	tree := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sub", "f"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	got, err := readTree(tree(t))
+	if want := filepath.Join("sub", "f"); err != nil || len(got) != 1 || got[want] != "x" {
+		t.Errorf("readTree() = %v, %v; want only %s holding x", got, err, want)
+	}
+	if _, err := readTree(filepath.Join(t.TempDir(), "gone")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("readTree(missing directory) error = %v, want not exist", err)
+	}
+	for _, locked := range []string{"sub", filepath.Join("sub", "f")} {
+		t.Run("unreadable "+locked, func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root ignores permissions")
+			}
+			dir := tree(t)
+			path := filepath.Join(dir, locked)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+			if _, err := readTree(dir); !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("readTree() error = %v, want permission denied", err)
+			}
+		})
+	}
 }
 
 func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {

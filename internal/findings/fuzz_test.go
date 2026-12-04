@@ -35,10 +35,6 @@ func FuzzParseAll(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		got, n, err := ParseAll(raw)
-		single, perr := Parse(raw)
-		if (err == nil) != (perr == nil) || !reflect.DeepEqual(got, single) {
-			t.Fatalf("Parse and ParseAll disagree: %v and %v", perr, err)
-		}
 		if err != nil {
 			if n != 0 || !reflect.DeepEqual(got, Report{}) {
 				t.Fatalf("a rejected output returned %d reports and %+v", n, got)

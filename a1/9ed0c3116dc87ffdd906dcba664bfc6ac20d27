@@ -1,0 +1,35 @@
+README.md
+  s_5717a5ad6e40bf::t_3414643c46afe8 203
+internal/proofreq/glob.go
+  s_5717a5ad6e40bf::t_76ed78b1f5b82f 55-61,63-66,70,80-82,90-91
+internal/proofreq/glob_test.go
+  s_5717a5ad6e40bf::t_2c6e467ef6a63d 3-6,60-82
+internal/proofreq/proofreq.go
+  s_5717a5ad6e40bf::t_72e3a189da818a 261-263,265-268
+internal/proofreq/ui_test.go
+  s_5717a5ad6e40bf::t_e8b7fa75d04b15 68-92
+internal/review/notchecked_test.go
+  s_5717a5ad6e40bf::t_72101c9569ddc1 1-49
+internal/review/review.go
+  s_5717a5ad6e40bf::t_03e03947e99dc3 229,231-233
+internal/workspace/basefile.go
+  s_5717a5ad6e40bf::t_cafa02e5107c3b 43-44
+internal/workspace/basefile_test.go
+  s_5717a5ad6e40bf::t_fa63e229eb9a76 107-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a19ed0c3116dc87ffdd906dcba664bfc6ac20d27",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

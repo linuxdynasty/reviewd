@@ -56,6 +56,9 @@ type Packet struct {
 	// engine accounts for each in its proof rows, and validation holds the
 	// review to them.
 	ProofRequirements []proofreq.Requirement
+	// EscapeHatches counts the suppressions and workarounds the change adds,
+	// as listed in escape-hatches.md.
+	EscapeHatches int
 }
 
 // Build fetches the packet for pull request number of repo and writes it to
@@ -94,6 +97,10 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Packet{}, fmt.Errorf("packet: %w", err)
 	}
+	// The scan reads the whole diff fetched, past what the engine is shown.
+	// Here truncated still means only that GitHub withheld the whole diff.
+	hatches := scanEscapeHatches(diff, files)
+	hatchReport := renderEscapeHatches(hatches, unpatched(files, truncated), truncated)
 	shown, note := limitDiff(diff)
 	if note != "" {
 		truncated = true
@@ -107,12 +114,13 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 		"proof.md":         renderProof(files, checks, reqs),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
+	out["escape-hatches.md"] = hatchReport
 	for name, body := range out {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches)}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when

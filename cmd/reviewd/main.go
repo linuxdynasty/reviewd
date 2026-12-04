@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/linuxdynasty/reviewd/internal/app"
 	"github.com/linuxdynasty/reviewd/internal/config"
@@ -159,5 +160,8 @@ func unwrapPathError(err error) error {
 
 func validRepo(s string) bool {
 	owner, name, ok := strings.Cut(s, "/")
-	return ok && owner != "" && name != "" && !strings.Contains(name, "/")
+	// A name holds no whitespace; one that did would match no repository and
+	// read as an empty result.
+	return ok && owner != "" && name != "" && !strings.Contains(name, "/") &&
+		!strings.ContainsFunc(s, unicode.IsSpace)
 }

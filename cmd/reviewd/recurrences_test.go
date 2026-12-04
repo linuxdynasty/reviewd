@@ -208,7 +208,8 @@ func TestRecurrencesRejectsBadUsage(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, goodConfig(home))
 	for _, args := range [][]string{
-		{"--repo", "noslash"}, {"--repo", ""}, {"--days", "0"}, {"--days", "-1"}, {"--days", "36501"},
+		{"--repo", "noslash"}, {"--repo", "o/r "}, {"--repo", " o/r"}, {"--repo", "o/ r"}, {"--repo", "o\t/r"},
+		{"--repo", ""}, {"--days", "0"}, {"--days", "-1"}, {"--days", "36501"},
 		{"--min", "0"}, {"--min", "x"}, {"extra"},
 	} {
 		if code, out, errs := recurrences(t, home, args...); code != 2 || errs == "" {

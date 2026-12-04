@@ -149,7 +149,7 @@ func TestAStrayWordCannotSilentlyTurnADryRunIntoARealInstall(t *testing.T) {
 func TestEveryCommandRejectsStrayArguments(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, goodConfig(home))
-	for _, cmd := range []string{"validate", "status", "once", "daemon", "migrate-ledger", "install-service", "uninstall-service", "install-skill"} {
+	for _, cmd := range []string{"validate", "status", "once", "daemon", "migrate-ledger", "install-service", "uninstall-service", "install-skill", "recurrences"} {
 		r := runCmd(t, testEnv{home: home}, cmd, "stray")
 		if r.code != 2 || !strings.Contains(r.err, "stray") {
 			t.Errorf("%s with a stray argument: %+v, want exit 2 naming it", cmd, r)

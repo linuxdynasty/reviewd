@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/linuxdynasty/reviewd/internal/app"
 	"github.com/linuxdynasty/reviewd/internal/config"
@@ -31,6 +32,7 @@ Commands:
   once            run one polling cycle and exit
   validate        check the config, token, tools and engines on this machine
   status          show whether the daemon is running and what it last did
+  recurrences     report findings that keep recurring, by repository, class and directory
   migrate-ledger  import the old daemon's reviewed.tsv into the ledger
   install-skill   install the hostile-review skill and reviewer agent for Claude Code
   install-service   run the daemon in the background (launchd on macOS, systemd on Linux)
@@ -88,6 +90,8 @@ func run(ctx context.Context, args []string, e environment) int {
 		return runValidate(ctx, rest, e)
 	case "status":
 		return runStatus(rest, e)
+	case "recurrences":
+		return runRecurrences(ctx, rest, e)
 	case "migrate-ledger":
 		return runMigrate(ctx, rest, e)
 	case "install-skill":
@@ -156,5 +160,8 @@ func unwrapPathError(err error) error {
 
 func validRepo(s string) bool {
 	owner, name, ok := strings.Cut(s, "/")
-	return ok && owner != "" && name != "" && !strings.Contains(name, "/")
+	// A name holds no whitespace; one that did would match no repository and
+	// read as an empty result.
+	return ok && owner != "" && name != "" && !strings.Contains(name, "/") &&
+		!strings.ContainsFunc(s, unicode.IsSpace)
 }

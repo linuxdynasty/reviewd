@@ -39,7 +39,7 @@ flowchart LR
 3. **Assemble the review packet.** `reviewd` checks out the head commit into a fresh worktree and collects the PR description, diff, CI check results, prior review threads, `proof.md` (computed proof tiers matched against CI checks on that head), and `escape-hatches.md` (the lint suppressions, linter config settings, CI weakenings, timing workarounds, and new Markdown files outside docs trees that the change adds, by `file:line`, for the engine to audit). Because `reviewd` fetches everything upfront, the engine never receives a GitHub credential.
 4. **Run the engine under strict boundaries.** `reviewd` builds a prompt combining its embedded review method (repo orientation, caller tracing, five review passes, adversarial probes, hostile read, failure classes, security and severity rules) with repository rules copied from the default **base branch**. The engine runs read-only where supported, in its own process group, with a stripped environment allowlist and schema-checked output.
 5. **Validate findings and proof.** A finding posts only if it is complete, points inside the checkout, and quotes code that matches near the cited line in git. Markdown prose-only findings downgrade to `P3` (code, performance, and gate claims anchored in Markdown keep their grade). Every requirement in `proof.md` must have an evidenced proof row; absent, `missing`, or `skipped` rows withhold the all-clear. Before anything hits GitHub, unsafe Markdown/HTML is defused, secret-shaped strings are redacted, and any output containing the GitHub token is refused outright.
-6. **Post once, then record.** `reviewd` posts a single `COMMENT` review (never `APPROVE` or `REQUEST_CHANGES`), adds a thumbs-up reaction when clean, and updates the commit status (`pending`, `success`, `failure`, or `error`). Quota and rate-limit failures back off until the provider's reset window without burning attempts; other failures retry up to 3 times per head before recording a give-up.
+6. **Post once, then record.** `reviewd` posts a single `COMMENT` review (never `APPROVE` or `REQUEST_CHANGES`), adds a thumbs-up reaction when clean, and updates the commit status (`pending`, `success`, `failure`, or `error`). Quota and rate-limit failures back off until the provider's reset window without burning attempts; other failures retry up to 3 times per head before recording a give-up. Only after the post succeeds are the review and its accepted findings written to the ledger, in one transaction; a failed review writes nothing.
 
 ---
 
@@ -224,9 +224,31 @@ Every command accepts `--config` (default: `$REVIEWD_CONFIG`, then `~/.config/re
 | `once` | Run one cycle. Flags: `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (re-reviews an already recorded head without overwriting its existing ledger row; stop the daemon first because `once` acquires the state lock). |
 | `validate` | Check config syntax, credentials, `git`, `rg`, engine binaries, `state_dir`, and target discovery. |
 | `status` | Report daemon liveness, last cycle, and recorded reviews (read-only). |
+| `recurrences` | Report findings that keep recurring, grouped by repository, class and directory. Flags: `--repo owner/name`, `--days N` (default 30), `--min N` (distinct pull requests, default 2), `--json`. See [Recurring findings](#recurring-findings). |
 | `migrate-ledger` | Import an older `reviewed.tsv` ledger: `--from file --repo owner/name`. |
 | `install-service` / `uninstall-service` | Install or remove the `launchd` (macOS) or `systemd` user unit (Linux). Supports `--dry-run`. |
 | `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent (`--repo`, `--skills-dir`, `--agents-dir`, `--no-agent`, `--force`, `--dry-run`). |
+
+### Recurring findings
+
+The ledger keeps every accepted finding (severity, confidence, failure class, directory, violated contract, title) with the review that reported it. `reviewd recurrences` groups them so you can see which defects are worth turning into a linter rule, a type, or a CI gate:
+
+```sh
+reviewd recurrences                                   # last 30 days, groups seen in 2 or more pull requests
+reviewd recurrences --repo owner/name --days 90 --min 3
+reviewd recurrences --json                            # for scripts
+```
+
+Groups are listed by pull requests, then findings, both largest first, then by repository, class and directory. Each group shows how many findings it holds, how many pull requests they came from, when it was last seen, and up to three distinct contracts (shortened in the text report, whole in `--json`, where the fields are `repo`, `class`, `dir`, `count`, `prs`, `last_seen`, and `sample_contracts`). It uses only the local ledger, so it needs no token and runs beside the daemon. It records no reviews or findings and creates nothing when there is no ledger, but it is not strictly read-only: opening an existing ledger adds any missing table or index, sets WAL journal mode and raises an older schema version.
+
+Read the numbers with these limits in mind:
+
+- `--min` counts distinct pull requests, not findings. A defect left unfixed across several pushes of one pull request is reported by each review: it raises the finding count, not the pull request count.
+- Class names are chosen by the engine. They are lower-cased, but two different slugs for one defect form two groups.
+- History starts with the version that added it; reviews recorded earlier have no findings.
+- A head's first record wins: `once --rereview` of a recorded head adds no findings.
+- If a review is posted but its ledger write fails, the next poll records the head from the posted review without its findings.
+- The stored text is engine output about your code. Before it is written, and again when the report reads it, control characters other than newline and tab are dropped, as are format and invisible characters (bidirectional controls and marks, zero-width characters, variation selectors) that could hide or visually reorder it; line and paragraph separators become spaces and secret-shaped strings are redacted. This rule does not change what is posted to GitHub. The text report puts each contract on one line.
 
 See [`reviewd.example.toml`](reviewd.example.toml) for every configuration key. Unknown keys are rejected at load time so a typo cannot silently widen what gets reviewed.
 

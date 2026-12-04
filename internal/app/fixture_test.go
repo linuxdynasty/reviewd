@@ -28,6 +28,8 @@ type fakeGitHub struct {
 	reviewsJSON string
 	// closed makes #7 merged: absent from the open list, present when fetched.
 	closed bool
+	// failPost makes posting a review fail.
+	failPost bool
 
 	mu        sync.Mutex
 	reviews   []map[string]any
@@ -89,6 +91,8 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fmt.Fprint(w, `[]`)
 		}
+	case path == "/repos/o/r/pulls/7/reviews" && r.Method == http.MethodPost && g.failPost:
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
 	case path == "/repos/o/r/pulls/7/reviews" && r.Method == http.MethodPost:
 		var body map[string]any
 		b, _ := io.ReadAll(r.Body)

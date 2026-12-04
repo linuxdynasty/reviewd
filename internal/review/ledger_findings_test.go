@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/linuxdynasty/reviewd/internal/findings"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 )
 
@@ -58,6 +59,20 @@ func TestFindingsKeptForTheLedgerCarryNoSecretOrTerminalEscape(t *testing.T) {
 		if !strings.Contains(v, "[redacted secret]") {
 			t.Errorf("%s = %q, want the redaction marked", name, v)
 		}
+	}
+}
+
+// A directory name comes from the pull request, so it is cleaned like the
+// engine's text. The input skips validation, which would need the file to exist
+// in the checkout.
+func TestADirectoryKeptForTheLedgerCarriesNoSecretOrTerminalEscape(t *testing.T) {
+	key := "AKIA" + strings.Repeat("A", 16)
+	got := ledgerFindings(findings.Checked{Inline: []findings.Finding{{File: "x\x1b[2J/" + key + "/a.go"}}})
+	if len(got) != 1 {
+		t.Fatalf("ledgerFindings() = %+v, want one", got)
+	}
+	if want := "x[2J/[redacted secret]"; got[0].Dir != want {
+		t.Errorf("Dir = %q, want %q", got[0].Dir, want)
 	}
 }
 

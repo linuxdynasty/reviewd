@@ -26,7 +26,7 @@ type RecurrenceOptions struct {
 	Repo string
 	// Days is how far back from now the report looks.
 	Days int
-	// Min is how many findings a group needs to be reported.
+	// Min is how many distinct pull requests a group needs to be reported.
 	Min int
 	// JSON selects a JSON array instead of text.
 	JSON bool
@@ -34,7 +34,10 @@ type RecurrenceOptions struct {
 
 // Recurrences reports the findings that recur in cfg's ledger, grouped by
 // repository, class and directory. Like Status it needs no token and no daemon
-// lock, and it creates no state: without a ledger the report is empty.
+// lock. It records no reviews or findings, and without a ledger the report is
+// empty and nothing is created. An existing ledger is not opened read-only:
+// ledger.Open adds any missing table or index, sets WAL journal mode and raises
+// an older schema version.
 func Recurrences(ctx context.Context, cfg *config.Config, o Options, q RecurrenceOptions) (string, error) {
 	o = o.withDefaults()
 	groups := []ledger.Recurrence{}
@@ -69,10 +72,10 @@ func Recurrences(ctx context.Context, cfg *config.Config, o Options, q Recurrenc
 
 func recurrenceText(groups []ledger.Recurrence, q RecurrenceOptions) string {
 	if len(groups) == 0 {
-		return fmt.Sprintf("no finding recurred at least %s in the last %s\n", plural(q.Min, "time"), plural(q.Days, "day"))
+		return fmt.Sprintf("no finding group reached %s in the last %s\n", plural(q.Min, "pull request"), plural(q.Days, "day"))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "recurring findings in the last %s (at least %d per group):\n", plural(q.Days, "day"), q.Min)
+	fmt.Fprintf(&b, "recurring findings in the last %s (at least %s per group):\n", plural(q.Days, "day"), plural(q.Min, "pull request"))
 	for _, g := range groups {
 		fmt.Fprintf(&b, "\n%s  %s  %s\n", g.Repo, oneLine(g.Class), g.Dir)
 		fmt.Fprintf(&b, "  %s in %s, last seen %s\n", plural(g.Count, "finding"), plural(g.PRs, "pull request"), g.LastSeen.Format(time.RFC3339))

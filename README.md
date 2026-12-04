@@ -224,7 +224,7 @@ Every command accepts `--config` (default: `$REVIEWD_CONFIG`, then `~/.config/re
 | `once` | Run one cycle. Flags: `--repo owner/name`, `--org name`, `--pr N`, `--engine name`, `--dry-run`, `--rereview` (re-reviews an already recorded head without overwriting its existing ledger row; stop the daemon first because `once` acquires the state lock). |
 | `validate` | Check config syntax, credentials, `git`, `rg`, engine binaries, `state_dir`, and target discovery. |
 | `status` | Report daemon liveness, last cycle, and recorded reviews (read-only). |
-| `recurrences` | Report findings that keep recurring, grouped by repository, class and directory. Flags: `--repo owner/name`, `--days N` (default 30), `--min N` (default 2), `--json`. See [Recurring findings](#recurring-findings). |
+| `recurrences` | Report findings that keep recurring, grouped by repository, class and directory. Flags: `--repo owner/name`, `--days N` (default 30), `--min N` (distinct pull requests, default 2), `--json`. See [Recurring findings](#recurring-findings). |
 | `migrate-ledger` | Import an older `reviewed.tsv` ledger: `--from file --repo owner/name`. |
 | `install-service` / `uninstall-service` | Install or remove the `launchd` (macOS) or `systemd` user unit (Linux). Supports `--dry-run`. |
 | `install-skill` | Install the `hostile-review` skill and `hostile-reviewer` agent (`--repo`, `--skills-dir`, `--agents-dir`, `--no-agent`, `--force`, `--dry-run`). |
@@ -234,16 +234,16 @@ Every command accepts `--config` (default: `$REVIEWD_CONFIG`, then `~/.config/re
 The ledger keeps every accepted finding (severity, confidence, failure class, directory, violated contract, title) with the review that reported it. `reviewd recurrences` groups them so you can see which defects are worth turning into a linter rule, a type, or a CI gate:
 
 ```sh
-reviewd recurrences                                   # last 30 days, groups of 2 or more
+reviewd recurrences                                   # last 30 days, groups seen in 2 or more pull requests
 reviewd recurrences --repo owner/name --days 90 --min 3
 reviewd recurrences --json                            # for scripts
 ```
 
-Each group shows how many findings it holds, how many pull requests they came from, when it was last seen, and up to three distinct contracts (shortened in the text report, whole in `--json`, where the fields are `repo`, `class`, `dir`, `count`, `prs`, `last_seen`, and `sample_contracts`). It reads only the local ledger, so it needs no token and runs beside the daemon.
+Groups are listed by pull requests, then findings, both largest first, then by repository, class and directory. Each group shows how many findings it holds, how many pull requests they came from, when it was last seen, and up to three distinct contracts (shortened in the text report, whole in `--json`, where the fields are `repo`, `class`, `dir`, `count`, `prs`, `last_seen`, and `sample_contracts`). It uses only the local ledger, so it needs no token and runs beside the daemon. It records no reviews or findings and creates nothing when there is no ledger, but it is not strictly read-only: opening an existing ledger adds any missing table or index, sets WAL journal mode and raises an older schema version.
 
 Read the numbers with these limits in mind:
 
-- `--min` counts findings, not pull requests. A defect left unfixed across several pushes is reported by each review and counts each time, so check the pull request count before acting on a group.
+- `--min` counts distinct pull requests, not findings. A defect left unfixed across several pushes of one pull request is reported by each review: it raises the finding count, not the pull request count.
 - Class names are chosen by the engine. They are lower-cased, but two different slugs for one defect form two groups.
 - History starts with the version that added it; reviews recorded earlier have no findings.
 - A head's first record wins: `once --rereview` of a recorded head adds no findings.

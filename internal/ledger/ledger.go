@@ -92,7 +92,9 @@ type Ledger struct {
 	db *sql.DB
 }
 
-// Open opens or creates the ledger database at path.
+// Open opens or creates the ledger database at path. It adds any missing table
+// or index and raises an older stored schema version to the current one. A
+// higher version, written by a later reviewd, is left as it is.
 func Open(path string) (*Ledger, error) {
 	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
@@ -106,11 +108,27 @@ func Open(path string) (*Ledger, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create ledger schema: %w", err)
 	}
-	if _, err := db.Exec("PRAGMA user_version = " + strconv.Itoa(schemaVersion)); err != nil {
+	if err := raiseVersion(db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("set ledger version: %w", err)
+		return nil, err
 	}
 	return &Ledger{db: db}, nil
+}
+
+// raiseVersion stores schemaVersion unless the database already records that
+// version or a later one.
+func raiseVersion(db *sql.DB) error {
+	var stored int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&stored); err != nil {
+		return fmt.Errorf("read ledger version: %w", err)
+	}
+	if stored >= schemaVersion {
+		return nil
+	}
+	if _, err := db.Exec("PRAGMA user_version = " + strconv.Itoa(schemaVersion)); err != nil {
+		return fmt.Errorf("set ledger version: %w", err)
+	}
+	return nil
 }
 
 // Close releases the database.

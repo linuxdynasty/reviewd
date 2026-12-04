@@ -206,6 +206,38 @@ func TestOpenMigratesAVersion2LedgerAndCanBeRepeated(t *testing.T) {
 	}
 }
 
+func userVersion(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		t.Fatalf("read user_version: %v", err)
+	}
+	return v
+}
+
+func TestOpenNeverLowersTheStoredVersion(t *testing.T) {
+	l, path := open(t)
+	if v := userVersion(t, l.db); v != 3 {
+		t.Fatalf("a new ledger has user_version %d, want 3", v)
+	}
+	// A later reviewd has raised the version.
+	if _, err := l.db.Exec(`PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	for pass := 1; pass <= 2; pass++ {
+		again, err := Open(path)
+		if err != nil {
+			t.Fatalf("pass %d: Open() error = %v", pass, err)
+		}
+		if v := userVersion(t, again.db); v != 4 {
+			t.Errorf("pass %d: user_version = %d, want 4 kept", pass, v)
+		}
+		if err := again.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func record(t *testing.T, l *Ledger, entries ...Entry) {
 	t.Helper()
 	for _, e := range entries {
@@ -240,19 +272,20 @@ func TestRecurrencesFiltersByRepoWindowAndMinimum(t *testing.T) {
 	l, _ := open(t)
 	record(t, l,
 		withFindings("o/r", 1, "old", day.Add(-48*time.Hour), finding("leak", "x", "old")),
-		withFindings("o/r", 1, "edge", day, finding("leak", "x", "edge")),
-		withFindings("o/r", 1, "new", day.Add(time.Hour), finding("leak", "x", "new")),
-		withFindings("o/s", 2, "s", day, finding("leak", "x", "s1"), finding("leak", "x", "s2"), finding("leak", "x", "s3")),
+		withFindings("o/r", 2, "edge", day, finding("leak", "x", "edge")),
+		withFindings("o/r", 3, "new", day.Add(time.Hour), finding("leak", "x", "new")),
+		withFindings("o/s", 4, "s", day, finding("leak", "x", "s1"), finding("leak", "x", "s2"), finding("leak", "x", "s3")),
 	)
 	cases := []struct {
 		name string
 		q    RecurrenceQuery
 		want string // repo:count/prs
 	}{
-		{"all, most frequent first", RecurrenceQuery{Min: 1}, "o/r:3/1 o/s:3/1 "},
-		{"repo ignores case", RecurrenceQuery{Repo: "O/R", Min: 1}, "o/r:3/1 "},
-		{"window includes its first instant", RecurrenceQuery{Repo: "o/r", Since: day, Min: 1}, "o/r:2/1 "},
-		{"minimum is inclusive", RecurrenceQuery{Since: day, Min: 3}, "o/s:3/1 "},
+		{"all, most pull requests first", RecurrenceQuery{Min: 1}, "o/r:3/3 o/s:3/1 "},
+		{"repo ignores case", RecurrenceQuery{Repo: "O/R", Min: 1}, "o/r:3/3 "},
+		{"window includes its first instant", RecurrenceQuery{Repo: "o/r", Since: day, Min: 1}, "o/r:2/2 "},
+		{"minimum is inclusive", RecurrenceQuery{Since: day, Min: 2}, "o/r:2/2 "},
+		{"findings of one pull request do not count towards the minimum", RecurrenceQuery{Repo: "o/s", Min: 2}, ""},
 		{"nothing reaches the minimum", RecurrenceQuery{Min: 4}, ""},
 	}
 	for _, c := range cases {
@@ -287,7 +320,7 @@ func TestRecurrencesShowsAtMostThreeDistinctSampleContractsNewestFirst(t *testin
 	}
 }
 
-func TestRecurrencesOrdersByFindingsThenPullRequests(t *testing.T) {
+func TestRecurrencesOrdersByPullRequestsThenFindings(t *testing.T) {
 	l, _ := open(t)
 	f := finding("leak", "x", "close")
 	// Names run against the wanted order, so sorting by name alone fails.
@@ -306,7 +339,30 @@ func TestRecurrencesOrdersByFindingsThenPullRequests(t *testing.T) {
 	for _, r := range got {
 		order = append(order, r.Repo)
 	}
-	if want := []string{"o/d", "o/c", "o/b", "o/a"}; !reflect.DeepEqual(order, want) {
+	if want := []string{"o/c", "o/d", "o/b", "o/a"}; !reflect.DeepEqual(order, want) {
 		t.Errorf("order = %v, want %v", order, want)
+	}
+}
+
+func TestRecurrencesOrdersTiedGroupsByRepoClassAndDirectory(t *testing.T) {
+	l, _ := open(t)
+	// Every group has one finding in one pull request. "o/B" sorts before
+	// "o/a" by bytes, so the repository order must ignore case.
+	record(t, l,
+		withFindings("o/c", 1, "s", day, finding("a", "a", "c")),
+		withFindings("o/B", 1, "s", day, finding("b", "a", "c"), finding("a", "b", "c"), finding("a", "a", "c")),
+		withFindings("o/a", 1, "s", day, finding("z", "z", "c")),
+	)
+	got, err := l.Recurrences(context.Background(), RecurrenceQuery{Min: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, r := range got {
+		order = append(order, r.Repo+" "+r.Class+" "+r.Dir)
+	}
+	want := []string{"o/a z z", "o/B a a", "o/B a b", "o/B b a", "o/c a a"}
+	if !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %q, want %q", order, want)
 	}
 }

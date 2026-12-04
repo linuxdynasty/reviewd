@@ -145,6 +145,48 @@ func TestRecurrencesDefaultMinimumIsTwo(t *testing.T) {
 	}
 }
 
+func TestRecurrencesMinimumCountsDistinctPullRequests(t *testing.T) {
+	home := t.TempDir()
+	writeConfig(t, home, goodConfig(home))
+	state := filepath.Join(home, "state")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	led, err := ledger.Open(filepath.Join(state, "ledger.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer led.Close()
+	f := ledger.Finding{Severity: "P1", Confidence: "high", Class: "leak", Dir: "internal/x", Contract: "close", Title: "t"}
+	// One pull request pushed twice with the defect left in: three findings.
+	for sha, fs := range map[string][]ledger.Finding{"a": {f, f}, "b": {f}} {
+		err := led.Record(context.Background(), ledger.Entry{
+			Repo: "o/r", PR: 1, HeadSHA: sha, ReviewID: "1", Engine: "muse", Findings: fs,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	code, out, errs := recurrences(t, home)
+	if want := "no finding group reached 2 pull requests in the last 30 days\n"; code != 0 || out != want {
+		t.Errorf("exit = %d, out = %q, stderr = %q; want %q", code, out, errs, want)
+	}
+	_, out, _ = recurrences(t, home, "--min", "1")
+	for _, want := range []string{"(at least 1 pull request per group)", "3 findings in 1 pull request,"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--min 1 output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRecurrencesHelpSaysMinCountsPullRequests(t *testing.T) {
+	_, _, errs := recurrences(t, t.TempDir(), "-h")
+	if !strings.Contains(errs, "distinct pull requests") {
+		t.Errorf("--min help does not say what it counts:\n%s", errs)
+	}
+}
+
 func TestRecurrencesWithoutALedgerReportsNothingAndCreatesNothing(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, goodConfig(home))

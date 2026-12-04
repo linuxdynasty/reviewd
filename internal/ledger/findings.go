@@ -55,15 +55,20 @@ type RecurrenceQuery struct {
 	Repo string
 	// Since drops findings posted before it. Zero keeps all of them.
 	Since time.Time
-	// Min is how many findings a group needs to be reported.
+	// Min is how many distinct pull requests a group needs to be reported.
+	// Several findings from one pull request count once.
 	Min int
 }
 
 // Recurrence is a group of findings sharing a repository, class and directory.
 type Recurrence struct {
-	Repo  string `json:"repo"`
+	// Repo is "owner/name", spelled as in the group's newest finding's review.
+	Repo string `json:"repo"`
+	// Class is the failure class, trimmed and lower-cased.
 	Class string `json:"class"`
-	Dir   string `json:"dir"`
+	// Dir is the directory the findings are about, relative to the repository
+	// root, or "." for the root.
+	Dir string `json:"dir"`
 	// Count is the number of findings. A defect left unfixed across pushes is
 	// reported by each review, and each report counts.
 	Count int `json:"count"`
@@ -76,8 +81,9 @@ type Recurrence struct {
 }
 
 // Recurrences groups the stored findings by repository, class and directory
-// and returns the groups with at least q.Min findings, the largest first. The
-// result is never nil.
+// and returns the groups seen in at least q.Min distinct pull requests. They
+// are ordered by pull requests, then findings, both largest first, then by
+// repository (ignoring case), class and directory. The result is never nil.
 func (l *Ledger) Recurrences(ctx context.Context, q RecurrenceQuery) ([]Recurrence, error) {
 	// Timestamps are stored as UTC RFC 3339 of one width, so they compare as text.
 	since := ""
@@ -130,7 +136,7 @@ func (l *Ledger) Recurrences(ctx context.Context, q RecurrenceQuery) ([]Recurren
 
 	out := []Recurrence{}
 	for _, g := range groups {
-		if g.Count < q.Min {
+		if len(g.prs) < q.Min {
 			continue
 		}
 		g.PRs = len(g.prs)
@@ -138,8 +144,8 @@ func (l *Ledger) Recurrences(ctx context.Context, q RecurrenceQuery) ([]Recurren
 	}
 	slices.SortFunc(out, func(a, b Recurrence) int {
 		return cmp.Or(
-			cmp.Compare(b.Count, a.Count),
 			cmp.Compare(b.PRs, a.PRs),
+			cmp.Compare(b.Count, a.Count),
 			strings.Compare(strings.ToLower(a.Repo), strings.ToLower(b.Repo)),
 			strings.Compare(a.Class, b.Class),
 			strings.Compare(a.Dir, b.Dir))

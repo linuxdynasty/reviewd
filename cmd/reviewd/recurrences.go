@@ -15,7 +15,7 @@ func runRecurrences(ctx context.Context, args []string, e environment) int {
 	fs, cfgPath := e.flagSet("recurrences")
 	repo := fs.String("repo", "", "report only this repository (owner/name)")
 	days := fs.Int("days", 30, "look back this many days")
-	minimum := fs.Int("min", 2, "report groups with at least this many findings")
+	minimum := fs.Int("min", 2, "report groups seen in at least this many distinct pull requests")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if fs.Parse(args) != nil {
 		return 2

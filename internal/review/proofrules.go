@@ -49,7 +49,8 @@ func (r *Reviewer) applyProofRules(ctx context.Context, co Checkout, job poller.
 		}
 		switch {
 		case rejected != nil:
-			msg := boundedText(rejected.Error(), maxProofConfigError)
+			// A TOML error can quote several lines; keep the note on one line.
+			msg := boundedText(strings.Join(strings.Fields(rejected.Error()), " "), maxProofConfigError)
 			r.log().Warn("repository proof config rejected; its rules were not applied",
 				"repo", job.Repo, "pr", job.PR.Number, "base_sha", pk.Pull.BaseSHA, "file", proofreq.RepoFile, "error", msg)
 			sources = append(sources, fmt.Sprintf("The default branch's `%s` was rejected, so none of its rules apply: %s", proofreq.RepoFile, msg))

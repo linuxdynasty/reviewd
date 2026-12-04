@@ -1,0 +1,21 @@
+internal/findings/added_test.go
+  s_5717a5ad6e40bf::t_452307bcfd2233 71-82
+internal/packet/escape_limits_test.go
+  s_5717a5ad6e40bf::t_769d7e4d4e9307 1-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6839888d487ee66bb17dfd2072e5ec7c7a7f7e6",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

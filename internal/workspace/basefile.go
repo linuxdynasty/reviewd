@@ -62,9 +62,6 @@ func (c *Checkout) ReadBaseFile(ctx context.Context, baseSHA, p string, limit in
 		if err != nil {
 			return "", false, err
 		}
-		if int64(len(body)) > limit {
-			return "", false, fmt.Errorf("workspace: %s at the base is more than the %d bytes allowed: %w", p, limit, ErrUnusableBaseFile)
-		}
 		return body, true, nil
 	}
 	return "", false, nil

@@ -68,12 +68,19 @@ func (p *Poller) pruneReady(repo string, prs []github.PullRequest) {
 
 // startReady gives the free slots to the cycle's ready heads, longest waiting
 // first and in list order among equals, without blocking. The rest are marked
-// queued. It starts nothing once the cycle is stopping.
+// queued.
+//
+// A rate limit the walk itself hit ends the walk but does not stop the heads
+// found ready before it from starting: a limit that recurs late in every walk
+// would otherwise stall dispatch for good, and a review that runs into a limit
+// does not count as an attempt. Nothing starts on shutdown, or once a running
+// review has reported a rate limit.
 func (p *Poller) startReady(ctx context.Context, c *cycle, wg *sync.WaitGroup, ar *asyncRun) {
 	slices.SortStableFunc(c.ready, func(a, b readyHead) int { return a.since.Compare(b.since) })
+	halted := func() bool { return ctx.Err() != nil || ar.hasBackoff() }
 	full := false
 	for _, h := range c.ready {
-		if c.stopping(ctx) {
+		if halted() {
 			return
 		}
 		repo, pr := h.job.Repo, h.job.PR
@@ -84,7 +91,7 @@ func (p *Poller) startReady(ctx context.Context, c *cycle, wg *sync.WaitGroup, a
 			select {
 			case ar.slots <- struct{}{}:
 				// A running review may have hit a rate limit just now.
-				if c.stopping(ctx) {
+				if halted() {
 					<-ar.slots
 					return
 				}

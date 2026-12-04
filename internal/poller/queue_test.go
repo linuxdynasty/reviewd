@@ -14,11 +14,14 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/github"
 )
 
-// errLister is a dynamicLister that can also fail one repository's listing.
+// errLister is a dynamicLister that can also fail one repository's listing, or
+// run onList while the walk is listing a repository.
 type errLister struct {
 	dynamicLister
 	emu  sync.Mutex
 	errs map[string]error
+	// onList is set and called only by the test's own goroutine.
+	onList func(repo string)
 }
 
 func (l *errLister) fail(repo string, err error) {
@@ -31,6 +34,9 @@ func (l *errLister) fail(repo string, err error) {
 }
 
 func (l *errLister) ListOpenPRs(ctx context.Context, repo string) ([]github.PullRequest, error) {
+	if l.onList != nil {
+		l.onList(repo)
+	}
 	l.emu.Lock()
 	err := l.errs[repo]
 	l.emu.Unlock()
@@ -236,16 +242,51 @@ func TestRateLimitedReviewKeepsItsAge(t *testing.T) {
 	}
 }
 
-func TestRateLimitDuringTheWalkStartsNothing(t *testing.T) {
+func TestRecurringRateLimitLateInTheWalkStillStartsTheOldestHeadFoundBeforeIt(t *testing.T) {
 	h := newQueueHarness(t)
 	h.set("o/a", pr(1, "busy"), pr(3, "c"))
+	h.cycle()
+	h.set("o/a", pr(1, "busy"), pr(4, "d"), pr(3, "c"))
 	h.cycle()
 	close(h.release)
 	h.idle()
 	h.lister.fail("o/b", &github.RateLimitError{RetryAfter: time.Second})
-	st := h.cycle()
-	if st.Dispatched != 0 || st.Backoff != time.Second {
-		t.Fatalf("stats = %+v, want no dispatch and a 1s backoff", st)
+	for _, want := range []int{3, 4} {
+		hold := h.gate.block(want)
+		st := h.cycle()
+		if st.Dispatched != 1 || st.Backoff != time.Second {
+			t.Fatalf("stats = %+v, want one dispatch and a 1s backoff", st)
+		}
+		close(hold)
+		h.ar.wg.Wait()
+		if h.gate.startsFor(want) != 1 {
+			t.Fatalf("PR %d starts = %d, want 1", want, h.gate.startsFor(want))
+		}
+	}
+}
+
+func TestRunningReviewRateLimitOrShutdownDuringTheWalkStartsNothing(t *testing.T) {
+	for name, interrupt := range map[string]func(*queueHarness, context.CancelFunc){
+		"worker rate limit": func(h *queueHarness, _ context.CancelFunc) { h.ar.noteBackoff(time.Second, h.now) },
+		"shutdown":          func(_ *queueHarness, cancel context.CancelFunc) { cancel() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newQueueHarness(t)
+			h.set("o/a", pr(1, "busy"), pr(3, "c"))
+			h.cycle()
+			close(h.release)
+			h.idle()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			h.lister.onList = func(repo string) {
+				if repo == "o/b" {
+					interrupt(h, cancel)
+				}
+			}
+			if st := h.p.pollAsync(ctx, repos("o/a", "o/b"), h.ar); st.Dispatched != 0 {
+				t.Fatalf("stats = %+v, want no dispatch", st)
+			}
+		})
 	}
 }
 

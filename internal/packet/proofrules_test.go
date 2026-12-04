@@ -1,6 +1,7 @@
 package packet
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestApplyProofAddsMatchingCustomRulesAndRewritesProof(t *testing.T) {
 	p, dir := build(t, src)
 	builtIn := proofreq.IDs(p.ProofRequirements)
 
-	if err := p.ApplyProof(consoleRules(t), []string{"Loaded 1 rule from the base branch's .reviewd.toml."}); err != nil {
+	if err := p.ApplyProof(context.Background(), consoleRules(t), []string{"Loaded 1 rule from the base branch's .reviewd.toml."}); err != nil {
 		t.Fatal(err)
 	}
 	got := proofreq.IDs(p.ProofRequirements)
@@ -57,7 +58,7 @@ func TestApplyProofListsRuleSourcesEvenWhenNothingIsRequired(t *testing.T) {
 	src := baseSource()
 	src.files = []github.File{{Filename: "docs/guide.md", Status: "modified"}}
 	p, dir := build(t, src)
-	if err := p.ApplyProof(consoleRules(t), []string{"Loaded 1 rule."}); err != nil {
+	if err := p.ApplyProof(context.Background(), consoleRules(t), []string{"Loaded 1 rule."}); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.ProofRequirements) != 0 {

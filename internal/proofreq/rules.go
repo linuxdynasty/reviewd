@@ -1,6 +1,7 @@
 package proofreq
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -70,16 +71,21 @@ type Custom struct {
 	globs []glob
 }
 
-// matches reports whether any of files matches any of the rule's globs.
-func (c Custom) matches(files []string) bool {
+// matches reports whether any of files matches any of the rule's globs. It
+// gives up with ctx's error once ctx ends: the change's author chooses how
+// many files there are and how deep their paths go.
+func (c Custom) matches(ctx context.Context, files []string) (bool, error) {
 	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		for _, g := range c.globs {
 			if g.match(f) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 var ruleID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -145,8 +151,8 @@ func compileRule(r Rule, source Source) (Custom, error) {
 	switch {
 	case why == "":
 		return Custom{}, fmt.Errorf("id %q: why must not be empty", r.ID)
-	case strings.ContainsFunc(why, unicode.IsControl):
-		return Custom{}, fmt.Errorf("id %q: why must not hold control characters", r.ID)
+	case strings.ContainsFunc(why, unprintable):
+		return Custom{}, fmt.Errorf("id %q: why must not hold control, format or other unprintable characters", r.ID)
 	case utf8.RuneCountInString(why) > MaxWhyRunes:
 		return Custom{}, fmt.Errorf("id %q: why is longer than %d characters", r.ID, MaxWhyRunes)
 	}
@@ -182,8 +188,8 @@ func checkPatterns(r Rule) ([]string, error) {
 	var out []string
 	for _, p := range r.CheckPatterns {
 		p = strings.ToLower(strings.TrimSpace(p))
-		if p == "" || len(p) > maxCheckPatternBytes || strings.ContainsFunc(p, unicode.IsControl) {
-			return nil, fmt.Errorf("id %q: check pattern %q must be 1 to %d bytes with no control characters", r.ID, p, maxCheckPatternBytes)
+		if p == "" || len(p) > maxCheckPatternBytes || strings.ContainsFunc(p, unprintable) {
+			return nil, fmt.Errorf("id %q: check pattern %q must be 1 to %d bytes with no control, format or other unprintable characters", r.ID, p, maxCheckPatternBytes)
 		}
 		if !slices.Contains(out, p) {
 			out = append(out, p)
@@ -191,6 +197,12 @@ func checkPatterns(r Rule) ([]string, error) {
 	}
 	return out, nil
 }
+
+// unprintable reports whether r has no visible form of its own: a control or
+// format character (such as a bidirectional override), a line separator, or an
+// unusual space. Rule text is shown to the reviewer and in the posted review,
+// where such a character could hide or reorder what is read.
+func unprintable(r rune) bool { return !unicode.IsPrint(r) }
 
 func requiredArtifacts(r Rule) ([]string, error) {
 	var out []string
@@ -227,13 +239,19 @@ func Merge(repo, operator []Custom) (merged []Custom, replaced []string) {
 
 // ForFilesWith returns the built-in requirements for files, followed by each
 // custom rule that a changed file matches, in rule order. Custom rules only
-// add: every built-in requirement ForFiles returns is still returned.
-func ForFilesWith(files []string, custom []Custom) []Requirement {
+// add: every built-in requirement ForFiles returns is still returned. If ctx
+// ends while rules are being matched it returns no requirements and an error
+// wrapping ctx's, never a partial list.
+func ForFilesWith(ctx context.Context, files []string, custom []Custom) ([]Requirement, error) {
 	out := ForFiles(files)
 	for _, c := range custom {
-		if c.matches(files) {
+		matched, err := c.matches(ctx, files)
+		if err != nil {
+			return nil, fmt.Errorf("matching proof rule %q: %w", c.ID, err)
+		}
+		if matched {
 			out = append(out, c.Requirement)
 		}
 	}
-	return out
+	return out, nil
 }

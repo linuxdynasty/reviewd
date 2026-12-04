@@ -1,6 +1,7 @@
 package proofreq
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -42,28 +43,33 @@ func TestCompileNormalizesAValidRule(t *testing.T) {
 
 func TestCompileRejectsUnsafeOrAmbiguousRules(t *testing.T) {
 	cases := map[string]func(*Rule){
-		"built-in id":         func(r *Rule) { r.ID = "focused-tests" },
-		"built-in ui id":      func(r *Rule) { r.ID = "ui-runtime" },
-		"uppercase id":        func(r *Rule) { r.ID = "Console" },
-		"id with space":       func(r *Rule) { r.ID = "a b" },
-		"empty id":            func(r *Rule) { r.ID = "" },
-		"long id":             func(r *Rule) { r.ID = strings.Repeat("a", 65) },
-		"unknown tier":        func(r *Rule) { r.Tier = "vibes" },
-		"empty why":           func(r *Rule) { r.Why = " \n " },
-		"control char in why": func(r *Rule) { r.Why = "a\x1bb" },
-		"long why":            func(r *Rule) { r.Why = strings.Repeat("w", MaxWhyRunes+1) },
-		"no paths":            func(r *Rule) { r.Paths = nil },
-		"absolute path":       func(r *Rule) { r.Paths = []string{"/etc/**"} },
-		"dotdot path":         func(r *Rule) { r.Paths = []string{"apps/../x"} },
-		"empty segment":       func(r *Rule) { r.Paths = []string{"apps//x"} },
-		"trailing slash":      func(r *Rule) { r.Paths = []string{"apps/"} },
-		"mixed double star":   func(r *Rule) { r.Paths = []string{"apps/a**"} },
-		"bad bracket":         func(r *Rule) { r.Paths = []string{"apps/[a"} },
-		"backslash":           func(r *Rule) { r.Paths = []string{`apps\x`} },
-		"too many paths":      func(r *Rule) { r.Paths = slices.Repeat([]string{"a"}, MaxPathsPerRule+1) },
-		"empty check pattern": func(r *Rule) { r.CheckPatterns = []string{" "} },
-		"unknown artifact":    func(r *Rule) { r.RequireArtifact = []string{"vibes"} },
-		"duplicate artifact":  func(r *Rule) { r.RequireArtifact = []string{"snapshot", "snapshot"} },
+		"built-in id":                     func(r *Rule) { r.ID = "focused-tests" },
+		"built-in ui id":                  func(r *Rule) { r.ID = "ui-runtime" },
+		"uppercase id":                    func(r *Rule) { r.ID = "Console" },
+		"id with space":                   func(r *Rule) { r.ID = "a b" },
+		"empty id":                        func(r *Rule) { r.ID = "" },
+		"long id":                         func(r *Rule) { r.ID = strings.Repeat("a", 65) },
+		"unknown tier":                    func(r *Rule) { r.Tier = "vibes" },
+		"empty why":                       func(r *Rule) { r.Why = " \n " },
+		"control char in why":             func(r *Rule) { r.Why = "a\x1bb" },
+		"long why":                        func(r *Rule) { r.Why = strings.Repeat("w", MaxWhyRunes+1) },
+		"bidi override in why":            func(r *Rule) { r.Why = "a\u202eb" },
+		"zero width in why":               func(r *Rule) { r.Why = "a\u200bb" },
+		"control in check pattern":        func(r *Rule) { r.CheckPatterns = []string{"a\x1bb"} },
+		"bidi override in check pattern":  func(r *Rule) { r.CheckPatterns = []string{"a\u202eb"} },
+		"line separator in check pattern": func(r *Rule) { r.CheckPatterns = []string{"a\u2028b"} },
+		"no paths":                        func(r *Rule) { r.Paths = nil },
+		"absolute path":                   func(r *Rule) { r.Paths = []string{"/etc/**"} },
+		"dotdot path":                     func(r *Rule) { r.Paths = []string{"apps/../x"} },
+		"empty segment":                   func(r *Rule) { r.Paths = []string{"apps//x"} },
+		"trailing slash":                  func(r *Rule) { r.Paths = []string{"apps/"} },
+		"mixed double star":               func(r *Rule) { r.Paths = []string{"apps/a**"} },
+		"bad bracket":                     func(r *Rule) { r.Paths = []string{"apps/[a"} },
+		"backslash":                       func(r *Rule) { r.Paths = []string{`apps\x`} },
+		"too many paths":                  func(r *Rule) { r.Paths = slices.Repeat([]string{"a"}, MaxPathsPerRule+1) },
+		"empty check pattern":             func(r *Rule) { r.CheckPatterns = []string{" "} },
+		"unknown artifact":                func(r *Rule) { r.RequireArtifact = []string{"vibes"} },
+		"duplicate artifact":              func(r *Rule) { r.RequireArtifact = []string{"snapshot", "snapshot"} },
 		"too many check pattern": func(r *Rule) {
 			r.CheckPatterns = slices.Repeat([]string{"x"}, MaxCheckPatternsPerRule+1)
 		},
@@ -76,6 +82,19 @@ func TestCompileRejectsUnsafeOrAmbiguousRules(t *testing.T) {
 				t.Errorf("Compile(%+v) succeeded, want an error", r)
 			}
 		})
+	}
+}
+
+func TestCompileKeepsPrintableTextInAnyScript(t *testing.T) {
+	r := uiRule()
+	r.Why = "Évaluation: 合約 passed ✅"
+	r.CheckPatterns = []string{"测试 é2e"}
+	got, err := Compile([]Rule{r}, SourceRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Why != r.Why || !slices.Equal(got[0].CheckPatterns, r.CheckPatterns) {
+		t.Errorf("requirement = %+v, want the text unchanged", got[0].Requirement)
 	}
 }
 
@@ -107,13 +126,22 @@ func TestCompileCapsRulesPerSourceSoProofRowsAreNeverTruncated(t *testing.T) {
 	}
 }
 
+func idsWith(t *testing.T, files []string, custom []Custom) []string {
+	t.Helper()
+	reqs, err := ForFilesWith(context.Background(), files, custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return IDs(reqs)
+}
+
 func TestCustomRulesAddToBuiltInsAndNeverRemoveThem(t *testing.T) {
 	custom, err := Compile([]Rule{uiRule()}, SourceRepository)
 	if err != nil {
 		t.Fatal(err)
 	}
 	files := []string{"apps/console/src/page.tsx", "go/internal/queue/claim.go"}
-	got := IDs(ForFilesWith(files, custom))
+	got := idsWith(t, files, custom)
 	builtIn := IDs(ForFiles(files))
 	for _, id := range builtIn {
 		if !slices.Contains(got, id) {
@@ -123,7 +151,7 @@ func TestCustomRulesAddToBuiltInsAndNeverRemoveThem(t *testing.T) {
 	if !slices.Contains(got, "console-e2e") {
 		t.Errorf("requirements = %v, want the matching custom rule", got)
 	}
-	if got := IDs(ForFilesWith([]string{"go/cmd/main.go"}, custom)); slices.Contains(got, "console-e2e") {
+	if got := idsWith(t, []string{"go/cmd/main.go"}, custom); slices.Contains(got, "console-e2e") {
 		t.Errorf("requirements = %v, a rule whose paths do not match must not apply", got)
 	}
 }
@@ -135,7 +163,7 @@ func TestCustomRulesCanMatchDocumentation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := IDs(ForFilesWith([]string{"docs/adr/0001.md"}, custom)); !slices.Equal(got, []string{"adr-review"}) {
+	if got := idsWith(t, []string{"docs/adr/0001.md"}, custom); !slices.Equal(got, []string{"adr-review"}) {
 		t.Errorf("requirements = %v, want the docs rule even though docs owe no built-in proof", got)
 	}
 }

@@ -1,6 +1,7 @@
 package packet
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,9 +15,13 @@ import (
 // plus each custom rule a changed file matches, and rewrites proof.md to
 // match. sources are lines saying where the custom rules came from, or why
 // some were not used. Custom rules only add requirements: every built-in one
-// Build computed is kept.
-func (p *Packet) ApplyProof(custom []proofreq.Custom, sources []string) error {
-	reqs := proofreq.ForFilesWith(filenames(p.files), custom)
+// Build computed is kept. On an error, including ctx ending while rules are
+// matched, the packet is left as it was.
+func (p *Packet) ApplyProof(ctx context.Context, custom []proofreq.Custom, sources []string) error {
+	reqs, err := proofreq.ForFilesWith(ctx, requirementPaths(p.files), custom)
+	if err != nil {
+		return fmt.Errorf("packet: %w", err)
+	}
 	body := renderProof(proofInput{files: p.files, checks: p.checks, body: p.Pull.Body, reqs: reqs, sources: sources})
 	if err := os.WriteFile(filepath.Join(p.Dir, "proof.md"), []byte(body), 0o600); err != nil {
 		return fmt.Errorf("packet: %w", err)
@@ -60,7 +65,7 @@ func writeArtifacts(b *strings.Builder, checks []github.CheckRun, body string, k
 		if matched := matchingChecks(checks, keywords); len(matched) > 0 {
 			names := make([]string, len(matched))
 			for i, c := range matched {
-				names[i] = c.Name
+				names[i] = oneLine(c.Name)
 			}
 			found = append(found, "CI checks that may carry it: "+strings.Join(names, ", "))
 		}

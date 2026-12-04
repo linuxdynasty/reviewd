@@ -110,7 +110,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if note != "" {
 		truncated = true
 	}
-	reqs := proofreq.ForFiles(filenames(files))
+	reqs := proofreq.ForFiles(requirementPaths(files))
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,

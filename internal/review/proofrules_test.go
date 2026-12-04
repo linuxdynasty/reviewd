@@ -33,6 +33,8 @@ type baseFileWorkspaces struct {
 	*fakeWorkspaces
 	reads []string
 	err   error
+	// onRead, if set, runs on each base read.
+	onRead func()
 }
 
 func (w *baseFileWorkspaces) Checkout(ctx context.Context, repo string, pr int, sha string) (Checkout, error) {
@@ -50,6 +52,9 @@ type baseFileCheckout struct {
 
 func (c baseFileCheckout) ReadBaseFile(ctx context.Context, sha, p string, limit int64) (string, bool, error) {
 	c.w.reads = append(c.w.reads, sha+":"+p)
+	if c.w.onRead != nil {
+		c.w.onRead()
+	}
 	if c.w.err != nil {
 		return "", false, c.w.err
 	}
@@ -214,6 +219,21 @@ func TestTheEchoEngineAccountsForCustomProofRulesOnAFirstAttempt(t *testing.T) {
 		if want := id + ": required proof is missing"; !strings.Contains(gh.reviews[0].Body, want) {
 			t.Errorf("review body lacks %q:\n%s", want, gh.reviews[0].Body)
 		}
+	}
+}
+
+// The fakes ignore ctx, so only matching the proof rules can notice that the
+// review was cancelled here.
+func TestACancelledReviewStopsAtProofRuleMatching(t *testing.T) {
+	r, gh, ws := proofSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ws.onRead = cancel
+	if _, err := r.Review(ctx, lastAttempt()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Review() error = %v, want context.Canceled", err)
+	}
+	if len(gh.reviews) != 0 {
+		t.Errorf("posted %d reviews, want none", len(gh.reviews))
 	}
 }
 

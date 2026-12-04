@@ -30,11 +30,14 @@ type PullDetail struct {
 
 // File is one changed file. Patch is empty for binary or very large files.
 type File struct {
-	Filename  string
-	Status    string
-	Additions int
-	Deletions int
-	Patch     string
+	Filename string
+	// PreviousFilename is the name a renamed file had before the change, and
+	// empty otherwise. No file by that name is part of the change's head.
+	PreviousFilename string
+	Status           string
+	Additions        int
+	Deletions        int
+	Patch            string
 }
 
 // CheckRun is one CI check on a commit. Conclusion is empty while the check
@@ -144,11 +147,12 @@ func (c *Client) GetDiff(ctx context.Context, repo string, number int) (string, 
 // ListFiles lists the changed files of a pull request.
 func (c *Client) ListFiles(ctx context.Context, repo string, number int) ([]File, error) {
 	type fileJSON struct {
-		Filename  string `json:"filename"`
-		Status    string `json:"status"`
-		Additions int    `json:"additions"`
-		Deletions int    `json:"deletions"`
-		Patch     string `json:"patch"`
+		Filename         string `json:"filename"`
+		PreviousFilename string `json:"previous_filename"`
+		Status           string `json:"status"`
+		Additions        int    `json:"additions"`
+		Deletions        int    `json:"deletions"`
+		Patch            string `json:"patch"`
 	}
 	raw, err := collectFor[fileJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls/"+strconv.Itoa(number)+"/files?per_page=100")
 	if err != nil {

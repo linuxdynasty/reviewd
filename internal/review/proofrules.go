@@ -69,7 +69,7 @@ func (r *Reviewer) applyProofRules(ctx context.Context, co Checkout, job poller.
 	if len(replaced) > 0 {
 		sources = append(sources, "The operator's config replaces these repository rules with its own: "+strings.Join(replaced, ", ")+".")
 	}
-	if err := pk.ApplyProof(merged, sources); err != nil {
+	if err := pk.ApplyProof(ctx, merged, sources); err != nil {
 		return nil, err
 	}
 	r.log().Info("proof requirements computed", "repo", job.Repo, "pr", job.PR.Number,

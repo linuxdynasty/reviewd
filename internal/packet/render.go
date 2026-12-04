@@ -47,10 +47,10 @@ func renderChecks(runs []github.CheckRun) string {
 	}
 	for _, r := range runs {
 		if r.Status != "completed" {
-			fmt.Fprintf(&b, "- %s: PENDING (%s)\n", r.Name, r.Status)
+			fmt.Fprintf(&b, "- %s: PENDING (%s)\n", oneLine(r.Name), r.Status)
 			continue
 		}
-		fmt.Fprintf(&b, "- %s: %s\n", r.Name, r.Conclusion)
+		fmt.Fprintf(&b, "- %s: %s\n", oneLine(r.Name), r.Conclusion)
 	}
 	return b.String()
 }

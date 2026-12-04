@@ -8,7 +8,21 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
-// filenames returns the changed paths.
+// requirementPaths returns every path the change touches, for deciding what
+// proof it owes: a rename changes the path a file left as well as the one it
+// took, so moving code out of a guarded tree cannot shed that tree's proof.
+// Lists of files must use filenames: an old path is no file at the head.
+func requirementPaths(files []github.File) []string {
+	out := filenames(files)
+	for _, f := range files {
+		if f.PreviousFilename != "" {
+			out = append(out, f.PreviousFilename)
+		}
+	}
+	return out
+}
+
+// filenames returns the changed paths as they are named at the head.
 func filenames(files []github.File) []string {
 	out := make([]string, len(files))
 	for i, f := range files {
@@ -76,7 +90,7 @@ func writeCheckEvidence(b *strings.Builder, checks []github.CheckRun, patterns [
 		if c.Status != "completed" {
 			result = "PENDING (" + c.Status + ")"
 		}
-		fmt.Fprintf(b, " %s: %s;", c.Name, result)
+		fmt.Fprintf(b, " %s: %s;", oneLine(c.Name), result)
 	}
 	b.WriteString("\n  A matching check name is a lead, not proof: confirm the changed code's tests were selected and not skipped.\n")
 }

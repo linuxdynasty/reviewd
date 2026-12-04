@@ -24,6 +24,10 @@ linters:
               desc: it authenticates git fetches with the token
             - pkg: github.com/linuxdynasty/reviewd/internal/logguard
               desc: its Handler.Secrets returns the live tokens
+            - pkg: github.com/linuxdynasty/reviewd/internal/poster
+              desc: it imports internal/github
+            - pkg: github.com/linuxdynasty/reviewd/internal/packet
+              desc: it imports internal/github
         # Findings are validated against a findings.Source, never against the
         # host filesystem or a subprocess.
         findings-is-pure:
@@ -34,6 +38,10 @@ linters:
               desc: read files through findings.Source
             - pkg: os/exec
               desc: findings starts no processes
+            - pkg: syscall
+              desc: findings makes no system calls
+            - pkg: path/filepath
+              desc: it can read the host filesystem
   exclusions:
     # The preset does not report unchecked errors from Close, Flush, printing,
     # os.Remove, os.RemoveAll, os.Setenv or os.Unsetenv.

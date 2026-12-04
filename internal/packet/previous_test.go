@@ -126,15 +126,15 @@ func (c *pollsThenCancelled) Err() error {
 	return context.Canceled
 }
 
-// Naming the previous paths matches the rules again, once per rename, and a
-// cancelled review must stop there too. With 50 renames the first pass asks
-// at most 100 times, so the 120th ask falls in the later matching.
+// Previous paths are matched after the head ones, and a cancelled review must
+// stop there too. With 50 renames and one rule the head paths ask 50 times, so
+// cancelling after 70 asks falls among the previous paths.
 func TestApplyProofStopsWhileNamingPreviousPaths(t *testing.T) {
 	src := baseSource()
 	src.files = renamesOutOfCore(50)
 	p, dir := build(t, src)
 	before := read(t, dir, "proof.md")
-	err := p.ApplyProof(&pollsThenCancelled{Context: context.Background(), n: 120}, coreRules(t)[:1], nil)
+	err := p.ApplyProof(&pollsThenCancelled{Context: context.Background(), n: 70}, coreRules(t)[:1], nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ApplyProof() error = %v, want context.Canceled", err)
 	}

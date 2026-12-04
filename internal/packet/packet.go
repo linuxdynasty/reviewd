@@ -110,8 +110,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if note != "" {
 		truncated = true
 	}
-	reqs := proofreq.ForFiles(requirementPaths(files))
-	previous, err := previousOnly(ctx, files, nil)
+	reqs, previous, err := changeProof(ctx, files, nil)
 	if err != nil {
 		return Packet{}, fmt.Errorf("packet: %w", err)
 	}

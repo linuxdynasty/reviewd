@@ -18,11 +18,7 @@ import (
 // Build computed is kept. On an error, including ctx ending while rules are
 // matched, the packet is left as it was.
 func (p *Packet) ApplyProof(ctx context.Context, custom []proofreq.Custom, sources []string) error {
-	reqs, err := proofreq.ForFilesWith(ctx, requirementPaths(p.files), custom)
-	if err != nil {
-		return fmt.Errorf("packet: %w", err)
-	}
-	previous, err := previousOnly(ctx, p.files, custom)
+	reqs, previous, err := changeProof(ctx, p.files, custom)
 	if err != nil {
 		return fmt.Errorf("packet: %w", err)
 	}

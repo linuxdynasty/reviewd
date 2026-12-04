@@ -8,20 +8,6 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
-// requirementPaths returns every path the change touches, for deciding what
-// proof it owes: a rename changes the path a file left as well as the one it
-// took, so moving code out of a guarded tree cannot shed that tree's proof.
-// Lists of files must use filenames: an old path is no file at the head.
-func requirementPaths(files []github.File) []string {
-	out := filenames(files)
-	for _, f := range files {
-		if f.PreviousFilename != "" {
-			out = append(out, f.PreviousFilename)
-		}
-	}
-	return out
-}
-
 // filenames returns the changed paths as they are named at the head.
 func filenames(files []github.File) []string {
 	out := make([]string, len(files))
@@ -30,6 +16,11 @@ func filenames(files []github.File) []string {
 	}
 	return out
 }
+
+// assumedLine marks a requirement applied because its rule could not be
+// matched, so the reviewer does not waive it for want of a matching file.
+const assumedLine = "- Required without a match: reviewd could not match this rule's paths within its work limit for this change, so the requirement applies. " +
+	"That no listed file visibly matches is not a reason to answer `not_applicable`.\n"
 
 // proofInput is what proof.md is rendered from.
 type proofInput struct {
@@ -67,6 +58,9 @@ func renderProof(in proofInput) string {
 		fmt.Fprintf(&b, "\n## %s (%s)\n\n%s\n", r.ID, r.Tier, r.Why)
 		if origin := sourceLine(r.Source); origin != "" {
 			b.WriteString(origin)
+		}
+		if r.Assumed {
+			b.WriteString(assumedLine)
 		}
 		writePreviousOnly(&b, in.previous[r.ID])
 		writeCheckEvidence(&b, in.checks, r.CheckPatterns)

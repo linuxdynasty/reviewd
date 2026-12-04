@@ -33,6 +33,9 @@ type Requirement struct {
 	Artifacts []string
 	// Source is where the requirement came from; empty is built-in.
 	Source Source
+	// Assumed is set on a custom requirement applied without a match, because
+	// matching the change's paths against its rule reached the work limit.
+	Assumed bool
 }
 
 // catalog is every requirement, in the order requirements are reported.

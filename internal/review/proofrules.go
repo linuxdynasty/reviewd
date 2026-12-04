@@ -72,6 +72,16 @@ func (r *Reviewer) applyProofRules(ctx context.Context, co Checkout, job poller.
 	if err := pk.ApplyProof(ctx, merged, sources); err != nil {
 		return nil, err
 	}
+	var assumed []string
+	for _, req := range pk.ProofRequirements {
+		if req.Assumed {
+			assumed = append(assumed, req.ID)
+		}
+	}
+	if len(assumed) > 0 {
+		r.log().Warn("proof rule matching reached its work limit; unmatched rules are required",
+			"repo", job.Repo, "pr", job.PR.Number, "assumed", strings.Join(assumed, ","))
+	}
 	r.log().Info("proof requirements computed", "repo", job.Repo, "pr", job.PR.Number,
 		"repository_rules", len(repo), "operator_rules", len(operator), "replaced", len(replaced),
 		"required", strings.Join(proofreq.IDs(pk.ProofRequirements), ","))

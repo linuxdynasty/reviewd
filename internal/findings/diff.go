@@ -4,6 +4,7 @@
 package findings
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -124,6 +125,36 @@ func newPath(v string) string {
 		}
 	}
 	return strings.TrimPrefix(v, "b/")
+}
+
+// gitEscapes are the bytes git writes as a letter after a backslash.
+const gitEscapes = "\a\b\f\n\r\t\v\\\""
+
+// GitQuote returns path as git writes it in a diff header: unchanged when it is
+// printable ASCII with no quote or backslash, otherwise a C-style quoted string
+// on one line. Anything that puts a path into diff text must use it, or the
+// path's author can forge headers and hunks.
+func GitQuote(path string) string {
+	var b strings.Builder
+	quoted := false
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		switch at := strings.IndexByte(gitEscapes, c); {
+		case at >= 0:
+			b.WriteByte('\\')
+			b.WriteByte(`abfnrtv\"`[at])
+		case c < 0x20 || c > 0x7e:
+			fmt.Fprintf(&b, `\%03o`, c)
+		default:
+			b.WriteByte(c)
+			continue
+		}
+		quoted = true
+	}
+	if !quoted {
+		return path
+	}
+	return `"` + b.String() + `"`
 }
 
 // gitUnquote decodes git's C-style quoting: the surrounding quotes, the escapes

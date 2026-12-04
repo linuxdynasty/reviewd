@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/linuxdynasty/reviewd/internal/findings"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
@@ -139,10 +140,12 @@ func fetchDiff(ctx context.Context, src Source, repo string, number int, files [
 	var omitted []string
 	for _, f := range files {
 		if f.Patch == "" {
-			omitted = append(omitted, f.Filename)
+			omitted = append(omitted, findings.GitQuote(f.Filename))
 			continue
 		}
-		fmt.Fprintf(&b, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n%s\n", f.Filename, f.Filename, f.Filename, f.Filename, f.Patch)
+		// The author chose the name, and git allows a newline in one.
+		from, to := findings.GitQuote("a/"+f.Filename), findings.GitQuote("b/"+f.Filename)
+		fmt.Fprintf(&b, "diff --git %s %s\n--- %s\n+++ %s\n%s\n", from, to, from, to, f.Patch)
 	}
 	if len(omitted) > 0 {
 		fmt.Fprintf(&b, "\n[reviewd: GitHub gave no patch for %d files, so their changes are not shown: %s]\n",

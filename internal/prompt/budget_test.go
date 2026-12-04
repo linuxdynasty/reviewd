@@ -68,6 +68,7 @@ func TestRunChecksPromptKeepsChecksInsideTheBudget(t *testing.T) {
 	text := built(t, 30*time.Minute, true, false)
 	wantAll(t, "run checks", text,
 		"date +%s", "wrap each command in timeout", "gtimeout",
+		"put variable assignments before timeout, not after it",
 		"only targeted tests for the changed code",
 		"do not run the whole module's tests or vet", "go test ./...", "go vet ./...",
 		"even when a repository rule lists them",

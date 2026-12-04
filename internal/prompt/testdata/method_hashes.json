@@ -11,7 +11,7 @@
   "daemon/00-posture.md": "a04394da9267764acf2c61b922c0b2d78900707c19a9ec6b972e2350a1a7c6b7",
   "daemon/03-time-budget.md": "6296b265cebebc01ca0a0cefd14461fa56385ad06a0cf8162f39043ac746c03f",
   "daemon/05-read-only.md": "bdfbe55126710b1c47e4ca869a52dae3e4484ca749ce0db1f1ac17a3d5cf04c6",
-  "daemon/05-run-checks.md": "db7165cb1df997dfc86bcc7e1e2ee3de323ada8bebc4a4251b1368bf4725046d",
+  "daemon/05-run-checks.md": "d338853f57a3a5d981e9e6b8386927b1793567cd880264a369253a853d885d8d",
   "daemon/05-shell-open.md": "31c8048e16e75f0556e8d0c23f724af0736e8840e29b3e57fd980c9cc3e9a81b",
   "daemon/05-shell-sandboxed.md": "aad9c60ce6251e4afc12b6d6f36bcffc67e8ab51b7f9ecc6c8a57004581b84c7",
   "daemon/10-learn-the-repo.md": "c503b112735a293a3fdc29a30becae5dffc717296a8affe3824a222e7f609f56",

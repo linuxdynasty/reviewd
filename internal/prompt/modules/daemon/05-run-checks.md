@@ -25,8 +25,9 @@ The caches start empty, so builds are slow.
   for the report.
 - Wrap each command in `timeout` with a limit that cannot carry it far past that
   point, and never more than {{COMMAND_SECONDS}} seconds, as in
-  `timeout {{COMMAND_SECONDS}} <command>`. Where `timeout` does not exist, use
-  `gtimeout`, or else the shell tool's own time limit.
+  `timeout {{COMMAND_SECONDS}} <command>`. Put variable assignments before
+  `timeout`, not after it. Where `timeout` does not exist, use `gtimeout`, or
+  else the shell tool's own time limit.
 - Run only targeted tests for the changed code. Do not run the whole module's
   tests or vet (`go test ./...`, `go vet ./...`, or the same in another
   language), even when a repository rule lists them. `packet/checks.md` shows

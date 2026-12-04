@@ -1,6 +1,7 @@
 package findings
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -48,8 +49,65 @@ func TestNotApplicableNeedsAReason(t *testing.T) {
 }
 
 func TestNoRequirementsMeansNoMissingProof(t *testing.T) {
-	if got := proofCheck(Report{Verdict: "ok"}, nil); len(got.MissingProof) != 0 {
-		t.Fatalf("MissingProof = %v, want none for a change that owes no proof", got.MissingProof)
+	got := proofCheck(Report{Verdict: "ok"}, nil)
+	if len(got.MissingProof) != 0 || len(got.UnaccountedProof) != 0 {
+		t.Fatalf("MissingProof = %v, UnaccountedProof = %v, want neither for a change that owes no proof", got.MissingProof, got.UnaccountedProof)
+	}
+}
+
+func TestUnaccountedProofListsOnlyOmittedRowsInRequiredOrder(t *testing.T) {
+	rep := Report{
+		Verdict: "ok",
+		Proof: []ProofRow{
+			{Requirement: "race", Status: "missing", Evidence: "race detector did not run"},
+			{Requirement: "contention", Status: "satisfied", Evidence: "go test -race ./internal/queue passed"},
+		},
+	}
+	got := proofCheck(rep, []string{"focused-tests", "race", "live-postgres", "contention"})
+	wantUnaccounted := []string{"focused-tests", "live-postgres"}
+	if !reflect.DeepEqual(got.UnaccountedProof, wantUnaccounted) {
+		t.Fatalf("UnaccountedProof = %v, want %v", got.UnaccountedProof, wantUnaccounted)
+	}
+	if len(got.MissingProof) != 3 {
+		t.Fatalf("MissingProof = %v, want 3 entries (omitted rows plus reported missing row)", got.MissingProof)
+	}
+	for i, id := range []string{"focused-tests", "race", "live-postgres"} {
+		if !strings.Contains(got.MissingProof[i], id) {
+			t.Errorf("MissingProof[%d] = %q, want it to name %q", i, got.MissingProof[i], id)
+		}
+	}
+}
+
+func TestAccountedProofFailuresAreNotUnaccounted(t *testing.T) {
+	cases := map[string]ProofRow{
+		"missing":                {Requirement: "live-postgres", Status: "missing", Evidence: "no DSN"},
+		"skipped":                {Requirement: "live-postgres", Status: "skipped", Evidence: "DSN skipped"},
+		"invalid status":         {Requirement: "live-postgres", Status: "bogus", Evidence: "ran something"},
+		"blank status":           {Requirement: "live-postgres", Status: "", Evidence: ""},
+		"satisfied no evidence":  {Requirement: "live-postgres", Status: "satisfied", Evidence: "   "},
+		"not_applicable no note": {Requirement: "live-postgres", Status: "not_applicable", Evidence: "\t\n"},
+	}
+	for name, row := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := proofCheck(Report{Verdict: "ok", Proof: []ProofRow{row}}, []string{"live-postgres"})
+			if len(got.MissingProof) != 1 {
+				t.Errorf("MissingProof = %v, want 1", got.MissingProof)
+			}
+			if len(got.UnaccountedProof) != 0 {
+				t.Errorf("UnaccountedProof = %v, want empty when the engine accounted for the row", got.UnaccountedProof)
+			}
+		})
+	}
+}
+
+func TestSatisfiedProofRowHasNoUnaccountedProof(t *testing.T) {
+	rep := Report{
+		Verdict: "ok",
+		Proof:   []ProofRow{{Requirement: "focused-tests", Status: "satisfied", Evidence: "go test ./... passed"}},
+	}
+	got := proofCheck(rep, []string{"focused-tests"})
+	if len(got.MissingProof) != 0 || len(got.UnaccountedProof) != 0 {
+		t.Fatalf("MissingProof = %v, UnaccountedProof = %v, want both empty", got.MissingProof, got.UnaccountedProof)
 	}
 }
 

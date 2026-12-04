@@ -10,12 +10,13 @@ import (
 // the engine padding its answer.
 const maxProofRows = 32
 
-// missingProof returns, in required order, why each required proof row is
-// not discharged. A row discharges its requirement only when it is present,
-// its status is "satisfied" or "not_applicable", and it carries evidence:
-// the check or command and its result, or the reason it does not apply. A
-// skipped live test is a missing proof, not a passed one.
-func missingProof(rows []ProofRow, required []string) []string {
+// checkProof returns, in required order, why each required proof row is not
+// discharged, together with the subset of required ids that the engine omitted
+// completely from rows. A row discharges its requirement only when it is
+// present, its status is "satisfied" or "not_applicable", and it carries
+// evidence: the check or command and its result, or the reason it does not
+// apply. A skipped live test is a missing proof, not a passed one.
+func checkProof(rows []ProofRow, required []string) (missing, unaccounted []string) {
 	if len(rows) > maxProofRows {
 		rows = rows[:maxProofRows]
 	}
@@ -25,19 +26,19 @@ func missingProof(rows []ProofRow, required []string) []string {
 			byReq[r.Requirement] = r
 		}
 	}
-	var out []string
 	for _, id := range required {
 		r, ok := byReq[id]
 		switch {
 		case !ok:
-			out = append(out, fmt.Sprintf("%s: the review did not account for this required proof", id))
+			missing = append(missing, fmt.Sprintf("%s: the review did not account for this required proof", id))
+			unaccounted = append(unaccounted, id)
 		case r.Status != "satisfied" && r.Status != "not_applicable":
-			out = append(out, fmt.Sprintf("%s: required proof is %s", id, statusName(r.Status)))
+			missing = append(missing, fmt.Sprintf("%s: required proof is %s", id, statusName(r.Status)))
 		case strings.TrimSpace(r.Evidence) == "":
-			out = append(out, fmt.Sprintf("%s: proof row claims %q with no evidence", id, r.Status))
+			missing = append(missing, fmt.Sprintf("%s: proof row claims %q with no evidence", id, r.Status))
 		}
 	}
-	return out
+	return missing, unaccounted
 }
 
 func statusName(s string) string {

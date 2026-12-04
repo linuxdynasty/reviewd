@@ -46,6 +46,12 @@ type Checked struct {
 	// chosen by the engine) that the report did not discharge. A review
 	// with any entry here is not an all-clear, whatever its counts say.
 	MissingProof []string
+	// UnaccountedProof lists the required proof requirement IDs (in required
+	// order) that the engine omitted completely from Report.Proof. Every ID
+	// here also has an entry in MissingProof so direct callers stay
+	// fail-closed, while the reviewer can distinguish a formatting omission
+	// from an explicitly reported missing or skipped proof tier.
+	UnaccountedProof []string
 }
 
 // Counts is the number of accepted findings per severity. P3 findings are
@@ -92,12 +98,13 @@ func Check(r Report, diff DiffIndex, src Source) Checked {
 }
 
 // CheckWithProof is Check plus the proof-requirement accounting: required
-// lists the requirement ids reviewd computed for this change, and every one
-// the report does not discharge with an evidenced proof row lands in
-// Checked.MissingProof.
+// lists the requirement ids reviewd computed for this change. Every one the
+// report does not discharge with an evidenced proof row lands in
+// Checked.MissingProof, and any requirement id omitted from Report.Proof
+// also lands in Checked.UnaccountedProof in required order.
 func CheckWithProof(r Report, diff DiffIndex, src Source, required []string) Checked {
 	var out Checked
-	out.MissingProof = missingProof(r.Proof, required)
+	out.MissingProof, out.UnaccountedProof = checkProof(r.Proof, required)
 	type candidate struct {
 		f      Finding
 		inline bool

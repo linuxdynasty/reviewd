@@ -17,7 +17,7 @@ func useFindingEngine(t *testing.T, e *env, contract string) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "muse")
 	script := `#!/bin/sh
-echo '{"verdict":"fake","proof_tier":"unit","summary":[],"not_checked":[],"findings":[{"severity":"P1","confidence":"high","class":"leak","title":"t","file":"a.go","line":2,"quote":"var added = 2","contract":"` + contract + `","verification":"read","fix":"f"}]}'
+echo '{"verdict":"fake","proof_tier":"unit","summary":[],"proof":[{"requirement":"focused-tests","status":"satisfied","evidence":"go test ./... passed"}],"not_checked":[],"findings":[{"severity":"P1","confidence":"high","class":"leak","title":"t","file":"a.go","line":2,"quote":"var added = 2","contract":"` + contract + `","verification":"read","fix":"f"}]}'
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

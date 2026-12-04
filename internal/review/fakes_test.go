@@ -17,6 +17,7 @@ import (
 // fakeGitHub serves one pull request and records what is posted.
 type fakeGitHub struct {
 	diff      string
+	files     []github.File
 	reviews   []github.ReviewRequest
 	reactions int
 	createErr error
@@ -42,7 +43,7 @@ func (g *fakeGitHub) GetPull(context.Context, string, int) (github.PullDetail, e
 }
 func (g *fakeGitHub) GetDiff(context.Context, string, int) (string, error) { return g.diff, g.diffErr }
 func (g *fakeGitHub) ListFiles(context.Context, string, int) ([]github.File, error) {
-	return nil, nil
+	return g.files, nil
 }
 func (g *fakeGitHub) ListCheckRuns(context.Context, string, string) ([]github.CheckRun, error) {
 	return nil, nil
@@ -166,8 +167,10 @@ const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 const sampleDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,3 @@\n package a\n+var added = 2\n+var also = 3\n"
 
+const satisfiedFocusedTestsProof = `{"requirement":"focused-tests","status":"satisfied","evidence":"go test ./... passed"}`
+
 func report(findings string) []byte {
-	return []byte(`{"verdict":"Reviewed.","proof_tier":"unit","summary":["scope clean"],"not_checked":[],"findings":[` + findings + `]}`)
+	return []byte(`{"verdict":"Reviewed.","proof_tier":"unit","summary":["scope clean"],"proof":[` + satisfiedFocusedTestsProof + `],"not_checked":[],"findings":[` + findings + `]}`)
 }
 
 const goodFinding = `{"severity":"P1","confidence":"high","class":"false-green-proof","title":"Asserts nothing",
@@ -175,7 +178,7 @@ const goodFinding = `{"severity":"P1","confidence":"high","class":"false-green-p
 
 func setup(t *testing.T, eng *recordingEngine) (*Reviewer, *fakeGitHub, *fakeWorkspaces) {
 	t.Helper()
-	gh := &fakeGitHub{diff: sampleDiff, headSHA: head}
+	gh := &fakeGitHub{diff: sampleDiff, files: []github.File{{Filename: "a.go"}}, headSHA: head}
 	ws := &fakeWorkspaces{t: t, base: map[string]string{"AGENTS.md": "Maintainer rule: use rg.\n"}}
 	r := &Reviewer{
 		GitHub: gh, Workspaces: ws, Self: "reviewd-bot",

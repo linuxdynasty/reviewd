@@ -93,7 +93,7 @@ func TestACredentialSplitAcrossTwoChangedPathsIsNotLogged(t *testing.T) {
 func TestSecretsForRepoBlocksPostingAndLogsForDynamicToken(t *testing.T) {
 	const dynTok = "ghs_DynamicReviewToken88QmN4vT7bKd02Lw"
 	r, gh, _ := setup(t, &recordingEngine{
-		out: []byte(`{"verdict":"token is ` + dynTok + `","proof_tier":"unit","summary":[],"not_checked":[],"findings":[]}`),
+		out: []byte(`{"verdict":"token is ` + dynTok + `","proof_tier":"unit","summary":[],"proof":[` + satisfiedFocusedTestsProof + `],"not_checked":[],"findings":[]}`),
 	})
 	var buf bytes.Buffer
 	r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))

@@ -65,21 +65,33 @@ func dropControl(r rune) rune {
 	return r
 }
 
-// secretShapes match strings that look like credentials. They are redacted from
-// anything posted: a reviewer that reads a hard-coded key should say where it
-// is, not repeat it in public.
+// privateKeys and tokenShapes match strings that look like credentials. They
+// are redacted from anything posted: a reviewer that reads a hard-coded key
+// should say where it is, not repeat it in public.
 //
 // A private key is redacted as a whole PEM block, from the BEGIN line through
 // the END line: matching only the header would post the base64 body. The first
 // alternative takes a terminated block (non-greedy, so two blocks in one value
 // stay two matches). The second takes an unterminated one from BEGIN to the end
 // of that text value, because a missing END line must not leak the body.
-var secretShapes = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----|` +
-	`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*|` +
-	`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|` +
-	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}`)
+var privateKeys = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----|` +
+	`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----.*`)
 
-func redactSecrets(s string) string { return secretShapes.ReplaceAllString(s, "[redacted secret]") }
+// tokenShapes match tokens. A token of open length can take the start of a token
+// written right after it ("ghp" of "ghp_..."), which would leave the rest of
+// that one unmatched, so such a match also takes every letter, digit and "_"
+// that follows, and each single "-" before one. It stops at "--". An AWS key ID
+// has a fixed length and cannot take another token's start.
+var tokenShapes = regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|` +
+	`xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,})(?:-?[A-Za-z0-9_])*|AKIA[0-9A-Z]{16}`)
+
+// redactSecrets replaces every credential shape in s. Private keys go first: a
+// Slack token may hold "-", so matched in one pass it would take the dashes of a
+// BEGIN line right after it and leave the key's body.
+func redactSecrets(s string) string {
+	const note = "[redacted secret]"
+	return tokenShapes.ReplaceAllString(privateKeys.ReplaceAllString(s, note), note)
+}
 
 // ampersandStart matches an ampersand that begins an entity: one followed by a
 // letter or "#" (no entity name starts with a digit). Named references without a

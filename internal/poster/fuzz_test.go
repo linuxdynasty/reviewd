@@ -118,6 +118,12 @@ func FuzzLeaksText(f *testing.F) {
 			t.Fatalf("%s cut into pieces of %d not found", secret, width)
 		}
 
+		// A run one character short of a fragment is not a leak, though it is
+		// made of the secret's own letters and digits.
+		if short := body[from : from+fragmentLen-1]; LeaksText("( "+short+" )", secrets) {
+			t.Fatalf("flagged %q, shorter than a fragment, of %s", short, secret)
+		}
+
 		// With no secret, or with text that holds no letter, digit or escape,
 		// there is nothing to find.
 		if LeaksText(text, nil) || LeaksText(text, []string{""}) {
@@ -146,6 +152,12 @@ func FuzzDefuse(f *testing.F) {
 	} {
 		f.Add(seed, []byte("seed"))
 	}
+	// Seeds whose first bytes pick every pair of adjacent token kinds.
+	for a := range tokenKinds {
+		for b := range tokenKinds {
+			f.Add("text", []byte{byte(a), byte(b), byte(a + b), 9, 1})
+		}
+	}
 	f.Fuzz(func(t *testing.T, s string, seed []byte) {
 		out := clean(s)
 		if !utf8.ValidString(out) {
@@ -170,7 +182,7 @@ func FuzzDefuse(f *testing.F) {
 				t.Fatalf("clean(%q) kept control character %U", s, r)
 			}
 		}
-		if secretShapes.MatchString(out) {
+		if privateKeys.MatchString(out) || tokenShapes.MatchString(out) {
 			t.Fatalf("clean(%q) kept a credential shape: %q", s, out)
 		}
 		token := fuzzToken(seed)
@@ -178,6 +190,8 @@ func FuzzDefuse(f *testing.F) {
 		if !strings.Contains(out, token[4:]) && strings.Contains(got, token[4:]) {
 			t.Fatalf("clean kept a token split by a control character: %q", got)
 		}
+
+		checkAdjacentTokens(t, s, out, seed)
 
 		block := fence(s)
 		mark := block[:len(block)-len(strings.TrimLeft(block, "`"))]
@@ -187,4 +201,29 @@ func FuzzDefuse(f *testing.F) {
 			t.Fatalf("fence(%q) can be closed from inside: %q", s, block)
 		}
 	})
+}
+
+// checkAdjacentTokens puts two tokens next to each other, then a private key,
+// and checks that clean leaves none of their bodies. The pattern that redacts
+// cannot judge this itself: what it leaves behind no longer matches it. The
+// first bytes of seed pick the kinds and what joins them. own is clean(s).
+func checkAdjacentTokens(t *testing.T, s, own string, seed []byte) {
+	t.Helper()
+	pick := func(i, n int) int {
+		if i < len(seed) {
+			return int(seed[i]) % n
+		}
+		return 0
+	}
+	raw := fuzzToken(seed)[len("ghp_"):]
+	first := tokenKinds[pick(0, len(tokenKinds))]
+	second := tokenKinds[pick(1, len(tokenKinds))]
+	joiner := tokenJoiners[pick(2, len(tokenJoiners))]
+	text := first.token(raw) + joiner + second.token(raw) + joiner + pemBlock("RSA PRIVATE KEY")
+	got := clean(s + "\n" + text)
+	for _, body := range []string{first.body(raw), second.body(raw), pemBody} {
+		if strings.Contains(got, body) && !strings.Contains(own, body) {
+			t.Fatalf("clean(%q + %q) kept %q: %q", s, text, body, got)
+		}
+	}
 }

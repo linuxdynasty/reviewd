@@ -188,6 +188,7 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 		"daemon/03-time-budget.md": {
 			"reviewd stops the engine and posts nothing", "A partial review with an honest `not_checked` beats no review",
 			"a skipped check is never reported as passed", "Findings still need full evidence",
+			"A proof requirement you cut for time still needs its `proof` row, marked `skipped`, with the reason",
 		},
 		"daemon/05-shell-sandboxed.md": {"it has no network", "Do not connect to a service, a database, or the network"},
 		"daemon/05-shell-open.md": {

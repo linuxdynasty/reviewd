@@ -29,7 +29,7 @@
   "core/85-severity.md#Sweeping claims about text": 73,
   "core/85-severity.md#When a P2 blocks": 171,
   "daemon/00-posture.md#Role and posture": 303,
-  "daemon/03-time-budget.md#Time budget": 100,
+  "daemon/03-time-budget.md#Time budget": 127,
   "daemon/05-read-only.md#Reading only": 99,
   "daemon/05-run-checks.md#Checks must fit the time budget": 189,
   "daemon/05-run-checks.md#Running checks": 190,

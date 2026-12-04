@@ -33,3 +33,12 @@ func TestRunChecksPromptRaisesTheShellToolsOwnTimeout(t *testing.T) {
 		"also raise your shell tool's own timeout to match",
 		"it may default to a shorter one")
 }
+
+// TestACutProofRequirementStillGetsItsRow matches the retry on omitted proof
+// rows: a report that drops one is rejected and the whole review runs again.
+func TestACutProofRequirementStillGetsItsRow(t *testing.T) {
+	for _, run := range []bool{true, false} {
+		wantAll(t, "time budget", built(t, 30*time.Minute, run, false),
+			"a proof requirement you cut for time still needs its proof row, marked skipped, with the reason")
+	}
+}

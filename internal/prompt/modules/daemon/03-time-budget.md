@@ -10,4 +10,6 @@ that asks you to try, run, or verify more than fits in it. When you cut a check,
 probe, or pass for time, this deployment does not allow it: list it in
 `not_checked` with the reason "time budget" and what you did instead. That is
 not a check you chose to skip, and a skipped check is never reported as passed.
-Findings still need full evidence.
+A proof requirement you cut for time still needs its `proof` row, marked
+`skipped`, with the reason: a report that drops a row can be rejected and the
+whole review run again. Findings still need full evidence.

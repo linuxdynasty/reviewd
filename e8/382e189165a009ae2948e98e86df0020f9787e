@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_5717a5ad6e40bf::t_189f13e1045d26 19-22,27-31,34-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e8382e189165a009ae2948e98e86df0020f9787e",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

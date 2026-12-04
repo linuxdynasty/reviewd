@@ -1,0 +1,21 @@
+scripts/check-line-cap.sh
+  s_5717a5ad6e40bf::t_9f8d37b760ba2d 1-38
+scripts/check-line-cap_test.sh
+  s_5717a5ad6e40bf::t_bfce24070dc219 1-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cd40a8f53f3706c0f66f09491b5646aa41aa4c19",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

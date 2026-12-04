@@ -1,0 +1,21 @@
+internal/poster/guard_decode.go
+  s_5717a5ad6e40bf::t_4d06879bbd21a1 13-23,43
+internal/poster/guard_hex_test.go
+  s_5717a5ad6e40bf::t_c09060b5237bac 29-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2681628768650c1d099d548eaf450e7155cb3bee",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

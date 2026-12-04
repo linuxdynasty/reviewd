@@ -1,0 +1,41 @@
+cmd/reviewd/install_skill_test.go
+  s_5717a5ad6e40bf::t_a6c35529b1bb20 84
+cmd/reviewd/main_test.go
+  s_5717a5ad6e40bf::t_9e9c186e72df81 233,398
+internal/app/app.go
+  s_5717a5ad6e40bf::t_5a5edb0b57211d 250,266
+internal/app/app_test.go
+  s_5717a5ad6e40bf::t_e30e5910466db3 355-357
+internal/app/dryrun_test.go
+  s_5717a5ad6e40bf::t_e8c34ce4f1291a 134
+internal/lock/lock_test.go
+  s_5717a5ad6e40bf::t_19886c02ff5e7d 37
+internal/mdfloor/mdfloor.go
+  s_5717a5ad6e40bf::t_1b33b20e8d9d3c 176
+internal/poster/render.go
+  s_5717a5ad6e40bf::t_7f00f88aad725b 18
+internal/review/review_test.go
+  s_5717a5ad6e40bf::t_e47d19814936ae 19-24,383
+internal/skill/install_safety_test.go
+  s_5717a5ad6e40bf::t_11c57443097569 152,160-162,175
+internal/skill/install_test.go
+  s_5717a5ad6e40bf::t_ddfbd9330c60dc 190,197-199
+internal/workspace/extract_test.go
+  s_5717a5ad6e40bf::t_db9854fed01fe5 74,91-92,120,127-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8096711f603a1ab3a9ccb2d394995fad7daa9128",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+scripts/run-fuzz_test.sh
+  s_5717a5ad6e40bf::t_57830b28170e7e 1-86
+scripts/run-fuzz.sh
+  s_5717a5ad6e40bf::t_bbb7d087d6199d 2-11,20-27
+  s_5717a5ad6e40bf::t_1b2aa04f79516a 1,12-19,28-33
+.github/workflows/ci.yml
+  s_5717a5ad6e40bf::t_54d9899c6cf802 38-39,42-43
+AGENTS.md
+  s_5717a5ad6e40bf::t_e5afa85fc2b872 62,65-66,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0bb127bb8ac24eee2cd460fccbc8a91cc3a68bba",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

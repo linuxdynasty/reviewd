@@ -1,0 +1,21 @@
+internal/findings/added_test.go
+  s_5717a5ad6e40bf::t_fe1b69eef64724 1-70
+internal/findings/diff.go
+  s_5717a5ad6e40bf::t_f9c15b1aa2c0c1 28-57,65,71,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44d33ec258c741afb65eb56a45b61eae52f76468",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

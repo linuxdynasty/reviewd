@@ -8,9 +8,9 @@
 # target is checked where it lives), and so are go.sum, which is generated and
 # cannot be split, and binary files, which have no lines to split: those with a
 # NUL byte in their first 8000, the test git uses. Exit status: 0 clean, 1 a
-# file is too long, 2 nothing to check, 3 a file cannot be read (even if another
-# is too long), otherwise that of the command that failed (git outside a
-# repository).
+# file is too long, 2 nothing to check, 3 a file cannot be read, or its directory
+# cannot be searched (even if another file is too long), otherwise that of the
+# command that failed (git outside a repository).
 set -euo pipefail
 
 cap=500

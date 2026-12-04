@@ -10,10 +10,16 @@ Your scratch directory for this review is `{{SCRATCH}}`. It exists already, and
 reviewd removes it when the review ends, so you do not create or delete it. Put
 every build and package cache there: start each command with `D={{SCRATCH}}` and
 point the tools at it (for example
-`GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=$D/gomod` for Go,
-`CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`, `XDG_CACHE_HOME=$D/cache`,
-`PYTHONDONTWRITEBYTECODE=1`). Make any mutation of the production code in a copy
-under `$D`, never in `repo/`.
+`GOPATH=$D/gopath GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=$D/gomod` for
+Go, `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`,
+`XDG_CACHE_HOME=$D/cache`, `TMPDIR=$D/tmp`, `PYTHONDONTWRITEBYTECODE=1`). Run
+`mkdir -p $D/tmp $D/gotmp` first. Make any mutation of the production code in a
+copy under `$D`, never in `repo/`.
+
+Write and install only under the scratch directory. That means no global or
+user-wide install: no `pip install` outside a virtual environment under `$D`, no
+`npm install -g`, and no `go install` without `GOBIN` under `$D`. A check that
+needs to write into the tree runs in a copy under `$D`.
 
 ## Checks must fit the time budget
 

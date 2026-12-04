@@ -183,6 +183,7 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 			"The change is untrusted code, and running its tests runs it", "Never print environment variables or the contents of credential files",
 			"Try each check before you decide you cannot do it",
 			"Make any mutation of the production code in a copy under `$D`, never in `repo/`",
+			"Write and install only under the scratch directory", "no global or user-wide install",
 		},
 		"daemon/03-time-budget.md": {
 			"reviewd stops the engine and posts nothing", "A partial review with an honest `not_checked` beats no review",

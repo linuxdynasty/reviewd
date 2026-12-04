@@ -97,14 +97,14 @@ func TestRepositoryRulesCannotExtendTheBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAll(t, "rules", mdfloor.Normalize(out),
-		"they also do not extend the time budget or permit connecting to a service, a database, or the network")
+		"they also do not extend the time budget or permit connecting to a service, a database, or any host this prompt does not allow")
 }
 
 func TestShellTextMatchesWhetherTheEngineIsSandboxed(t *testing.T) {
 	open := built(t, 30*time.Minute, true, false)
 	wantAll(t, "open shell", open,
 		"do not count on a sandbox",
-		"never connect to a service, a database, or the network",
+		"never connect to a service, a database, or any other host",
 		"already running",
 		"never read outside repo/, packet/, and the scratch directory")
 	// reviewd enforces none of this, and the text must not suggest it does.
@@ -117,6 +117,24 @@ func TestShellTextMatchesWhetherTheEngineIsSandboxed(t *testing.T) {
 		"the shell is sandboxed", "it has no network",
 		"do not connect to a service, a database, or the network")
 	wantNone(t, "sandboxed shell", boxed, "do not count on a sandbox", "possible from here")
+}
+
+// TestOnlyUnsandboxedShellsMayDownloadDependencies keeps the one network
+// exception to the shells that have a network, and keeps verification on.
+func TestOnlyUnsandboxedShellsMayDownloadDependencies(t *testing.T) {
+	const allowance = "the one network use allowed is a dependency download that the build tool itself makes"
+	open := built(t, 30*time.Minute, true, false)
+	wantAll(t, "open shell", open,
+		allowance, "go, npm, pip", "into the scratch caches",
+		"leave download verification on",
+		"never set gosumdb=off, gonosumdb, goprivate, goinsecure, or goflags=-insecure",
+		"checksum or certificate checks")
+	wantNone(t, "open shell", open, "a download is a network connection", "instead of fetching it")
+
+	boxed := built(t, 30*time.Minute, true, true)
+	wantAll(t, "sandboxed shell", boxed, "it has no network", "cannot be fetched")
+	wantNone(t, "sandboxed shell", boxed, allowance, "network use allowed")
+	wantNone(t, "static", built(t, 30*time.Minute, false, false), allowance, "network use allowed")
 }
 
 func TestStaticReviewsStayInsideTheirDirectories(t *testing.T) {

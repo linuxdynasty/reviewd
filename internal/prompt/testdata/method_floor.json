@@ -33,7 +33,7 @@
   "daemon/05-read-only.md#Reading only": 87,
   "daemon/05-run-checks.md#Checks must fit the time budget": 167,
   "daemon/05-run-checks.md#Running checks": 116,
-  "daemon/05-shell-open.md#The shell": 110,
+  "daemon/05-shell-open.md#The shell": 156,
   "daemon/05-shell-sandboxed.md#The shell": 52,
   "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 206,
   "daemon/20-packet.md#Bind the packet": 306,

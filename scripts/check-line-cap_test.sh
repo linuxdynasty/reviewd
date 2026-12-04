@@ -91,7 +91,31 @@ else
 	# The status holds when the long file is read after the unreadable one.
 	lines 500 "$d/z.go"
 	expect "a later long file does not lower the status" 3 "$d" "z.go: 500 lines"
+
+	# A tracked file under a directory with no search permission cannot even
+	# be looked up, which must not read as "deleted".
+	d=$(fresh unsearchable)
+	mkdir -p "$d/sub dir/deeper"
+	lines 600 "$d/sub dir/deeper/long.go"
+	lines 1 "$d/a.go"
+	git -C "$d" add -A
+	for mode in 600 000; do
+		chmod "$mode" "$d/sub dir"
+		expect "a tracked file under a mode $mode directory is unreadable" 3 "$d" "sub dir/deeper/long.go: cannot read it"
+		chmod 700 "$d/sub dir"
+	done
 fi
+
+# git still lists a tracked file that is gone from the work tree, with or
+# without its directory.
+d=$(fresh deleted)
+mkdir "$d/sub"
+lines 1 "$d/sub/gone.go"
+lines 1 "$d/gone.go"
+lines 1 "$d/a.go"
+git -C "$d" add -A
+rm -r "$d/sub" "$d/gone.go"
+expect "deleted tracked files are skipped" 0 "$d"
 
 d=$(fresh empty)
 expect "a repository with no files is an error" 2 "$d"

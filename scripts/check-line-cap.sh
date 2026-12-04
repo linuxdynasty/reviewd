@@ -34,9 +34,27 @@ binary() {
 	((text < all))
 }
 
+# hidden FILE succeeds when a directory above FILE cannot be searched, so
+# whether FILE is there at all is unknown.
+hidden() {
+	local dir=$1
+	while [[ $dir == */* ]]; do
+		dir=${dir%/*}
+		if [[ -d $dir && ! -x $dir ]]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 status=0
 while IFS= read -r -d '' file; do
-	if [[ -L $file || ! -f $file || $file == go.sum ]]; then
+	if [[ $file == go.sum ]]; then
+		continue
+	fi
+	# A test for a file in a hidden directory fails as if it were deleted, so
+	# this comes first.
+	if ! hidden "$file" && [[ -L $file || ! -f $file ]]; then
 		continue
 	fi
 	if [[ ! -r $file ]]; then

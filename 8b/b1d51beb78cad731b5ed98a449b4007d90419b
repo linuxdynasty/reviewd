@@ -1,0 +1,21 @@
+internal/packet/escape.go
+  s_5717a5ad6e40bf::t_12e70a55cf4e72 8,74-77,109-115,117-124,126,129-133
+internal/packet/escape_config_test.go
+  s_5717a5ad6e40bf::t_e6926661fbfbed 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8bb1d51beb78cad731b5ed98a449b4007d90419b",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

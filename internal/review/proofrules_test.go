@@ -192,6 +192,31 @@ func TestAnOmittedCustomProofRowIsRetriedBeforeTheLastAttempt(t *testing.T) {
 	}
 }
 
+// The echo engine has no rule list of its own, so the review must tell it which
+// ids to account for; otherwise a custom rule makes it fail before posting.
+func TestTheEchoEngineAccountsForCustomProofRulesOnAFirstAttempt(t *testing.T) {
+	r, gh, _ := proofSetup(t)
+	echo, err := engine.New("echo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Engines = func(string) (engine.Engine, error) { return echo, nil }
+	j := job
+	j.ProofRules = []proofreq.Rule{{ID: "operator-soak", Tier: "e2e", Why: "Soak ran.", Paths: []string{"a.go"}}}
+	res, err := r.Review(context.Background(), j)
+	if err != nil {
+		t.Fatalf("Review() error = %v, want the echo report posted", err)
+	}
+	if len(gh.reviews) != 1 || res.MissingProof != 3 {
+		t.Fatalf("posted %d reviews with %d missing proofs, want 1 with 3", len(gh.reviews), res.MissingProof)
+	}
+	for _, id := range []string{"focused-tests", "repo-formal-model", "operator-soak"} {
+		if want := id + ": required proof is missing"; !strings.Contains(gh.reviews[0].Body, want) {
+			t.Errorf("review body lacks %q:\n%s", want, gh.reviews[0].Body)
+		}
+	}
+}
+
 func TestAFailedBaseReadFailsTheReviewSoItIsRetried(t *testing.T) {
 	r, gh, ws := proofSetup(t)
 	ws.err = errors.New("workspace: git fetch: network down")

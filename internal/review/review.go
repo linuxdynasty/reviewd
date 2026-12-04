@@ -215,6 +215,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		TrustWorkspace: trust,
 		RunChecks:      runChecks,
 		MaxProcs:       procs,
+		ProofIDs:       proofreq.IDs(pk.ProofRequirements),
 	})
 	if err != nil {
 		// The engine's error carries the tail of its stderr, which the sandboxed

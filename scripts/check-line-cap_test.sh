@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Tests the contract of check-line-cap.sh against throwaway repositories.
+set -euo pipefail
+
+gate="$(cd "$(dirname "$0")" && pwd)/check-line-cap.sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+# lines N FILE writes N newline-terminated lines to FILE.
+lines() { awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++) print "x" }' >"$2"; }
+
+# fresh NAME makes an empty repository and prints its path.
+fresh() {
+	git init -q "$tmp/$1"
+	printf '%s\n' "$tmp/$1"
+}
+
+# expect NAME STATUS DIR [TEXT] runs the gate on DIR and checks its exit status
+# and, when given, that the output holds TEXT.
+expect() {
+	local name=$1 want=$2 dir=$3 text=${4:-} got=0 out
+	out=$(bash "$gate" "$dir" 2>&1) || got=$?
+	if [[ $got -ne $want || ($text != "" && $out != *"$text"*) ]]; then
+		printf 'FAIL %s: exit %d want %d, output: %s\n' "$name" "$got" "$want" "$out"
+		failures=$((failures + 1))
+	else
+		printf 'ok   %s\n' "$name"
+	fi
+}
+
+d=$(fresh under)
+lines 499 "$d/a.go"
+expect "499 lines pass" 0 "$d"
+
+d=$(fresh at)
+lines 500 "$d/a.go"
+expect "500 lines fail" 1 "$d" "a.go: 500 lines"
+
+d=$(fresh unterminated)
+lines 499 "$d/a.go"
+printf 'last' >>"$d/a.go"
+expect "an unterminated last line counts" 1 "$d" "a.go: 500 lines"
+
+d=$(fresh tracked)
+mkdir "$d/sub dir"
+lines 600 "$d/sub dir/long = name.md"
+git -C "$d" add -A
+expect "tracked non-Go file with spaces fails" 1 "$d" "sub dir/long = name.md: 600 lines"
+
+d=$(fresh several)
+lines 500 "$d/a.go"
+lines 500 "$d/b.go"
+expect "every offender is named" 1 "$d" "b.go: 500 lines"
+
+d=$(fresh exempt)
+lines 900 "$d/go.sum"
+lines 900 "$d/ignored.log"
+printf 'ignored.log\n' >"$d/.gitignore"
+lines 900 "$tmp/outside"
+ln -s "$tmp/outside" "$d/link"
+lines 1 "$d/a.go"
+expect "go.sum, ignored files and symlinks are skipped" 0 "$d"
+
+d=$(fresh empty)
+expect "a repository with no files is an error" 2 "$d"
+
+mkdir "$tmp/plain"
+GIT_CEILING_DIRECTORIES="$tmp" expect "a directory outside git is an error" 128 "$tmp/plain"
+
+if ((failures > 0)); then
+	printf '%d failed\n' "$failures"
+	exit 1
+fi

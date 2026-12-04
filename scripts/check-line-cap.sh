@@ -7,7 +7,7 @@
 # Every file git tracks, or would add, is checked. Symlinks are skipped (the
 # target is checked where it lives), and so is go.sum, which is generated and
 # cannot be split. Exit status: 0 clean, 1 a file is too long, 2 nothing to
-# check.
+# check, otherwise that of the command that failed (git outside a repository).
 set -euo pipefail
 
 cap=500

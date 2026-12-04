@@ -35,7 +35,8 @@ linters:
             - pkg: os/exec
               desc: findings starts no processes
   exclusions:
-    # Unchecked errors from Close and the fmt print functions are conventional.
+    # The preset does not report unchecked errors from Close, Flush, printing,
+    # os.Remove, os.RemoveAll, os.Setenv or os.Unsetenv.
     presets:
       - std-error-handling
 

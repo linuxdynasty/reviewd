@@ -40,6 +40,8 @@ func (c *Checkout) ReadBaseFile(ctx context.Context, baseSHA, p string, limit in
 	for _, line := range strings.Split(listing, "\x00") {
 		// "<mode> <type> <object> <size>\t<path>"
 		meta, name, ok := strings.Cut(line, "\t")
+		// For "." or "dir/." git lists the directory's entries, none of which is
+		// the file that was asked for.
 		if !ok || name != p {
 			continue
 		}

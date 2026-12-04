@@ -104,3 +104,21 @@ func TestReadBaseFileRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+// A "." segment is a relative path, but git lists a directory's entries for
+// it. None of those entries is the file that was asked for.
+func TestReadBaseFileNeverReturnsAnEntryItWasNotAskedFor(t *testing.T) {
+	r := newRemote(t)
+	base := r.commit("1", map[string]string{"a.toml": "first at the root\n", "dir.toml/x": "inside\n"})
+	co, err := newManager(t, r).Checkout(context.Background(), "o/r", 1, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co.Close()
+	for _, p := range []string{".", "dir.toml/."} {
+		body, found, err := co.ReadBaseFile(context.Background(), base, p, 1000)
+		if err != nil || found || body != "" {
+			t.Errorf("ReadBaseFile(%q) = %q, found %v, error %v; want not found", p, body, found, err)
+		}
+	}
+}

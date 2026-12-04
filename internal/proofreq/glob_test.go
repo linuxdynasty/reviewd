@@ -1,6 +1,9 @@
 package proofreq
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGlobSemantics(t *testing.T) {
 	cases := []struct {
@@ -52,5 +55,28 @@ func TestGlobWithManyDoubleStarsStaysFast(t *testing.T) {
 	}
 	if g.match(name + "c") {
 		t.Error("matched a path that ends in c")
+	}
+}
+
+// A changed path can be thousands of segments deep, and every rule's patterns
+// run over every changed path, so one match must cost no more than the number
+// of (pattern segment, path segment) pairs. Steps are counted, not timed, so a
+// loaded machine cannot make this flaky.
+func TestGlobWorkIsLinearInPathDepth(t *testing.T) {
+	g, err := compileGlob("**/src/**/*.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deep := strings.Repeat("src/", 2000)
+	for name, want := range map[string]bool{deep + "x.go": false, deep + "x.tsx": true} {
+		got, steps := g.walk(name)
+		if got != want {
+			t.Errorf("match(%d segments ending %q) = %v, want %v", strings.Count(name, "/")+1, name[len(deep):], got, want)
+		}
+		// Each pair is entered from at most two others.
+		limit := 2*(len(g.segs)+1)*(strings.Count(name, "/")+2) + 1
+		if steps > limit {
+			t.Errorf("matching %q took %d steps, want at most %d", name[len(deep):], steps, limit)
+		}
 	}
 }

@@ -263,5 +263,11 @@ func isTest(lower string) bool {
 		strings.HasPrefix(lower, "tests/") || strings.Contains(lower, "testdata") ||
 		strings.Contains(lower, "__tests__/") ||
 		strings.Contains(base, "_test.") || strings.HasPrefix(base, "test_") ||
-		strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
+		strings.Contains(base, ".test.") ||
+		// Elsewhere "spec" means specification, as in openapi.spec.yaml.
+		(strings.Contains(base, ".spec.") && jsExts[path.Ext(base)])
 }
+
+// jsExts are the JavaScript and TypeScript code extensions, where ".spec."
+// before the extension names a test.
+var jsExts = map[string]bool{".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true}

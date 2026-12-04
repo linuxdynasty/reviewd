@@ -52,13 +52,22 @@ func compileGlob(pattern string) (glob, error) {
 
 // match reports whether name, a slash-separated repository path, matches.
 func (g glob) match(name string) bool {
+	matched, _ := g.walk(name)
+	return matched
+}
+
+// walk is match that also reports how many matching steps it took, so a test
+// can bound the work without timing it.
+func (g glob) walk(name string) (matched bool, steps int) {
 	parts := strings.Split(name, "/")
-	// seen[i*(len(parts)+1)+j] marks pattern i against parts j as already
-	// explored and failed, which keeps several "**" segments linear-ish
-	// instead of exponential.
+	// seen[i*(len(parts)+1)+j] marks pattern segment i against path segment j
+	// as already explored and failed. Each pair is explored once and does
+	// constant work apart from one path.Match, so the cost is proportional to
+	// pattern segments times path segments however many "**" there are.
 	seen := make([]bool, (len(g.segs)+1)*(len(parts)+1))
 	var rec func(i, j int) bool
 	rec = func(i, j int) bool {
+		steps++
 		if i == len(g.segs) {
 			return j == len(parts)
 		}
@@ -68,12 +77,9 @@ func (g glob) match(name string) bool {
 		}
 		seen[key] = true
 		if g.segs[i] == "**" {
-			for k := j; k <= len(parts); k++ {
-				if rec(i+1, k) {
-					return true
-				}
-			}
-			return false
+			// "**" matches nothing here, or takes one path segment and stays.
+			// Trying every suffix in a loop would be quadratic in path depth.
+			return rec(i+1, j) || (j < len(parts) && rec(i, j+1))
 		}
 		if j == len(parts) {
 			return false
@@ -81,5 +87,6 @@ func (g glob) match(name string) bool {
 		ok, _ := path.Match(g.segs[i], parts[j])
 		return ok && rec(i+1, j+1)
 	}
-	return rec(0, 0)
+	matched = rec(0, 0)
+	return matched, steps
 }

@@ -65,3 +65,28 @@ func TestArtifactKindsHaveKeywords(t *testing.T) {
 		t.Errorf("artifact kinds = %v", ArtifactKinds())
 	}
 }
+
+// ".spec." names a test only in JavaScript and TypeScript code. In
+// "openapi.spec.yaml" it names a specification.
+func TestSpecInTheNameMarksATestOnlyInJSAndTSCode(t *testing.T) {
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
+		f := "src/components/Button.spec" + ext
+		if got := TestFiles([]string{f}); len(got) != 1 {
+			t.Errorf("TestFiles(%s) = %v, want it counted as a test", f, got)
+		}
+		if got := ids([]string{f}); slices.Contains(got, "ui-runtime") || !slices.Contains(got, "focused-tests") {
+			t.Errorf("%s: requirements = %v, want focused-tests and no ui-runtime", f, got)
+		}
+	}
+	for _, f := range []string{"api/openapi.spec.yaml", "api/openapi.spec.json", "src/pages/home.spec.css"} {
+		if got := TestFiles([]string{f}); len(got) != 0 {
+			t.Errorf("TestFiles(%s) = %v, want no test", f, got)
+		}
+	}
+	if got := ids([]string{"api/openapi.spec.yaml"}); slices.Contains(got, "focused-tests") {
+		t.Errorf("api/openapi.spec.yaml: requirements = %v, want no focused-tests", got)
+	}
+	if got := ids([]string{"src/pages/home.spec.css"}); !slices.Contains(got, "ui-runtime") {
+		t.Errorf("src/pages/home.spec.css: requirements = %v, want ui-runtime", got)
+	}
+}

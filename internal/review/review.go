@@ -234,10 +234,12 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		// last one is its final answer.
 		r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
 	}
-	rep.NotChecked = append(rep.NotChecked, notes...)
 	if pk.DiffTruncated {
-		rep.NotChecked = append(rep.NotChecked, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
+		notes = append(notes, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}
+	// reviewd's own notes go first: the posted list is capped, so an engine with
+	// a long list of its own must not push them out of the review.
+	rep.NotChecked = append(notes, rep.NotChecked...)
 	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
 	// Retry only when the report has no validated findings and attempts remain:
 	// finding-bearing reports must post their findings immediately, and the

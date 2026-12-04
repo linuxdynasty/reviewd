@@ -149,7 +149,7 @@ func countRenames(t *testing.T) *int {
 func snapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			b, _ := os.ReadFile(p)
 			rel, _ := filepath.Rel(dir, p)
@@ -157,6 +157,9 @@ func snapshot(t *testing.T, dir string) map[string]string {
 		}
 		return nil
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
@@ -169,7 +172,7 @@ func TestAFailureThatCanBeSeenUpFrontChangesNothing(t *testing.T) {
 		if err := os.Chmod(agents, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chmod(agents, 0o755)
+		defer func() { _ = os.Chmod(agents, 0o755) }()
 		if err := Install(Options{SkillsDir: skills, AgentsDir: agents}, &bytes.Buffer{}); err == nil {
 			t.Fatal("Install() succeeded into an unwritable agents directory")
 		}

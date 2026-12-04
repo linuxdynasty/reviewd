@@ -15,7 +15,7 @@ const MaxBodyChars = 60000
 // markerReserve is room kept in the body for the trailing marker.
 const markerReserve = 128
 
-const zeroWidthSpace = "​"
+const zeroWidthSpace = "\u200b"
 
 // htmlOpen matches a "<" that could begin a tag, closing tag, comment,
 // declaration, or processing instruction. A "<" followed by anything else, such

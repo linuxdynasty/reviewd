@@ -131,7 +131,7 @@ func TestOnceRefusesToRunBesideADaemonButDryRunMay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Release()
+	defer func() { _ = held.Release() }()
 
 	a, err := New(context.Background(), cfg, e.opts)
 	if err != nil {

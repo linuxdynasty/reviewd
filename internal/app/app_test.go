@@ -352,7 +352,9 @@ func TestDaemonPollsRepeatedlyAtTheConfiguredIntervalAndSweepsOldWorkspaces(t *t
 		t.Error("a workspace left by a crash survived startup")
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Errorf("Daemon() error on shutdown = %v", err)
+	}
 }
 
 // fakeMuse is a muse executable that records how it ran and returns a clean report.

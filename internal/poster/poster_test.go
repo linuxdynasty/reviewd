@@ -327,8 +327,6 @@ func TestEngineTextCannotSmuggleControlCharactersEntitiesSuggestionsOrLinks(t *t
 	}
 }
 
-type guardedClient struct{ fakeClient }
-
 func TestReviewContainingTheTokenIsRefusedAndNothingIsPosted(t *testing.T) {
 	const tok = "ghp_exact_token_value_1234567890"
 	for name, mutate := range map[string]func(*findings.Finding, *findings.Report){

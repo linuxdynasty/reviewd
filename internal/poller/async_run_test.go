@@ -117,12 +117,6 @@ func (g *perPRGate) currentInFlight() int {
 	return g.inflight
 }
 
-func (f *fakeStatuses) snapshot() []statusCall {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]statusCall(nil), f.calls...)
-}
-
 func (f *fakeStatuses) countFor(sha, state, desc string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

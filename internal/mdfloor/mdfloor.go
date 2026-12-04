@@ -173,7 +173,7 @@ func TokenCounts(module, md string) map[string]int {
 		want[t] = true
 	}
 	for _, w := range strings.FieldsFunc(strings.ToLower(md), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-')
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-'
 	}) {
 		if want[w] {
 			counts[module+"|"+w]++

@@ -16,13 +16,12 @@ import (
 
 // fakeGitHub serves one pull request and records what is posted.
 type fakeGitHub struct {
-	diff       string
-	reviews    []github.ReviewRequest
-	reactions  int
-	createErr  error
-	headSHA    string
-	diffErr    error
-	reviewedBy string
+	diff      string
+	reviews   []github.ReviewRequest
+	reactions int
+	createErr error
+	headSHA   string
+	diffErr   error
 	// existing are reviews already on the pull request.
 	existing []github.Review
 	// branch is the repository's default branch; empty means "main".
@@ -381,7 +380,7 @@ func TestAForkNeverGetsItsCodeRunEvenWhenRunChecksIsOn(t *testing.T) {
 
 	// A branch in the repository itself is run.
 	eng = &recordingEngine{out: report("")}
-	r, gh, _ = setup(t, eng)
+	r, _, _ = setup(t, eng)
 	r.RunChecks = true
 	if _, err := r.Review(context.Background(), job); err != nil {
 		t.Fatal(err)

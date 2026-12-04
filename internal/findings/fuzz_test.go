@@ -164,6 +164,11 @@ func FuzzParseDiff(f *testing.F) {
 	f.Add("+++ \"b/\\", "sp ace.go", uint16(40), []byte{1, 4, 7, 10, 13, 16, 19, 22, 241})
 	f.Add("@@ -1,99999999999999999999 +9223372036854775807,2 @@\n+a\n+b", "q\"uo\\te\né.go", uint16(7), []byte{2, 1, 0, 2, 1, 0})
 	f.Add("+++ \"\"\n@@ -0,0 +1 @@\n+a", "second.go", uint16(0), []byte{})
+	// An op of 240 or more writes "\ No newline at end of file" after its line.
+	// Here a removed line gets one, and the hunk goes on to end with an added
+	// line that reads "+++ b/other": counting the marker as a line of the hunk
+	// would leave that line outside it, where it names another file.
+	f.Add("", "mid.go", uint16(3), []byte{242, 1, 10, 1, 0, 0})
 	f.Fuzz(func(t *testing.T, raw, name string, start uint16, ops []byte) {
 		entries := 0
 		for file, lines := range ParseDiff(raw) {

@@ -1,0 +1,21 @@
+README.md
+  s_5717a5ad6e40bf::t_a0379f8263def2 251
+cmd/reviewd/recurrences_test.go
+  s_5717a5ad6e40bf::t_3d221875527526 94-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6606f75e77ad4127a9f461be620c16f1fe7ec4b6",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

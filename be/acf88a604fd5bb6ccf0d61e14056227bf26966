@@ -1,0 +1,33 @@
+README.md
+  s_5717a5ad6e40bf::t_a2e195a829ade7 227,237,242,246
+cmd/reviewd/recurrences.go
+  s_5717a5ad6e40bf::t_478ee0c85674c1 18
+cmd/reviewd/recurrences_test.go
+  s_5717a5ad6e40bf::t_58fc5777ab8910 148-189
+internal/app/recurrences.go
+  s_5717a5ad6e40bf::t_d3215303354a53 29,37-40,75,78
+internal/ledger/findings.go
+  s_5717a5ad6e40bf::t_e25050d6030d54 58-59,65-67,69-71,84-86,139,148
+internal/ledger/findings_test.go
+  s_5717a5ad6e40bf::t_079ccd1bb15195 209-240,275-277,284-288,323,342,346-368
+internal/ledger/ledger.go
+  s_5717a5ad6e40bf::t_87d399e4a08ed6 95-97,111,113,118-133
+internal/review/ledger_findings_test.go
+  s_5717a5ad6e40bf::t_65ed9b09b7d4e8 9,65-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "beacf88a604fd5bb6ccf0d61e14056227bf26966",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

@@ -67,5 +67,6 @@ env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzDefuse$' -fuzzti
 env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzLeaksText$' -fuzztime=10s ./internal/poster
 ```
 
-A failing input is saved under the package's `testdata/fuzz/`; commit it with
-the fix as a regression seed.
+A failing input is saved under the package's `testdata/fuzz/`. Add it with the
+fix as an `f.Add` seed or a test, and build anything token-shaped from pieces at
+run time.

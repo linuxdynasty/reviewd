@@ -286,3 +286,27 @@ func TestRecurrencesShowsAtMostThreeDistinctSampleContractsNewestFirst(t *testin
 		t.Errorf("contracts = %v, want %v", got[0].Contracts, want)
 	}
 }
+
+func TestRecurrencesOrdersByFindingsThenPullRequests(t *testing.T) {
+	l, _ := open(t)
+	f := finding("leak", "x", "close")
+	// Names run against the wanted order, so sorting by name alone fails.
+	record(t, l,
+		withFindings("o/a", 1, "s", day, f),
+		withFindings("o/b", 1, "s", day, f, f),
+		withFindings("o/c", 1, "s", day, f),
+		withFindings("o/c", 2, "s", day, f),
+		withFindings("o/d", 1, "s", day, f, f, f),
+	)
+	got, err := l.Recurrences(context.Background(), RecurrenceQuery{Min: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, r := range got {
+		order = append(order, r.Repo)
+	}
+	if want := []string{"o/d", "o/c", "o/b", "o/a"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
+	}
+}

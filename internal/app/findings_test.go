@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/linuxdynasty/reviewd/internal/ledger"
@@ -40,6 +42,9 @@ func onceWithMuse(t *testing.T, e *env) (reviewed, failed int) {
 	return st.Reviewed, st.Failed
 }
 
+// storedContracts returns the contract of every stored finding. The tests here
+// give each finding of a class and directory the same group, so a group's count
+// beyond its distinct contracts shows up as a repeat.
 func storedContracts(t *testing.T, state string) []string {
 	t.Helper()
 	led, err := ledger.Open(filepath.Join(state, "ledger.db"))
@@ -53,9 +58,7 @@ func storedContracts(t *testing.T, state string) []string {
 	}
 	var out []string
 	for _, g := range groups {
-		for range g.Count {
-			out = append(out, g.Contracts...)
-		}
+		out = append(out, fmt.Sprintf("%d x %s", g.Count, strings.Join(g.Contracts, "+")))
 	}
 	return out
 }
@@ -66,8 +69,8 @@ func TestAReviewsFindingsReachTheLedgerAndARereviewLeavesThem(t *testing.T) {
 	if reviewed, _ := onceWithMuse(t, e); reviewed != 1 {
 		t.Fatalf("reviewed = %d, want 1", reviewed)
 	}
-	if got := storedContracts(t, e.state); len(got) != 1 || got[0] != "first" {
-		t.Fatalf("findings after the first review = %v, want [first]", got)
+	if got := storedContracts(t, e.state); len(got) != 1 || got[0] != "1 x first" {
+		t.Fatalf("findings after the first review = %v, want [1 x first]", got)
 	}
 
 	useFindingEngine(t, e, "second")
@@ -75,7 +78,7 @@ func TestAReviewsFindingsReachTheLedgerAndARereviewLeavesThem(t *testing.T) {
 	if reviewed, _ := onceWithMuse(t, e); reviewed != 1 {
 		t.Fatalf("re-reviewed = %d, want 1", reviewed)
 	}
-	if got := storedContracts(t, e.state); len(got) != 1 || got[0] != "first" {
+	if got := storedContracts(t, e.state); len(got) != 1 || got[0] != "1 x first" {
 		t.Errorf("findings after the re-review = %v, want the first record only", got)
 	}
 }
@@ -98,7 +101,7 @@ func TestAReviewThatCannotBePostedStoresNoFindingsAndTheRetryDoes(t *testing.T) 
 	if reviewed, _ := onceWithMuse(t, e); reviewed != 1 {
 		t.Fatal("the retry did not review")
 	}
-	if got := storedContracts(t, e.state); len(got) != 1 {
+	if got := storedContracts(t, e.state); len(got) != 1 || got[0] != "1 x first" {
 		t.Errorf("findings after the retry = %v, want one", got)
 	}
 }

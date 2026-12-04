@@ -221,7 +221,11 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		rep.NotChecked = append(rep.NotChecked, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}
 	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
-	if len(checked.UnaccountedProof) > 0 {
+	// Retry only when the report has no validated findings and attempts remain:
+	// finding-bearing reports must post their findings immediately, and the
+	// final attempt falls through to post a blocking review naming the missing
+	// proof rather than stranding the head with zero posted reviews.
+	if len(checked.UnaccountedProof) > 0 && len(checked.Inline)+len(checked.BodyOnly) == 0 && !job.FinalAttempt {
 		omitted := strings.Join(checked.UnaccountedProof, ", ")
 		r.log().Warn("engine omitted required proof rows; not posting so poller retries",
 			"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "unaccounted_proof", omitted)

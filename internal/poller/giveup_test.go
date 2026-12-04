@@ -115,3 +115,45 @@ func TestAHeadListedTwiceInOneCycleIsReviewedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestFinalAttemptIsSetOnlyOnTheLastAllowedAttempt(t *testing.T) {
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(7, "aaa")}}}
+	rev := &fakeReviewer{failPR: map[int]error{7: errors.New("boom")}}
+	p := newPoller(lister, newStore(), rev)
+	p.MaxAttempts = 3
+
+	for i := 0; i < 3; i++ {
+		p.PollOnce(context.Background(), repos("o/r"))
+	}
+	if len(rev.jobs) != 3 {
+		t.Fatalf("attempts = %d, want 3", len(rev.jobs))
+	}
+	want := []bool{false, false, true}
+	for i, w := range want {
+		if rev.jobs[i].FinalAttempt != w {
+			t.Errorf("attempt %d FinalAttempt = %v, want %v", i+1, rev.jobs[i].FinalAttempt, w)
+		}
+	}
+
+	// Rate limits do not burn attempts, so FinalAttempt stays false across them.
+	revRL := &fakeReviewer{failPR: map[int]error{7: &github.RateLimitError{RetryAfter: time.Second}}}
+	pRL := newPoller(lister, newStore(), revRL)
+	pRL.MaxAttempts = 2
+	for i := 0; i < 3; i++ {
+		pRL.PollOnce(context.Background(), repos("o/r"))
+	}
+	for i, j := range revRL.jobs {
+		if j.FinalAttempt {
+			t.Errorf("rate-limited attempt %d set FinalAttempt = true, want false", i+1)
+		}
+	}
+
+	// MaxAttempts=1 marks the very first attempt as final.
+	revOne := &fakeReviewer{failPR: map[int]error{7: errors.New("boom")}}
+	pOne := newPoller(lister, newStore(), revOne)
+	pOne.MaxAttempts = 1
+	pOne.PollOnce(context.Background(), repos("o/r"))
+	if len(revOne.jobs) != 1 || !revOne.jobs[0].FinalAttempt {
+		t.Errorf("MaxAttempts=1 jobs = %+v, want 1 job with FinalAttempt=true", revOne.jobs)
+	}
+}

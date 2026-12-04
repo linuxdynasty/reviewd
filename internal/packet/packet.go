@@ -148,7 +148,7 @@ func fetchDiff(ctx context.Context, src Source, repo string, number int, files [
 	var omitted []string
 	for _, f := range files {
 		if f.Patch == "" {
-			omitted = append(omitted, findings.GitQuote(f.Filename))
+			omitted = append(omitted, quotedName(f.Filename))
 			continue
 		}
 		// The author chose the name, and git allows a newline in one.

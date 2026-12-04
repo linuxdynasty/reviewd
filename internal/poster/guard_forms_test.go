@@ -163,6 +163,20 @@ func TestADenseFloodOfEscapesIsCheapToCheck(t *testing.T) {
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("four 1 MB floods took %v", d)
 	}
+
+	// The most work a text can cause: an "x" and two hex digits behind one, two
+	// and three layers of escapes, so every round makes new forms, with and
+	// without the prefix removal. Nine forms of 1 MB are checked, so this has a
+	// limit of its own: it took up to 5s under the race detector on a busy host.
+	worst := strings.Repeat("%7841 %257841 %25257841 ", 41700)
+	if n := len(decodedForms(worst)); n != 9 {
+		t.Fatalf("the worst-case flood makes %d forms, want 9", n)
+	}
+	start = time.Now()
+	LeaksText(worst, []string{splitTok})
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the 1 MB flood of nested x and hex pairs took %v", d)
+	}
 }
 
 func TestPercentDecodeOnlyDecodesTwoHexDigits(t *testing.T) {

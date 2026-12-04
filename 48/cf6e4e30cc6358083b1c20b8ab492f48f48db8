@@ -1,0 +1,21 @@
+internal/findings/fuzz_test.go
+  s_5717a5ad6e40bf::t_397500f50ef710 1-195
+internal/poster/fuzz_test.go
+  s_5717a5ad6e40bf::t_2cd6c35f9d4373 1-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "48cf6e4e30cc6358083b1c20b8ab492f48f48db8",
+  "prompts": {},
+  "sessions": {
+    "s_5717a5ad6e40bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86fe2c96-1ba4-495d-9d69-a8c9544df123",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Allen Sanabria <asanabria6910@gmail.com>"
+    }
+  }
+}

@@ -35,13 +35,12 @@ jobs:
         run: scripts/check-depguard_test.sh
       - name: Test with race detector
         run: go test -race -timeout 120s ./...
-      # go test fuzzes one target of one package at a time.
+      # go test passes when -fuzz matches nothing. The script holds the targets
+      # and fails on a missing one; its test shows that it does.
       - name: Fuzz untrusted-input handling
         run: |
-          go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseAll$' -fuzztime=10s ./internal/findings
-          go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseDiff$' -fuzztime=10s ./internal/findings
-          go test -race -timeout 120s -run '^$' -fuzz '^FuzzDefuse$' -fuzztime=10s ./internal/poster
-          go test -race -timeout 120s -run '^$' -fuzz '^FuzzLeaksText$' -fuzztime=10s ./internal/poster
+          scripts/run-fuzz_test.sh
+          scripts/run-fuzz.sh
       # go test saves a failing fuzz input under testdata/fuzz, which is lost
       # with the runner. Print it, so the failure can be reproduced.
       - name: Print failing fuzz inputs

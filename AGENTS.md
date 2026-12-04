@@ -59,15 +59,13 @@ git diff --check
 ```
 
 CI also fuzzes the code that handles untrusted input, one target at a time. Run
-these when you change report or diff parsing, redaction, or the leak guard:
+this when you change report or diff parsing, redaction, or the leak guard:
 
 ```sh
-env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseAll$' -fuzztime=10s ./internal/findings
-env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzParseDiff$' -fuzztime=10s ./internal/findings
-env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzDefuse$' -fuzztime=10s ./internal/poster
-env -u GOROOT go test -race -timeout 120s -run '^$' -fuzz '^FuzzLeaksText$' -fuzztime=10s ./internal/poster
+env -u GOROOT scripts/run-fuzz.sh        # each target for 10s; a missing one fails
+env -u GOROOT scripts/run-fuzz_test.sh   # when the fuzz script changes
 ```
 
-A failing input is saved under the package's `testdata/fuzz/`. Add it with the
+A new fuzz target needs its line in both scripts. A failing input is saved under the package's `testdata/fuzz/`. Add it with the
 fix as an `f.Add` seed or a test, and build anything token-shaped from pieces at
 run time.

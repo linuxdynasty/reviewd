@@ -49,6 +49,9 @@ type Job struct {
 	// Recorded is true when the ledger already has a row for this head, which
 	// only a re-review of a reviewed head can see.
 	Recorded bool
+	// FinalAttempt is true when a failure on this attempt would reach
+	// Poller.MaxAttempts and stop retries for this head.
+	FinalAttempt bool
 }
 
 // Result is what a successful review reports back.
@@ -368,7 +371,15 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	if ar != nil {
 		sink = ar
 	}
-	job := Job{Repo: r.FullName, PR: pr, Repush: repush, Engine: r.Engine, Model: r.Model, Recorded: done}
+	job := Job{
+		Repo:         r.FullName,
+		PR:           pr,
+		Repush:       repush,
+		Engine:       r.Engine,
+		Model:        r.Model,
+		Recorded:     done,
+		FinalAttempt: p.failureCount(key)+1 >= p.maxAttempts(),
+	}
 	wg.Add(1)
 	go func() {
 		// Clear in-flight state and release the slot only after review (and its

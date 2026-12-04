@@ -26,5 +26,6 @@
   "daemon/80-findings.md|p0": 3,
   "daemon/80-findings.md|p1": 3,
   "daemon/80-findings.md|p2": 3,
-  "daemon/80-findings.md|p3": 3
+  "daemon/80-findings.md|p3": 3,
+  "daemon/90-output.md|must": 1
 }

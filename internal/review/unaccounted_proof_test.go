@@ -15,7 +15,11 @@ import (
 )
 
 func reportWithProof(proof string) []byte {
-	return []byte(`{"verdict":"Reviewed.","proof_tier":"unit","summary":["scope clean"],"proof":[` + proof + `],"not_checked":[],"findings":[]}`)
+	return reportWithProofAndFindings(proof, "")
+}
+
+func reportWithProofAndFindings(proof, findings string) []byte {
+	return []byte(`{"verdict":"Reviewed.","proof_tier":"unit","summary":["scope clean"],"proof":[` + proof + `],"not_checked":[],"findings":[` + findings + `]}`)
 }
 
 type staticLister struct {
@@ -203,5 +207,137 @@ func TestDocOnlyChangeWithEmptyProofPostsCleanReview(t *testing.T) {
 	}
 	if body := gh.reviews[0].Body; !strings.Contains(body, "reviewd:verdict=clean") || !strings.Contains(body, "missing_proof=0") {
 		t.Errorf("review body missing clean verdict marker:\n%s", body)
+	}
+}
+
+func TestFindingBearingReportWithOmittedProofPostsImmediately(t *testing.T) {
+	eng := &recordingEngine{out: reportWithProofAndFindings("", goodFinding)}
+	r, gh, _ := setup(t, eng)
+
+	res, err := r.Review(context.Background(), job)
+	if err != nil {
+		t.Fatalf("Review() error = %v, want immediate blocking post preserving validated findings", err)
+	}
+	if res.P1 != 1 || !res.Blocking || res.MissingProof != 1 {
+		t.Errorf("result = %+v, want P1=1 Blocking=true MissingProof=1", res)
+	}
+	if len(gh.reviews) != 1 || gh.reactions != 0 {
+		t.Fatalf("posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
+	}
+	if len(gh.reviews[0].Comments) != 1 {
+		t.Errorf("inline comments = %d, want 1 validated P1 finding preserved", len(gh.reviews[0].Comments))
+	}
+	body := gh.reviews[0].Body
+	for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("review body missing %q:\n%s", want, body)
+		}
+	}
+
+	// A body-only finding (P3) with omitted proof also posts immediately rather than discarding the finding.
+	p3Finding := strings.Replace(goodFinding, `"severity":"P1"`, `"severity":"P3"`, 1)
+	engBody := &recordingEngine{out: reportWithProofAndFindings("", p3Finding)}
+	rBody, ghBody, _ := setup(t, engBody)
+	resBody, err := rBody.Review(context.Background(), job)
+	if err != nil {
+		t.Fatalf("Review() with body-only finding error = %v, want immediate blocking post", err)
+	}
+	if !resBody.Blocking || resBody.MissingProof != 1 || len(ghBody.reviews) != 1 {
+		t.Errorf("body-only result = %+v, reviews = %d; want Blocking=true MissingProof=1 and 1 posted review", resBody, len(ghBody.reviews))
+	}
+}
+
+func TestZeroFindingOmittedProofPostsBlockingReviewOnFinalAttempt(t *testing.T) {
+	eng := &recordingEngine{out: reportWithProof("")}
+	r, gh, _ := setup(t, eng)
+
+	finalJob := job
+	finalJob.FinalAttempt = true
+	res, err := r.Review(context.Background(), finalJob)
+	if err != nil {
+		t.Fatalf("Review() on FinalAttempt error = %v, want blocking review naming missing proof", err)
+	}
+	if !res.Blocking || res.MissingProof != 1 {
+		t.Errorf("result = %+v, want Blocking=true MissingProof=1", res)
+	}
+	if len(gh.reviews) != 1 || gh.reactions != 0 {
+		t.Fatalf("posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
+	}
+	body := gh.reviews[0].Body
+	for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("review body missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestPollerExhaustionPostsBlockingReviewWhenEngineAlwaysOmitsProof(t *testing.T) {
+	eng := &recordingEngine{out: reportWithProof("")}
+	r, gh, _ := setup(t, eng)
+	r.Log = slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+
+	store, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger.Open() error = %v", err)
+	}
+	defer store.Close()
+
+	p := &poller.Poller{
+		Lister:      staticLister{prs: []github.PullRequest{job.PR}},
+		Store:       store,
+		Reviewer:    r,
+		BypassGate:  true,
+		MaxAttempts: 3,
+		Log:         slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+	}
+	repos := []targets.Resolved{{FullName: job.Repo, Engine: job.Engine, Model: job.Model}}
+
+	// Attempts 1 and 2 retry without posting or recording.
+	for attempt := 1; attempt <= 2; attempt++ {
+		st := p.PollOnce(context.Background(), repos)
+		if st.Failed != 1 || st.Reviewed != 0 {
+			t.Fatalf("poll %d stats = %+v, want Failed=1 Reviewed=0", attempt, st)
+		}
+		if len(gh.reviews) != 0 {
+			t.Fatalf("poll %d posted %d reviews, want 0", attempt, len(gh.reviews))
+		}
+		recorded, err := store.Reviewed(context.Background(), job.Repo, job.PR.Number, job.PR.HeadSHA)
+		if err != nil {
+			t.Fatalf("poll %d store.Reviewed() error = %v", attempt, err)
+		}
+		if recorded {
+			t.Fatalf("poll %d recorded head before final attempt", attempt)
+		}
+	}
+
+	// Attempt 3 (FinalAttempt=true) posts a blocking review naming the omitted proof and records the ledger row.
+	st := p.PollOnce(context.Background(), repos)
+	if st.Failed != 0 || st.Reviewed != 1 {
+		t.Fatalf("poll 3 stats = %+v, want Failed=0 Reviewed=1", st)
+	}
+	if len(gh.reviews) != 1 || gh.reactions != 0 {
+		t.Fatalf("poll 3 posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
+	}
+	body := gh.reviews[0].Body
+	for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("poll 3 review body missing %q:\n%s", want, body)
+		}
+	}
+	recorded, err := store.Reviewed(context.Background(), job.Repo, job.PR.Number, job.PR.HeadSHA)
+	if err != nil {
+		t.Fatalf("poll 3 store.Reviewed() error = %v", err)
+	}
+	if !recorded {
+		t.Fatal("poll 3 did not record the posted blocking review in the ledger")
+	}
+
+	// Poll 4 skips the already-reviewed head without dispatching again.
+	st = p.PollOnce(context.Background(), repos)
+	if st.AlreadyReviewed != 1 || st.Dispatched != 0 || st.GivenUp != 0 {
+		t.Fatalf("poll 4 stats = %+v, want AlreadyReviewed=1 Dispatched=0 GivenUp=0", st)
+	}
+	if len(gh.reviews) != 1 {
+		t.Fatalf("poll 4 posted %d total reviews, want 1", len(gh.reviews))
 	}
 }

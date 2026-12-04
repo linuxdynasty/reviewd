@@ -54,6 +54,7 @@ env -u GOROOT gofmt -l .   # must print nothing
 env -u GOROOT golangci-lint run   # the version pinned in .github/workflows/ci.yml
 scripts/check-line-cap.sh         # fails a file of 500 lines or more
 scripts/check-line-cap_test.sh    # when the line cap script changes
+scripts/check-depguard_test.sh    # when .golangci.yml changes
 git diff --check
 ```
 

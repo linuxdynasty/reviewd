@@ -29,6 +29,10 @@ jobs:
         with:
           # Run the same version locally; .golangci.yml holds the rules.
           version: v2.15.0
+      # A clean tree lints green even if a rule no longer fires. The action
+      # above leaves golangci-lint on PATH.
+      - name: Check that the package boundary rules fire
+        run: scripts/check-depguard_test.sh
       - name: Test with race detector
         run: go test -race -timeout 120s ./...
       # go test fuzzes one target of one package at a time.

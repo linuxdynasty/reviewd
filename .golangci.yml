@@ -9,6 +9,8 @@ linters:
   settings:
     depguard:
       # Package boundaries from AGENTS.md. depguard checks direct imports only.
+      # scripts/check-depguard_test.sh plants every denied import; add new ones
+      # there too.
       rules:
         # The engine runs untrusted work and holds no GitHub credential, so it
         # must not import any package that holds or resolves a token.

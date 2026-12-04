@@ -1,0 +1,43 @@
+# golangci-lint configuration. CI pins the version in .github/workflows/ci.yml;
+# run the same one locally.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+  settings:
+    depguard:
+      # Package boundaries from AGENTS.md. depguard checks direct imports only.
+      rules:
+        # The engine runs untrusted work and holds no GitHub credential, so it
+        # must not import any package that holds or resolves a token.
+        engine-holds-no-token:
+          files:
+            - "**/internal/engine/**"
+          deny:
+            - pkg: github.com/linuxdynasty/reviewd/internal/github
+              desc: the engine holds no GitHub token or client
+            - pkg: github.com/linuxdynasty/reviewd/internal/app
+              desc: it resolves the GitHub token and App private key
+            - pkg: github.com/linuxdynasty/reviewd/internal/workspace
+              desc: it authenticates git fetches with the token
+        # Findings are validated against a findings.Source, never against the
+        # host filesystem or a subprocess.
+        findings-is-pure:
+          files:
+            - "**/internal/findings/**"
+          deny:
+            - pkg: os$
+              desc: read files through findings.Source
+            - pkg: os/exec
+              desc: findings starts no processes
+  exclusions:
+    # Unchecked errors from Close and the fmt print functions are conventional.
+    presets:
+      - std-error-handling
+
+issues:
+  # Report everything; the defaults hide repeats.
+  max-issues-per-linter: 0
+  max-same-issues: 0

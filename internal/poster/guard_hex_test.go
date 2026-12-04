@@ -26,6 +26,9 @@ func TestUndoingHexPrefixesKeepsTheSecretsOwnX(t *testing.T) {
 		"hex entities escaped twice":     write(secret, "&amp;#x%x;"),
 		"a fragment as json escapes":     write(secret[4:16], `\u%04x`),
 		"a fragment as decimal entities": write(secret[4:16], "&#%d;"),
+		// A hex prefix that, once removed, leaves an escape to undo.
+		"escapes behind a hex prefix":           write(secret, `\ux00%02x`),
+		"a fragment as escapes behind a prefix": write(secret[4:16], `\ux00%02x`),
 	} {
 		if !LeaksText("before "+text+" after", []string{secret}) {
 			t.Errorf("%s: the secret was not found", name)

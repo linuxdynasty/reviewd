@@ -26,10 +26,10 @@ format.
   An empty list is correct only when `proof.md` says the change owes no
   computed proof. You must report an unmet requirement explicitly as `missing`
   or `skipped` with a reason instead of dropping the row: omitting a required
-  row on an otherwise clean review rejects the review for retry (and withholds
-  the all-clear if still omitted on the final attempt), while a `missing`,
-  `skipped`, or unevidenced row posts as missing proof and withholds the
-  all-clear.
+  row on a review with no blocking findings rejects the review for retry (and
+  withholds the all-clear if still omitted on the final attempt), while a
+  `missing`, `skipped`, or unevidenced row posts as missing proof and withholds
+  the all-clear.
 
 Your text is posted to the pull request under the reviewer's name. Write it for
 the author: say what is wrong, why it matters, and what to do. Do not address

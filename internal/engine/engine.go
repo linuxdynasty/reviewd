@@ -53,8 +53,9 @@ type Request struct {
 	// with the other reviews. It does not bound other toolchains.
 	MaxProcs int
 	// ProofIDs are the proof requirement ids this change owes, including
-	// custom ones. Only the echo engine reads them; engines that run a model
-	// learn the ids from the packet's proof.md.
+	// custom ones. Model engines constrain the report JSON schema's proof
+	// requirement enum and description to these ids; echo emits one missing row
+	// per id.
 	ProofIDs []string
 }
 
@@ -206,7 +207,11 @@ func (m Muse) Review(ctx context.Context, req Request) ([]byte, error) {
 	if err := os.WriteFile(promptFile, []byte(req.Prompt), 0o600); err != nil {
 		return nil, fmt.Errorf("engine: %w", err)
 	}
-	if err := os.WriteFile(schemaFile, reportSchema, 0o600); err != nil {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(schemaFile, schema, 0o600); err != nil {
 		return nil, fmt.Errorf("engine: %w", err)
 	}
 

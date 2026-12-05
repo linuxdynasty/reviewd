@@ -242,11 +242,16 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	// a long list of its own must not push them out of the review.
 	rep.NotChecked = append(notes, rep.NotChecked...)
 	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
-	// Retry only when the report has no validated findings and attempts remain:
-	// finding-bearing reports must post their findings immediately, and the
-	// final attempt falls through to post a blocking review naming the missing
-	// proof rather than stranding the head with zero posted reviews.
-	if len(checked.UnaccountedProof) > 0 && len(checked.Inline)+len(checked.BodyOnly) == 0 && !job.FinalAttempt {
+	// Retry when the engine omitted a required proof row, the report has no
+	// blocking findings (no P0/P1 and no rejected blocking findings), and
+	// attempts remain. Reports with P0/P1 or rejected blocking findings post
+	// immediately so real defects are never delayed; reports with only P2/P3 or
+	// zero findings retry instead of posting a false verdict=blocking purely
+	// from a formatting omission. Exhausted final attempts fall through to post
+	// a blocking review naming the omitted proof rather than stranding the head
+	// with zero posted reviews.
+	counts := checked.Counts()
+	if len(checked.UnaccountedProof) > 0 && counts.P0+counts.P1 == 0 && checked.RejectedBlocking() == 0 && !job.FinalAttempt {
 		omitted := strings.Join(checked.UnaccountedProof, ", ")
 		r.log().Warn("engine omitted required proof rows; not posting so poller retries",
 			"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "unaccounted_proof", omitted)

@@ -16,15 +16,13 @@ type OpenCode struct {
 	Bin string
 }
 
-// schemaNote introduces the report schema in the prompt, because opencode has
-// no flag that takes one.
-const schemaNote = "\n\n# Report schema\n\nYour final message is one JSON object matching this JSON Schema exactly, with " +
-	"no other field names, no code fence and no other text. In `proof`, the id from " +
-	"`packet/proof.md` goes in `requirement`.\n\n"
-
 // Review runs `opencode run --standalone --format json` against req.Workspace
 // and extracts the assistant report from its JSON stream.
 func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
 	tmp, err := os.MkdirTemp("", "reviewd-opencode-")
 	if err != nil {
 		return nil, fmt.Errorf("engine: %w", err)
@@ -68,7 +66,7 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
-		stdin:       strings.NewReader(req.Prompt + schemaNote + string(reportSchema)),
+		stdin:       strings.NewReader(req.Prompt + schemaNote + string(schema)),
 		envPrefixes: prefixes,
 		extraEnv:    append(limitEnv(req), "OPENCODE_CONFIG="+cfgFile),
 		stdout:      newEventFilter(),

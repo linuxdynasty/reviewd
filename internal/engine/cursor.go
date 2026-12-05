@@ -15,6 +15,10 @@ type Cursor struct {
 // Review runs `cursor-agent --print --mode plan --sandbox enabled` against
 // req.Workspace and extracts the JSON report from its output envelope.
 func (c Cursor) Review(ctx context.Context, req Request) ([]byte, error) {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		"--print",
 		"--mode", "plan",
@@ -38,7 +42,7 @@ func (c Cursor) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
-		stdin:       strings.NewReader(req.Prompt),
+		stdin:       strings.NewReader(req.Prompt + schemaNote + string(schema)),
 		envPrefixes: []string{"CURSOR_"},
 		extraEnv:    limitEnv(req),
 	})

@@ -15,6 +15,10 @@ type Pi struct {
 // Review runs `pi -p --no-session` against req.Workspace with write tools
 // omitted and returns its stdout report.
 func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
 	tools := "read,grep,find,ls"
 	if req.RunChecks {
 		tools = "read,grep,find,ls,bash"
@@ -46,7 +50,7 @@ func (p Pi) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin:         bin,
 		args:        args,
 		dir:         req.Workspace,
-		stdin:       strings.NewReader(req.Prompt),
+		stdin:       strings.NewReader(req.Prompt + schemaNote + string(schema)),
 		envPrefixes: prefixes,
 		extraEnv:    limitEnv(req),
 	})

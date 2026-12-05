@@ -38,5 +38,5 @@
   "daemon/10-learn-the-repo.md#Learn the repository before judging the change": 206,
   "daemon/20-packet.md#Bind the packet": 306,
   "daemon/80-findings.md#Findings: evidence or nothing": 359,
-  "daemon/90-output.md#Output": 302
+  "daemon/90-output.md#Output": 304
 }

@@ -210,7 +210,7 @@ func TestDocOnlyChangeWithEmptyProofPostsCleanReview(t *testing.T) {
 	}
 }
 
-func TestFindingBearingReportWithOmittedProofPostsImmediately(t *testing.T) {
+func TestBlockingReportWithOmittedProofPostsImmediately(t *testing.T) {
 	eng := &recordingEngine{out: reportWithProofAndFindings("", goodFinding)}
 	r, gh, _ := setup(t, eng)
 
@@ -234,16 +234,89 @@ func TestFindingBearingReportWithOmittedProofPostsImmediately(t *testing.T) {
 		}
 	}
 
-	// A body-only finding (P3) with omitted proof also posts immediately rather than discarding the finding.
-	p3Finding := strings.Replace(goodFinding, `"severity":"P1"`, `"severity":"P3"`, 1)
-	engBody := &recordingEngine{out: reportWithProofAndFindings("", p3Finding)}
-	rBody, ghBody, _ := setup(t, engBody)
-	resBody, err := rBody.Review(context.Background(), job)
-	if err != nil {
-		t.Fatalf("Review() with body-only finding error = %v, want immediate blocking post", err)
+	// P0, body-only P1 (outside diff), and rejected P1 findings also post immediately.
+	p0Finding := strings.Replace(goodFinding, `"severity":"P1"`, `"severity":"P0"`, 1)
+	p1BodyOnly := `{"severity":"P1","confidence":"high","class":"false-green-proof","title":"Outside diff",` +
+		`"file":"a.go","line":1,"quote":"package a","contract":"must assert","verification":"read a.go","fix":"fix"}`
+	p1Rejected := strings.Replace(goodFinding, `"quote":"var added = 2"`, `"quote":"does not exist"`, 1)
+	cases := []struct {
+		name            string
+		finding         string
+		wantP0, wantP1  int
+		wantRejectedBlk int
+	}{
+		{"p0", p0Finding, 1, 0, 0},
+		{"p1_body_only", p1BodyOnly, 0, 1, 0},
+		{"p1_rejected", p1Rejected, 0, 0, 1},
 	}
-	if !resBody.Blocking || resBody.MissingProof != 1 || len(ghBody.reviews) != 1 {
-		t.Errorf("body-only result = %+v, reviews = %d; want Blocking=true MissingProof=1 and 1 posted review", resBody, len(ghBody.reviews))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engCase := &recordingEngine{out: reportWithProofAndFindings("", tc.finding)}
+			rCase, ghCase, _ := setup(t, engCase)
+			resCase, err := rCase.Review(context.Background(), job)
+			if err != nil {
+				t.Fatalf("Review() error = %v, want immediate blocking post", err)
+			}
+			if resCase.P0 != tc.wantP0 || resCase.P1 != tc.wantP1 || resCase.RejectedBlocking != tc.wantRejectedBlk || !resCase.Blocking || resCase.MissingProof != 1 {
+				t.Errorf("result = %+v, want P0=%d P1=%d RejectedBlocking=%d Blocking=true MissingProof=1",
+					resCase, tc.wantP0, tc.wantP1, tc.wantRejectedBlk)
+			}
+			if len(ghCase.reviews) != 1 || ghCase.reactions != 0 {
+				t.Errorf("posted %d reviews and %d reactions, want 1 and 0", len(ghCase.reviews), ghCase.reactions)
+			}
+		})
+	}
+}
+
+func TestNonBlockingFindingsWithOmittedProofRetryUntilFinalAttempt(t *testing.T) {
+	p2Finding := strings.Replace(goodFinding, `"severity":"P1"`, `"severity":"P2"`, 1)
+	p3Finding := strings.Replace(goodFinding, `"severity":"P1"`, `"severity":"P3"`, 1)
+	cases := []struct {
+		name               string
+		findings           string
+		wantP2, wantInline int
+	}{
+		{"p2_only", p2Finding, 1, 1},
+		{"p3_only", p3Finding, 0, 0},
+		{"p2_and_p3", p2Finding + "," + strings.Replace(p3Finding, `"title":"Asserts nothing"`, `"title":"Nit"`, 1), 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := &recordingEngine{out: reportWithProofAndFindings("", tc.findings)}
+			r, gh, _ := setup(t, eng)
+			r.Log = slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+
+			if _, err := r.Review(context.Background(), job); err == nil {
+				t.Fatal("Review() succeeded on non-final attempt with omitted proof and no blocking findings; want retry error")
+			} else if !strings.Contains(err.Error(), "focused-tests") {
+				t.Errorf("error = %v, want omitted requirement id \"focused-tests\"", err)
+			}
+			if len(gh.reviews) != 0 || gh.reactions != 0 {
+				t.Fatalf("non-final attempt posted %d reviews and %d reactions, want 0", len(gh.reviews), gh.reactions)
+			}
+
+			finalJob := job
+			finalJob.FinalAttempt = true
+			res, err := r.Review(context.Background(), finalJob)
+			if err != nil {
+				t.Fatalf("Review() on FinalAttempt error = %v, want blocking review naming missing proof", err)
+			}
+			if !res.Blocking || res.MissingProof != 1 || res.P0 != 0 || res.P1 != 0 || res.P2 != tc.wantP2 {
+				t.Errorf("FinalAttempt result = %+v, want Blocking=true MissingProof=1 P0=0 P1=0 P2=%d", res, tc.wantP2)
+			}
+			if len(gh.reviews) != 1 || gh.reactions != 0 {
+				t.Fatalf("FinalAttempt posted %d reviews and %d reactions, want 1 and 0", len(gh.reviews), gh.reactions)
+			}
+			if len(gh.reviews[0].Comments) != tc.wantInline {
+				t.Errorf("FinalAttempt inline comments = %d, want %d", len(gh.reviews[0].Comments), tc.wantInline)
+			}
+			body := gh.reviews[0].Body
+			for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("FinalAttempt review body missing %q:\n%s", want, body)
+				}
+			}
+		})
 	}
 }
 

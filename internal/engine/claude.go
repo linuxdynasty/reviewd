@@ -16,6 +16,10 @@ type Claude struct {
 // Review runs `claude --print` against req.Workspace and unwraps its
 // structured JSON report.
 func (c Claude) Review(ctx context.Context, req Request) ([]byte, error) {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
 	effort := req.Effort
 	if effort == "" {
 		effort = "high"
@@ -26,7 +30,7 @@ func (c Claude) Review(ctx context.Context, req Request) ([]byte, error) {
 		"--no-session-persistence",
 		"--permission-mode", "plan",
 		"--effort", effort,
-		"--json-schema", strings.TrimSpace(string(reportSchema)),
+		"--json-schema", strings.TrimSpace(string(schema)),
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)

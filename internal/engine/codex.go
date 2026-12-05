@@ -25,7 +25,11 @@ func (c Codex) Review(ctx context.Context, req Request) ([]byte, error) {
 	defer os.RemoveAll(tmp)
 	schemaFile := filepath.Join(tmp, "report.schema.json")
 	outFile := filepath.Join(tmp, "last-message.json")
-	if err := os.WriteFile(schemaFile, reportSchema, 0o600); err != nil {
+	schema, err := schemaForProofIDs(req.ProofIDs)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(schemaFile, schema, 0o600); err != nil {
 		return nil, fmt.Errorf("engine: %w", err)
 	}
 

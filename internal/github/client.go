@@ -41,6 +41,8 @@ type PullRequest struct {
 	Draft             bool
 	HeadSHA           string
 	BaseRef           string
+	BaseSHA           string
+	DefaultBranch     string
 	Author            string
 	AuthorAssociation string
 }
@@ -188,7 +190,11 @@ type openPRJSON struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 	Base struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo *struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
 	} `json:"base"`
 	User struct {
 		Login string `json:"login"`
@@ -199,9 +205,14 @@ type openPRJSON struct {
 func mapOpenPRs(raw []openPRJSON) []PullRequest {
 	prs := make([]PullRequest, len(raw))
 	for i, p := range raw {
+		defaultBranch := ""
+		if p.Base.Repo != nil {
+			defaultBranch = p.Base.Repo.DefaultBranch
+		}
 		prs[i] = PullRequest{
 			Number: p.Number, Title: p.Title, Draft: p.Draft,
-			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, Author: p.User.Login,
+			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, BaseSHA: p.Base.SHA,
+			DefaultBranch: defaultBranch, Author: p.User.Login,
 			AuthorAssociation: p.AuthorAssociation,
 		}
 	}

@@ -18,7 +18,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,"state":"closed","merged":true,
 			"changed_files":3,"additions":40,"deletions":5,
-			"head":{"sha":"headsha","ref":"feature","repo":{"id":9,"full_name":"O/R"}},"base":{"sha":"basesha","ref":"main","repo":{"id":9,"full_name":"o/r"}},
+			"head":{"sha":"headsha","ref":"feature","repo":{"id":9,"full_name":"O/R"}},"base":{"sha":"basesha","ref":"main","repo":{"id":9,"full_name":"o/r","default_branch":"main"}},
 			"user":{"login":"someone"}}`)
 	}))
 	got, err := c.GetPull(context.Background(), "o/r", 7)
@@ -26,9 +26,8 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		t.Fatalf("GetPull() error = %v", err)
 	}
 	want := PullDetail{
-		PullRequest:  PullRequest{Number: 7, Title: "feat: x", HeadSHA: "headsha", BaseRef: "main", Author: "someone"},
+		PullRequest:  PullRequest{Number: 7, Title: "feat: x", HeadSHA: "headsha", BaseRef: "main", BaseSHA: "basesha", DefaultBranch: "main", Author: "someone"},
 		Body:         "Claims byte-identical output.",
-		BaseSHA:      "basesha",
 		ChangedFiles: 3, Additions: 40, Deletions: 5,
 		State: "closed", Merged: true,
 	}

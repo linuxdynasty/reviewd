@@ -177,4 +177,9 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 			delete(p.memApprovedHeads, k)
 		}
 	}
+	for k := range p.proofCache {
+		if !seen[k] && !p.isInFlightLocked(k) {
+			delete(p.proofCache, k)
+		}
+	}
 }

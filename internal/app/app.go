@@ -210,7 +210,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		triggers = led
 	}
 	a.poller = &poller.Poller{
-		Lister: lister, Checks: client, Workflows: client, Comments: client,
+		Lister: lister, Checks: client, Files: client, RepoProof: client, Workflows: client, Comments: client,
 		Triggers: triggers, Statuses: statuses, Store: store, Reviewer: reviewer,
 		BypassGate:           o.DryRun != nil || o.Rereview || o.OnlyPR > 0,
 		Rereview:             o.Rereview,

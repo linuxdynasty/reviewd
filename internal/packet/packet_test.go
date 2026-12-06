@@ -43,9 +43,8 @@ func (f *fakeSource) ListReviewComments(context.Context, string, int) ([]github.
 func baseSource() *fakeSource {
 	return &fakeSource{
 		pull: github.PullDetail{
-			PullRequest:  github.PullRequest{Number: 7, Title: "feat: speed up lookups", HeadSHA: "headsha", BaseRef: "main", Author: "someone"},
+			PullRequest:  github.PullRequest{Number: 7, Title: "feat: speed up lookups", HeadSHA: "headsha", BaseRef: "main", BaseSHA: "basesha", Author: "someone"},
 			Body:         "This change is byte-identical for existing callers.",
-			BaseSHA:      "basesha",
 			ChangedFiles: 2, Additions: 30, Deletions: 4,
 		},
 		diff:  "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n a\n+b\n",

@@ -189,7 +189,7 @@ func (p *Poller) deferForExternalGate(ctx context.Context, r targets.Resolved, p
 	}
 
 	if r.ExternalPRTrigger == config.ExternalPRTriggerCIOrComment && p.Checks != nil {
-		deferred, completedNonIgnored := p.checkRunsForGate(ctx, r.FullName, pr, key, c)
+		deferred, completedNonIgnored := p.checkRunsForGate(ctx, r, pr, key, c)
 		if deferred {
 			return true, false
 		}

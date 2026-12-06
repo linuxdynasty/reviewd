@@ -127,8 +127,8 @@ func TestListOpenPRsMapsFields(t *testing.T) {
 		if r.URL.Path != "/repos/eshu-hq/eshu/pulls" || r.URL.Query().Get("state") != "open" {
 			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `[{"number":8916,"title":"feat: x","draft":false,"head":{"sha":"abc123"},"base":{"ref":"main"},"user":{"login":"someone"}},
-		                 {"number":8917,"title":"wip","draft":true,"head":{"sha":"def456"},"base":{"ref":"main"},"user":{"login":"other"}}]`)
+		fmt.Fprint(w, `[{"number":8916,"title":"feat: x","draft":false,"head":{"sha":"abc123"},"base":{"ref":"main","sha":"base111","repo":{"default_branch":"main"}},"user":{"login":"someone"}},
+		                 {"number":8917,"title":"wip","draft":true,"head":{"sha":"def456"},"base":{"ref":"release","sha":"base222","repo":{"default_branch":"main"}},"user":{"login":"other"}}]`)
 	}))
 	prs, err := c.ListOpenPRs(context.Background(), "eshu-hq/eshu")
 	if err != nil {
@@ -137,12 +137,12 @@ func TestListOpenPRsMapsFields(t *testing.T) {
 	if len(prs) != 2 {
 		t.Fatalf("len = %d, want 2", len(prs))
 	}
-	want := PullRequest{Number: 8916, Title: "feat: x", HeadSHA: "abc123", BaseRef: "main", Author: "someone"}
+	want := PullRequest{Number: 8916, Title: "feat: x", HeadSHA: "abc123", BaseRef: "main", BaseSHA: "base111", DefaultBranch: "main", Author: "someone"}
 	if prs[0] != want {
 		t.Errorf("prs[0] = %+v, want %+v", prs[0], want)
 	}
-	if !prs[1].Draft {
-		t.Error("draft flag not mapped")
+	if !prs[1].Draft || prs[1].BaseSHA != "base222" || prs[1].DefaultBranch != "main" {
+		t.Errorf("prs[1] = %+v, want draft with BaseSHA and DefaultBranch", prs[1])
 	}
 }
 

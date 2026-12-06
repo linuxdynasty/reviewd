@@ -6,7 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/linuxdynasty/reviewd/internal/config"
 	"github.com/linuxdynasty/reviewd/internal/github"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
+	"github.com/linuxdynasty/reviewd/internal/targets"
 )
 
 // CheckLister lists the CI check runs of a commit. *github.Client implements it.
@@ -30,19 +33,26 @@ func (p *Poller) checkWaitTimeout() time.Duration {
 
 // deferForPendingChecks reports whether a review should wait for active CI
 // checks on pr.HeadSHA to complete. Repos with zero check runs proceed at once.
-func (p *Poller) deferForPendingChecks(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle) bool {
-	deferred, _ := p.inspectCheckRuns(ctx, repo, pr, key, c, true)
+func (p *Poller) deferForPendingChecks(ctx context.Context, r targets.Resolved, pr github.PullRequest, key string, c *cycle) bool {
+	scope := r.WaitForChecksScope
+	if scope == "" {
+		scope = config.WaitForChecksScopeAll
+	}
+	deferred, _ := p.inspectCheckRuns(ctx, r, pr, key, c, true, scope)
 	return deferred
 }
 
 // checkRunsForGate checks CI runs for an external PR in ci_or_comment mode.
 // Unlike deferForPendingChecks, when CI is pending with zero completed
-// non-ignored runs it does not bypass the gate on timeout.
-func (p *Poller) checkRunsForGate(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle) (deferred bool, completedNonIgnored int) {
-	return p.inspectCheckRuns(ctx, repo, pr, key, c, false)
+// non-ignored runs it does not bypass the gate on timeout, and it always uses
+// the "all" wait scope so untrusted external PRs cannot bypass the gate via
+// zero-proof or docs-only scoping.
+func (p *Poller) checkRunsForGate(ctx context.Context, r targets.Resolved, pr github.PullRequest, key string, c *cycle) (deferred bool, completedNonIgnored int) {
+	return p.inspectCheckRuns(ctx, r, pr, key, c, false, config.WaitForChecksScopeAll)
 }
 
-func (p *Poller) inspectCheckRuns(ctx context.Context, repo string, pr github.PullRequest, key string, c *cycle, allowTimeoutBypass bool) (deferred bool, completedNonIgnored int) {
+func (p *Poller) inspectCheckRuns(ctx context.Context, r targets.Resolved, pr github.PullRequest, key string, c *cycle, allowTimeoutBypass bool, scope string) (deferred bool, completedNonIgnored int) {
+	repo := r.FullName
 	runs, err := p.Checks.ListCheckRuns(ctx, repo, pr.HeadSHA)
 	if err != nil {
 		p.log().Warn("list check runs failed; deferring review to next cycle",
@@ -51,8 +61,7 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, repo string, pr github.Pu
 		c.update(func(s *Stats) { s.WaitingForChecks++ })
 		return true, 0
 	}
-	pending := 0
-	pendingNames := make([]string, 0, 5)
+	var pendingRuns []github.CheckRun
 	for _, run := range runs {
 		if p.isIgnoredCheck(run.Name) {
 			continue
@@ -61,14 +70,55 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, repo string, pr github.Pu
 			completedNonIgnored++
 			continue
 		}
-		pending++
+		pendingRuns = append(pendingRuns, run)
+	}
+	if len(pendingRuns) == 0 {
+		p.clearPending(key)
+		return false, completedNonIgnored
+	}
+	activeScope := config.WaitForChecksScopeAll
+	waitRuns := pendingRuns
+	unscopedPending := 0
+	var proofIDs []string
+	if scope == config.WaitForChecksScopeProof {
+		if p.Files == nil {
+			if p.markFilesWarned(repo) {
+				p.log().Warn("wait_for_checks_scope=proof requires file listing; falling back to all checks",
+					"repo", repo)
+			}
+		} else {
+			reqs, ok := p.proofRequirementsForPR(ctx, r, pr, key, c)
+			if !ok {
+				return true, completedNonIgnored
+			}
+			activeScope = config.WaitForChecksScopeProof
+			proofIDs = proofreq.IDs(reqs)
+			waitRuns = nil
+			for _, run := range pendingRuns {
+				if proofreq.MatchesAnyCheck(reqs, run.Name) {
+					waitRuns = append(waitRuns, run)
+				} else {
+					unscopedPending++
+				}
+			}
+			if len(waitRuns) == 0 {
+				p.clearPending(key)
+				p.log().Info("skipping unrelated pending CI checks in proof wait scope",
+					"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+					"wait_scope", activeScope,
+					"proof_requirements", strings.Join(proofIDs, ","),
+					"unscoped_pending", unscopedPending,
+					"total_checks", len(runs))
+				return false, completedNonIgnored
+			}
+		}
+	}
+	pending := len(waitRuns)
+	pendingNames := make([]string, 0, min(pending, 5))
+	for _, run := range waitRuns {
 		if len(pendingNames) < 5 {
 			pendingNames = append(pendingNames, run.Name)
 		}
-	}
-	if pending == 0 {
-		p.clearPending(key)
-		return false, completedNonIgnored
 	}
 	now := p.now()
 	since := p.markPending(key, now)
@@ -76,18 +126,42 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, repo string, pr github.Pu
 	timeout := p.checkWaitTimeout()
 	joinedPending := strings.Join(pendingNames, ", ")
 	if waited >= timeout && (allowTimeoutBypass || completedNonIgnored > 0) {
-		p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
+		if activeScope == config.WaitForChecksScopeProof {
+			p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
+				"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+				"wait_scope", activeScope,
+				"proof_requirements", strings.Join(proofIDs, ","),
+				"pending_checks", pending, "unscoped_pending", unscopedPending,
+				"total_checks", len(runs), "pending_names", joinedPending,
+				"waited", waited.Round(time.Second).String())
+		} else {
+			p.log().Warn("CI check wait timeout reached; dispatching review with pending checks",
+				"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+				"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
+				"waited", waited.Round(time.Second).String())
+		}
+		return false, completedNonIgnored
+	}
+	statusDesc := "waiting for CI checks"
+	if activeScope == config.WaitForChecksScopeProof {
+		statusDesc = "waiting for proof CI checks"
+	}
+	p.publishStatus(ctx, repo, pr.HeadSHA, key, "pending", statusDesc, "")
+	c.update(func(s *Stats) { s.WaitingForChecks++ })
+	if activeScope == config.WaitForChecksScopeProof {
+		p.log().Info("waiting for proof CI checks before review",
+			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+			"wait_scope", activeScope,
+			"proof_requirements", strings.Join(proofIDs, ","),
+			"pending_checks", pending, "unscoped_pending", unscopedPending,
+			"total_checks", len(runs), "pending_names", joinedPending,
+			"waited", waited.Round(time.Second).String())
+	} else {
+		p.log().Info("waiting for CI checks before review",
 			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
 			"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
 			"waited", waited.Round(time.Second).String())
-		return false, completedNonIgnored
 	}
-	p.publishStatus(ctx, repo, pr.HeadSHA, key, "pending", "waiting for CI checks", "")
-	c.update(func(s *Stats) { s.WaitingForChecks++ })
-	p.log().Info("waiting for CI checks before review",
-		"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
-		"pending_checks", pending, "total_checks", len(runs), "pending_names", joinedPending,
-		"waited", waited.Round(time.Second).String())
 	return true, completedNonIgnored
 }
 

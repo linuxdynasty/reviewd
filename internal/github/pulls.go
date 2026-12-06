@@ -12,8 +12,7 @@ type PullDetail struct {
 	PullRequest
 	// Body is the description the author wrote. Its claims are unproven until
 	// the reviewer checks them against the diff.
-	Body    string
-	BaseSHA string
+	Body string
 	// FromFork is true unless the head branch is in the base repository, judged by
 	// repository id. Only
 	// people with write access can push a branch there; anyone can open a pull
@@ -107,7 +106,8 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo *struct {
-				ID int64 `json:"id"`
+				ID            int64  `json:"id"`
+				DefaultBranch string `json:"default_branch"`
 			} `json:"repo"`
 		} `json:"base"`
 		User struct {
@@ -123,12 +123,17 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 	// unknown source, and an unknown source is a fork.
 	fork := raw.Head.Repo == nil || raw.Base.Repo == nil ||
 		raw.Head.Repo.ID == 0 || raw.Base.Repo.ID == 0 || raw.Head.Repo.ID != raw.Base.Repo.ID
+	defaultBranch := ""
+	if raw.Base.Repo != nil {
+		defaultBranch = raw.Base.Repo.DefaultBranch
+	}
 	return PullDetail{
 		FromFork: fork,
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,
-			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, Author: raw.User.Login,
+			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, BaseSHA: raw.Base.SHA,
+			DefaultBranch: defaultBranch, Author: raw.User.Login,
 			AuthorAssociation: raw.AuthorAssociation},
-		Body: raw.Body, BaseSHA: raw.Base.SHA, State: raw.State, Merged: raw.Merged,
+		Body: raw.Body, State: raw.State, Merged: raw.Merged,
 		ChangedFiles: raw.ChangedFiles, Additions: raw.Additions, Deletions: raw.Deletions,
 	}, nil
 }

@@ -79,11 +79,14 @@ func (p *Poller) markInFlight(key, repo string, prNumber int, headSHA string, ca
 
 // cancelSuperseded cancels any in-flight review for a pull request in repo
 // whose open head SHA has moved on, freeing its concurrency slot without
-// waiting for the stale review to finish. A repository that failed to list is
-// not passed here, and closed or missing PRs are left alone.
-func (p *Poller) cancelSuperseded(repo string, prs []github.PullRequest) {
+// waiting for the stale review to finish. It returns the set of superseded
+// head keys so the caller can skip stale pagination duplicates in the same
+// cycle even if the cancelled review exits before dispatch visits them. A
+// repository that failed to list is not passed here, and closed or missing PRs
+// are left alone.
+func (p *Poller) cancelSuperseded(repo string, prs []github.PullRequest) map[string]bool {
 	if len(prs) == 0 {
-		return
+		return nil
 	}
 	type pendingCancel struct {
 		pr     int
@@ -93,9 +96,10 @@ func (p *Poller) cancelSuperseded(repo string, prs []github.PullRequest) {
 	}
 	repoKey := strings.ToLower(repo)
 	var toCancel []pendingCancel
+	var superseded map[string]bool
 
 	p.mu.Lock()
-	for _, entry := range p.inFlight {
+	for k, entry := range p.inFlight {
 		if entry.repoKey != repoKey {
 			continue
 		}
@@ -103,6 +107,15 @@ func (p *Poller) cancelSuperseded(repo string, prs []github.PullRequest) {
 			if pr.Number != entry.prNumber || pr.HeadSHA == "" || pr.HeadSHA == entry.headSHA {
 				continue
 			}
+			// A stale pagination duplicate of an already-superseded in-flight
+			// head must not cancel the newer active review for the same PR.
+			if other := p.inFlight[headKey(repo, pr)]; other.isSuperseded() {
+				continue
+			}
+			if superseded == nil {
+				superseded = map[string]bool{}
+			}
+			superseded[k] = true
 			if entry.superseded.CompareAndSwap(false, true) {
 				toCancel = append(toCancel, pendingCancel{
 					pr:     entry.prNumber,
@@ -121,6 +134,7 @@ func (p *Poller) cancelSuperseded(repo string, prs []github.PullRequest) {
 			"repo", repo, "pr", c.pr, "old_sha", c.oldSHA, "new_sha", c.newSHA)
 		c.cancel()
 	}
+	return superseded
 }
 
 // InFlightCount returns the number of reviews currently in flight.

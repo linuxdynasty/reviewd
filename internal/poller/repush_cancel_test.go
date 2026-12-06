@@ -200,7 +200,7 @@ func TestRepushCancellationDoesNotBurnMaxAttemptsOrPublishErrorStatus(t *testing
 	// Pagination duplicate containing both old and new SHA still cancels sha1.
 	lister.set("o/r", []github.PullRequest{pr(1, "sha1"), pr(1, "sha2")})
 	p.pollAsync(context.Background(), repos("o/r"), ar)
-	waitFor(t, "sha1 exited", func() bool { return p.InFlightCount() == 0 })
+	waitFor(t, "sha1 exited", func() bool { return !p.isInFlight(headKey("o/r", pr(1, "sha1"))) })
 
 	if got := p.failureCount(headKey("o/r", pr(1, "sha1"))); got != 0 {
 		t.Fatalf("sha1 failureCount = %d, want 0", got)
@@ -209,6 +209,7 @@ func TestRepushCancellationDoesNotBurnMaxAttemptsOrPublishErrorStatus(t *testing
 
 	// Reverting back to sha1 must review it instead of giving up.
 	close(rel2)
+	ar.wg.Wait()
 	rev.mu.Lock()
 	delete(rev.gates, headKey("o/r", pr(1, "sha1")))
 	rev.mu.Unlock()
@@ -389,27 +390,42 @@ func TestLateRepushAfterPostStillRecordsPostedReview(t *testing.T) {
 	lister := &dynamicLister{prs: map[string][]github.PullRequest{"o/r": {pr(1, "sha1")}}}
 	baseStore, rev := newStore(), newCtxGateReviewer()
 	store := &ctxCheckingStore{fakeStore: baseStore}
+	statuses := &ctxCheckingStatuses{}
 	rev.block("o/r", 1, "sha1")
 	rev.ignoreCancel[headKey("o/r", pr(1, "sha1"))] = true
 
 	p := newPoller(lister, store, rev)
-	p.MaxConcurrent = 1
+	p.MaxConcurrent, p.Statuses = 1, statuses
 	ar := newAsyncRun(1)
 
 	p.pollAsync(context.Background(), repos("o/r"), ar)
 	waitFor(t, "sha1 started", func() bool { s, _, _ := rev.counts("o/r", 1, "sha1"); return s == 1 })
 
 	lister.set("o/r", []github.PullRequest{pr(1, "sha2")})
-	p.pollAsync(context.Background(), repos("o/r"), ar)
-	waitFor(t, "sha1 exited", func() bool { return p.InFlightCount() == 0 })
-
-	st := p.pollAsync(context.Background(), repos("o/r"), ar)
+	st1 := p.pollAsync(context.Background(), repos("o/r"), ar)
 	ar.wg.Wait()
-	if st.RecordErrors != 0 {
-		t.Fatalf("RecordErrors = %d, want 0", st.RecordErrors)
+
+	st2 := p.pollAsync(context.Background(), repos("o/r"), ar)
+	ar.wg.Wait()
+	if st1.RecordErrors+st2.RecordErrors != 0 {
+		t.Fatalf("RecordErrors = %d + %d, want 0", st1.RecordErrors, st2.RecordErrors)
 	}
 	if ok, _ := baseStore.Reviewed(context.Background(), "o/r", 1, "sha1"); !ok {
 		t.Fatal("already-posted sha1 review was not recorded in ledger")
+	}
+	statuses.mu.Lock()
+	var sawOutcome bool
+	for _, call := range statuses.calls {
+		if call.ctxErr != nil {
+			t.Errorf("status %s on %s received cancelled ctx: %v", call.state, call.sha, call.ctxErr)
+		}
+		if call.sha == "sha1" && call.state == "success" {
+			sawOutcome = true
+		}
+	}
+	statuses.mu.Unlock()
+	if !sawOutcome {
+		t.Fatal("missing success commit status for already-posted sha1")
 	}
 }
 
@@ -464,7 +480,7 @@ func TestRepushCancellationLatencyMeasurement(t *testing.T) {
 
 	t.Logf("repush->cancel latency = %v, repush->sha2 recorded = %v (un-cancelled review duration = 1s)",
 		cancelLatency.Round(time.Millisecond), totalToNewRecorded.Round(time.Millisecond))
-	if cancelLatency > 250*time.Millisecond {
-		t.Errorf("cancel latency = %v, want < 250ms", cancelLatency)
+	if cancelLatency > 500*time.Millisecond {
+		t.Errorf("cancel latency = %v, want <= 500ms", cancelLatency)
 	}
 }

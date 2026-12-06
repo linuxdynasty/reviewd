@@ -57,17 +57,22 @@ func (s *fakeStore) Record(_ context.Context, e ledger.Entry) error {
 
 // fakeLister serves canned PRs per repo and records which repos were asked.
 type fakeLister struct {
+	mu     sync.Mutex
 	prs    map[string][]github.PullRequest
 	errs   map[string]error
 	called []string
 }
 
 func (f *fakeLister) ListOpenPRs(_ context.Context, repo string) ([]github.PullRequest, error) {
+	f.mu.Lock()
 	f.called = append(f.called, repo)
-	if err := f.errs[repo]; err != nil {
+	err := f.errs[repo]
+	prs := f.prs[repo]
+	f.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	return f.prs[repo], nil
+	return prs, nil
 }
 
 // fakeReviewer records jobs and can fail or panic per PR number.
@@ -223,6 +228,7 @@ func TestRateLimitStopsTheCycleAndReportsBackoff(t *testing.T) {
 		errs: map[string]error{"o/b": &github.RateLimitError{RetryAfter: 45 * time.Second}},
 	}
 	p := newPoller(lister, newStore(), &fakeReviewer{})
+	p.PollConcurrency = 1
 
 	st := p.PollOnce(context.Background(), repos("o/a", "o/b", "o/c"))
 	if st.Backoff != 45*time.Second {

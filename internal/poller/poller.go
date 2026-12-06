@@ -120,6 +120,9 @@ type Poller struct {
 	Now func() time.Time
 	// MaxConcurrent caps how many reviews run at once. Zero or less means 1.
 	MaxConcurrent int
+	// PollConcurrency caps how many repositories have their open pull requests
+	// listed concurrently in a cycle. Zero or less means DefaultPollConcurrency.
+	PollConcurrency int
 	// MaxAttempts is how many failed reviews of one head are tolerated before
 	// the poller stops retrying it, so a head the engine can never review does
 	// not cost a full engine run every cycle. Zero means DefaultMaxAttempts.
@@ -262,29 +265,6 @@ func (p *Poller) PollOnce(ctx context.Context, repos []targets.Resolved) Stats {
 	}
 	p.logCycle(st, start)
 	return st
-}
-
-func (p *Poller) pollRepos(ctx context.Context, repos []targets.Resolved, c *cycle, slots chan struct{}, wg *sync.WaitGroup, ar *asyncRun) {
-	for _, r := range repos {
-		if c.stopping(ctx) {
-			break
-		}
-		c.update(func(s *Stats) { s.Repos++ })
-		prs, err := p.Lister.ListOpenPRs(ctx, r.FullName)
-		if err != nil {
-			c.update(func(s *Stats) { s.RepoErrors++ })
-			p.log().Error("list pull requests failed", "repo", r.FullName, "error", err)
-			p.noteRateLimit(c, err)
-			continue
-		}
-		p.pruneReady(r.FullName, prs)
-		for _, pr := range prs {
-			if c.stopping(ctx) {
-				break
-			}
-			p.dispatch(ctx, r, pr, c, slots, wg, ar)
-		}
-	}
 }
 
 func (p *Poller) logCycle(st Stats, start time.Time) {

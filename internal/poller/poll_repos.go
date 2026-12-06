@@ -87,6 +87,7 @@ func (p *Poller) pollReposSerial(ctx context.Context, repos []targets.Resolved, 
 			continue
 		}
 		p.pruneReady(r.FullName, prs)
+		p.cancelSuperseded(r.FullName, prs)
 		for _, pr := range prs {
 			if c.stopping(ctx) {
 				break
@@ -161,6 +162,7 @@ func (p *Poller) pollReposConcurrent(ctx context.Context, repos []targets.Resolv
 		}
 		c.update(func(s *Stats) { s.Repos++ })
 		p.pruneReady(r.FullName, res.prs)
+		p.cancelSuperseded(r.FullName, res.prs)
 		for _, pr := range res.prs {
 			if c.stopping(ctx) {
 				break

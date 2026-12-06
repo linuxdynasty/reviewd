@@ -194,3 +194,147 @@ if [ "$1" = "build" ]; then mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"
 	}
 	co3.Close()
 }
+
+func TestPrepareGoCacheUntrustedBaseSkipsMismatchedModCache(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	base1 := r.commit("1", map[string]string{
+		"go.mod": "module ex\n\ngo 1.22\n",
+		"a.go":   "package ex\n",
+	})
+	base2 := r.commit("2", map[string]string{
+		"go.mod": "module ex\n\ngo 1.23\n\nrequire example.com/dep v1.0.0\n",
+		"a.go":   "package ex\nvar y = 1\n",
+	})
+	base3 := r.commit("3", map[string]string{
+		"go.mod": "module ex\n\ngo 1.22\n",
+		"a.go":   "package ex\nvar y = 2\n",
+	})
+	git(t, r.dir, "rm", "-q", "go.mod")
+	baseNoGo := r.commit("4", map[string]string{"README.md": "no go here\n"})
+	head := r.commit("7", map[string]string{"README.md": "pr\n"})
+
+	m := newGoCacheManager(t, r)
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm' > "$GOMODCACHE/pkg/x"; exit 0; fi
+if [ "$1" = "build" ]; then mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"; exit 0; fi
+`)
+	co1, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc1 := co1.PrepareGoCache(context.Background(), base1, true)
+	co1.Close()
+	if gc1.ModCache == "" || gc1.BuildCache == "" {
+		t.Fatalf("warm base1 = %+v, want both ModCache and BuildCache", gc1)
+	}
+
+	// Replace go with a script that only allows GOVERSION and logs any mod/build call.
+	badCalls := filepath.Join(t.TempDir(), "bad-go-calls")
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+echo "$*" >> `+badCalls+`
+exit 99
+`)
+
+	// Untrusted base2 with a different go.mod must NOT mount the mismatched read-only ModCache.
+	co2, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co2.Close()
+	gc2 := co2.PrepareGoCache(context.Background(), base2, false)
+	if gc2.ModCache != "" {
+		t.Errorf("untrusted base2 (mismatched go.mod) mounted ModCache=%q, want empty", gc2.ModCache)
+	}
+	if gc2.BuildCache == "" {
+		t.Errorf("untrusted base2 BuildCache is empty, want CoW build cache clone")
+	}
+
+	// Untrusted baseNoGo without go.mod must also skip ModCache.
+	coNoGo, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer coNoGo.Close()
+	if gcNoGo := coNoGo.PrepareGoCache(context.Background(), baseNoGo, false); gcNoGo.ModCache != "" {
+		t.Errorf("untrusted baseNoGo mounted ModCache=%q, want empty", gcNoGo.ModCache)
+	}
+
+	// Untrusted base3 with the same go.mod hash as base1 must still reuse ModCache.
+	co3, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co3.Close()
+	gc3 := co3.PrepareGoCache(context.Background(), base3, false)
+	if gc3.ModCache != gc1.ModCache || gc3.BuildCache == "" {
+		t.Errorf("untrusted base3 (matching go.mod) = %+v, want ModCache=%q and non-empty BuildCache", gc3, gc1.ModCache)
+	}
+
+	if b, err := os.ReadFile(badCalls); err == nil {
+		t.Errorf("allowWarm=false ran non-GOVERSION go commands:\n%s", b)
+	}
+}
+
+func TestPrepareGoCacheClearsStaleMetaWhenGoModuleRemoved(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	base1 := r.commit("1", map[string]string{"go.mod": "module ex\n", "a.go": "package ex\n"})
+	git(t, r.dir, "rm", "-q", "go.mod")
+	base2 := r.commit("2", map[string]string{"README.md": "no longer Go\n"})
+	head := r.commit("7", map[string]string{"README.md": "pr\n"})
+
+	m := newGoCacheManager(t, r)
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm' > "$GOMODCACHE/pkg/x"; exit 0; fi
+if [ "$1" = "build" ]; then mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"; exit 0; fi
+`)
+	co1, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc1 := co1.PrepareGoCache(context.Background(), base1, true)
+	co1.Close()
+	if gc1.ModCache == "" {
+		t.Fatal("warm base1 got empty ModCache")
+	}
+
+	// Warming non-Go base2 must clear stale meta.json and retire the old gomod snapshot.
+	co2, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc2 := co2.PrepareGoCache(context.Background(), base2, true)
+	co2.Close()
+	if gc2.ModCache != "" || gc2.BuildCache != "" {
+		t.Fatalf("base2 after go.mod removal = %+v, want empty", gc2)
+	}
+	cacheDir := m.goCacheDir("o/r")
+	if _, err := os.Stat(filepath.Join(cacheDir, goCacheMetaFile)); !os.IsNotExist(err) {
+		t.Errorf("stale meta.json survived after go.mod removal: %v", err)
+	}
+	if _, err := os.Stat(gc1.ModCache); !os.IsNotExist(err) {
+		t.Errorf("stale ModCache %q survived after go.mod removal: %v", gc1.ModCache, err)
+	}
+
+	// Subsequent calls on base2 must make zero go invocations.
+	called := filepath.Join(t.TempDir(), "go-called")
+	m.Go = writeFakeGo(t, "echo \"$*\" >> "+called+"\nexit 1")
+	co3, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co3.Close()
+	if gc := co3.PrepareGoCache(context.Background(), base2, true); gc.ModCache != "" || gc.BuildCache != "" {
+		t.Errorf("subsequent allowWarm=true on non-Go base2 = %+v, want empty", gc)
+	}
+	if gc := co3.PrepareGoCache(context.Background(), base2, false); gc.ModCache != "" || gc.BuildCache != "" {
+		t.Errorf("subsequent allowWarm=false on non-Go base2 = %+v, want empty", gc)
+	}
+	if b, err := os.ReadFile(called); err == nil {
+		t.Errorf("go was invoked after stale meta cleanup:\n%s", b)
+	}
+}

@@ -65,8 +65,8 @@ func (m *Manager) goCacheLock(repo string) *sync.RWMutex {
 // read-only GOMODCACHE snapshot and an incremental GOCACHE from baseSHA, then
 // copy-on-write clones GOCACHE into c.ScratchDir. When allowWarm is false, it
 // reuses any existing warm caches on disk without executing go build or go mod
-// download. Non-Go repositories return an empty GoCache with zero go
-// invocations. Any warm-up failure or timeout degrades gracefully and never
+// download. Repositories without a Go cache return an empty GoCache with zero
+// go invocations. Any warm-up failure or timeout degrades gracefully and never
 // fails the review.
 func (c *Checkout) PrepareGoCache(ctx context.Context, baseSHA string, allowWarm bool) GoCache {
 	if !commit.MatchString(baseSHA) {
@@ -92,6 +92,12 @@ func (c *Checkout) tryFastGoCache(ctx context.Context, cacheDir, baseSHA string,
 		return GoCache{}, !allowWarm
 	}
 	if !allowWarm {
+		if meta.ModHash != "" && meta.BaseSHA != baseSHA {
+			modDirs, modHash, err := c.discoverGoModules(ctx, baseSHA)
+			if err != nil || len(modDirs) == 0 || modHash != meta.ModHash {
+				meta.ModHash = ""
+			}
+		}
 		cloneBuild := false
 		if meta.BuildOK {
 			goVer, err := c.m.goVersion(ctx)
@@ -126,6 +132,8 @@ func (c *Checkout) warmGoCache(ctx context.Context, cacheDir, baseSHA string) Go
 		return GoCache{}
 	}
 	if len(modDirs) == 0 {
+		_ = os.Remove(filepath.Join(cacheDir, goCacheMetaFile))
+		c.m.retireOldGoMods(cacheDir, "")
 		return GoCache{}
 	}
 

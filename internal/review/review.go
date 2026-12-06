@@ -69,7 +69,7 @@ type Checkout interface {
 	ExtractBase(ctx context.Context, baseSHA string, paths []string) ([]string, error)
 	// PrepareGoCache warms or attaches per-repository Go caches for baseSHA.
 	// When allowWarm is false, it reuses any existing warm cache without
-	// running go commands.
+	// running go build or go mod download.
 	PrepareGoCache(ctx context.Context, baseSHA string, allowWarm bool) workspace.GoCache
 	Close()
 }

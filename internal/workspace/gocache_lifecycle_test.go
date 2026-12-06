@@ -77,7 +77,7 @@ if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
 if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm' > "$GOMODCACHE/pkg/x"; exit 0; fi
 if [ "$1" = "build" ]; then
   echo "$*" >> `+buildCalls+`
-  if grep -q broken a.go 2>/dev/null; then exit 1; fi
+  case "$(cat a.go 2>/dev/null)" in *broken*) exit 1 ;; esac
   mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"
   exit 0
 fi

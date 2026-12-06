@@ -22,8 +22,10 @@ const (
 )
 
 // pollBenchHarness serves 64 repositories over an in-process httptest.Server
-// with a fixed per-request latency so BenchmarkPollReposEndToEnd measures real
-// Poller.PollOnce + github.Client.ListOpenPRs behavior deterministically.
+// with a fixed per-request server latency so BenchmarkPollReposEndToEnd
+// measures real Poller.PollOnce + github.Client.ListOpenPRs behavior without
+// network noise (mid-walk rate-limit reqs/op varies slightly with goroutine
+// scheduling).
 type pollBenchHarness struct {
 	srv             *httptest.Server
 	hc              *http.Client

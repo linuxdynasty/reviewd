@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,26 +41,33 @@ func TestAppWiresPollConcurrencyFromConfig(t *testing.T) {
 }
 
 func TestAppPollConcurrencyControlsRuntimeListingParallelism(t *testing.T) {
+	const repoCount = 16
+	var repoEntries []string
+	for i := range repoCount {
+		repoEntries = append(repoEntries, fmt.Sprintf(`{"full_name":"o/r%d"}`, i))
+	}
+	orgPayload := "[" + strings.Join(repoEntries, ",") + "]"
+
 	cases := []struct {
 		name     string
 		setting  int
 		wantPeak int32
+		hold     time.Duration
 	}{
-		{name: "serial poll_concurrency=1", setting: 1, wantPeak: 1},
-		{name: "concurrent poll_concurrency=3", setting: 3, wantPeak: 3},
+		{name: "serial poll_concurrency=1", setting: 1, wantPeak: 1, hold: 10 * time.Millisecond},
+		{name: "concurrent poll_concurrency=3", setting: 3, wantPeak: 3, hold: 60 * time.Millisecond},
+		{name: "high poll_concurrency=12", setting: 12, wantPeak: 12, hold: 60 * time.Millisecond},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var inFlight, peak atomic.Int32
-			reached := make(chan struct{})
-			var once sync.Once
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.URL.Path == "/user":
 					fmt.Fprint(w, `{"login":"reviewd-bot"}`)
 				case r.URL.Path == "/orgs/o/repos":
-					fmt.Fprint(w, `[{"full_name":"o/r0"},{"full_name":"o/r1"},{"full_name":"o/r2"},{"full_name":"o/r3"},{"full_name":"o/r4"},{"full_name":"o/r5"}]`)
+					fmt.Fprint(w, orgPayload)
 				case strings.HasPrefix(r.URL.Path, "/repos/o/r") && strings.HasSuffix(r.URL.Path, "/pulls"):
 					cur := inFlight.Add(1)
 					defer inFlight.Add(-1)
@@ -71,19 +77,13 @@ func TestAppPollConcurrencyControlsRuntimeListingParallelism(t *testing.T) {
 							break
 						}
 					}
-					if tc.wantPeak > 1 {
-						if cur >= tc.wantPeak {
-							once.Do(func() { close(reached) })
-						}
-						select {
-						case <-reached:
-						case <-r.Context().Done():
-							return
-						case <-time.After(2 * time.Second):
-							t.Errorf("timed out waiting for %d concurrent polls (saw %d)", tc.wantPeak, peak.Load())
-						}
-					} else {
-						time.Sleep(5 * time.Millisecond)
+					// Hold every request for a fixed window (with no early release at
+					// wantPeak) so both under-concurrency and over-concurrency show up
+					// reliably in peak.
+					select {
+					case <-time.After(tc.hold):
+					case <-r.Context().Done():
+						return
 					}
 					fmt.Fprint(w, `[]`)
 				default:
@@ -111,8 +111,8 @@ func TestAppPollConcurrencyControlsRuntimeListingParallelism(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Once() error = %v", err)
 			}
-			if st.Repos != 6 || st.RepoErrors != 0 {
-				t.Fatalf("stats = %+v, want Repos=6 RepoErrors=0", st)
+			if st.Repos != repoCount || st.RepoErrors != 0 {
+				t.Fatalf("stats = %+v, want Repos=%d RepoErrors=0", st, repoCount)
 			}
 			if got := peak.Load(); got != tc.wantPeak {
 				t.Errorf("peak concurrent repo listings = %d, want %d", got, tc.wantPeak)

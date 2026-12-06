@@ -40,7 +40,7 @@ func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
 }
 
 func (g *fakeGitHub) GetPull(context.Context, string, int) (github.PullDetail, error) {
-	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", Author: "a"}, BaseSHA: "b" + strings.Repeat("0", 39), FromFork: g.fork}, nil
+	return github.PullDetail{PullRequest: github.PullRequest{Number: 7, Title: "t", HeadSHA: g.headSHA, BaseRef: "main", BaseSHA: "b" + strings.Repeat("0", 39), Author: "a"}, FromFork: g.fork}, nil
 }
 func (g *fakeGitHub) GetDiff(context.Context, string, int) (string, error) { return g.diff, g.diffErr }
 func (g *fakeGitHub) ListFiles(context.Context, string, int) ([]github.File, error) {

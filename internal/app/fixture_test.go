@@ -32,6 +32,10 @@ type fakeGitHub struct {
 	failPost bool
 	// diffText and filesJSON replace the pull request's diff and file list.
 	diffText, filesJSON string
+	// checkRunsJSON overrides the check-runs response when non-empty.
+	checkRunsJSON string
+	// contentsJSON maps a repository path to its Contents API JSON response.
+	contentsJSON map[string]string
 
 	mu        sync.Mutex
 	reviews   []map[string]any
@@ -72,7 +76,7 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[]`)
 	case path == "/repos/o/r/pulls" && r.Method == http.MethodGet:
 		g.listed++
-		fmt.Fprintf(w, `[{"number":7,"title":"feat: x","draft":%v,"head":{"sha":%q},"base":{"ref":"main"},"user":{"login":"author"}}]`, g.draft, g.headSHA)
+		fmt.Fprintf(w, `[{"number":7,"title":"feat: x","draft":%v,"head":{"sha":%q},"base":{"ref":"main","sha":%q,"repo":{"default_branch":"main"}},"user":{"login":"author"}}]`, g.draft, g.headSHA, g.baseSHA)
 	case path == "/repos/o/r/pulls/7" && strings.Contains(r.Header.Get("Accept"), "diff"):
 		fmt.Fprint(w, g.diffText)
 	case path == "/repos/o/r/pulls/7":
@@ -84,7 +88,18 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/repos/o/r/pulls/7/files":
 		fmt.Fprint(w, g.filesJSON)
 	case strings.HasSuffix(path, "/check-runs"):
-		fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+		if g.checkRunsJSON != "" {
+			fmt.Fprint(w, g.checkRunsJSON)
+		} else {
+			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+		}
+	case strings.HasPrefix(path, "/repos/o/r/contents/"):
+		rel := strings.TrimPrefix(path, "/repos/o/r/contents/")
+		if body, ok := g.contentsJSON[rel]; ok {
+			fmt.Fprint(w, body)
+		} else {
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		}
 	case strings.HasSuffix(path, "/actions/runs"):
 		fmt.Fprint(w, `{"total_count":0,"workflow_runs":[]}`)
 	case path == "/repos/o/r/pulls/7/comments":

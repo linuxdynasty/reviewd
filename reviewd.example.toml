@@ -29,6 +29,12 @@ wait_for_checks_timeout_minutes = 30
 # (exact name, " / " job suffix, or glob with *, ?, [), so slow non-proof tail
 # jobs do not delay reviews.
 wait_for_checks_ignore = []
+# Which pending CI checks to wait for when wait_for_checks = true:
+#   "all"   — wait for every non-ignored pending check (default)
+#   "proof" — wait only for checks matching the PR's computed proof requirements
+#             (built-ins, trusted default-branch .reviewd.toml, and target proof_rules);
+#             docs-only and zero-proof PRs dispatch without waiting on unrelated checks
+wait_for_checks_scope = "all"
 
 # Optional PR-author allowlist for automatic reviews. When omitted, every open
 # PR auto-reviews (still respecting skip_drafts and wait_for_checks, including
@@ -122,7 +128,8 @@ repo = "your-user/your-repo"
 # check_patterns = ["playwright"]      # substrings of CI check names
 # require_artifact = ["screenshot"]    # screenshot, snapshot, statechart, measurement
 
-# A target can use a different engine or model.
+# A target can use a different engine, model, or check wait scope.
 # [[targets]]
 # repo = "someone/else"
 # engine = "echo"
+# wait_for_checks_scope = "proof"

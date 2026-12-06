@@ -32,27 +32,29 @@ type RepoLister interface {
 // Resolved is one repository to poll, with its engine and PR-trigger settings
 // resolved against the config defaults.
 type Resolved struct {
-	FullName          string
-	Engine            string
-	Model             string
-	AutoReviewGated   bool
-	AutoReviewAuthors []string
-	ExternalPRTrigger string
-	TriggerAuthors    []string
+	FullName           string
+	Engine             string
+	Model              string
+	AutoReviewGated    bool
+	AutoReviewAuthors  []string
+	ExternalPRTrigger  string
+	TriggerAuthors     []string
+	WaitForChecksScope string
 	// ProofRules are the target's operator proof rules.
 	ProofRules []proofreq.Rule
 }
 
 func resolvedFrom(fullName string, eff config.Effective) Resolved {
 	return Resolved{
-		FullName:          fullName,
-		Engine:            eff.Engine,
-		Model:             eff.Model,
-		AutoReviewGated:   eff.AutoReviewGated,
-		AutoReviewAuthors: eff.AutoReviewAuthors,
-		ExternalPRTrigger: eff.ExternalPRTrigger,
-		TriggerAuthors:    eff.TriggerAuthors,
-		ProofRules:        eff.ProofRules,
+		FullName:           fullName,
+		Engine:             eff.Engine,
+		Model:              eff.Model,
+		AutoReviewGated:    eff.AutoReviewGated,
+		AutoReviewAuthors:  eff.AutoReviewAuthors,
+		ExternalPRTrigger:  eff.ExternalPRTrigger,
+		TriggerAuthors:     eff.TriggerAuthors,
+		WaitForChecksScope: eff.WaitForChecksScope,
+		ProofRules:         eff.ProofRules,
 	}
 }
 

@@ -107,12 +107,8 @@ func writeFileList(b *strings.Builder, heading string, files []string) {
 func matchingChecks(checks []github.CheckRun, patterns []string) []github.CheckRun {
 	var out []github.CheckRun
 	for _, c := range checks {
-		lower := strings.ToLower(c.Name)
-		for _, p := range patterns {
-			if strings.Contains(lower, p) {
-				out = append(out, c)
-				break
-			}
+		if proofreq.MatchesPattern(c.Name, patterns) {
+			out = append(out, c)
 		}
 	}
 	return out

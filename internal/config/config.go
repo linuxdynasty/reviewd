@@ -64,6 +64,10 @@ type Defaults struct {
 	// suffixes (e.g. "workflow / job"), or globs (*, ?, [), so slow non-proof
 	// tail jobs do not delay reviews.
 	WaitForChecksIgnore []string `toml:"wait_for_checks_ignore"`
+	// WaitForChecksScope controls which pending CI check runs WaitForChecks
+	// waits for: "all" (every non-ignored check run, default) or "proof" (only
+	// check runs matching the PR's computed proof requirements).
+	WaitForChecksScope string `toml:"wait_for_checks_scope"`
 	// AutoReviewAuthors controls which PR authors receive automatic reviews
 	// without waiting for an explicit maintainer trigger. When unset (nil),
 	// every PR author auto-reviews (backwards-compatible default). When set,
@@ -147,6 +151,8 @@ type Target struct {
 	ExternalPRTrigger string `toml:"external_pr_trigger"`
 	// TriggerAuthors overrides Defaults.TriggerAuthors when non-nil.
 	TriggerAuthors *[]string `toml:"trigger_authors"`
+	// WaitForChecksScope overrides Defaults.WaitForChecksScope when non-empty.
+	WaitForChecksScope string `toml:"wait_for_checks_scope"`
 	// ProofRules add proof requirements for this target's repositories, on
 	// top of the built-in ones and the repository's own .reviewd.toml. A rule
 	// here replaces a .reviewd.toml rule with the same id; none can replace a
@@ -157,14 +163,15 @@ type Target struct {
 // Effective is a target with its engine, model, and PR-trigger policy resolved
 // against the defaults.
 type Effective struct {
-	Target            Target
-	Engine            string
-	Model             string
-	AutoReviewGated   bool
-	AutoReviewAuthors []string
-	ExternalPRTrigger string
-	TriggerAuthors    []string
-	ProofRules        []proofreq.Rule
+	Target             Target
+	Engine             string
+	Model              string
+	AutoReviewGated    bool
+	AutoReviewAuthors  []string
+	ExternalPRTrigger  string
+	TriggerAuthors     []string
+	WaitForChecksScope string
+	ProofRules         []proofreq.Rule
 }
 
 func defaults() Config {
@@ -175,6 +182,7 @@ func defaults() Config {
 		SkipDrafts:                  true,
 		WaitForChecks:               true,
 		WaitForChecksTimeoutMinutes: 30,
+		WaitForChecksScope:          WaitForChecksScopeAll,
 		ExternalPRTrigger:           ExternalPRTriggerComment,
 		StatusContext:               "reviewd",
 		LoadRepoSkills:              true,
@@ -219,14 +227,18 @@ func Parse(data []byte) (*Config, error) {
 // the defaults.
 func (c *Config) Effective(t Target) Effective {
 	e := Effective{
-		Target:            t,
-		Engine:            c.Defaults.Engine,
-		Model:             c.Defaults.Model,
-		ExternalPRTrigger: c.Defaults.ExternalPRTrigger,
-		ProofRules:        slices.Clone(t.ProofRules),
+		Target:             t,
+		Engine:             c.Defaults.Engine,
+		Model:              c.Defaults.Model,
+		ExternalPRTrigger:  c.Defaults.ExternalPRTrigger,
+		WaitForChecksScope: c.Defaults.WaitForChecksScope,
+		ProofRules:         slices.Clone(t.ProofRules),
 	}
 	if e.ExternalPRTrigger == "" {
 		e.ExternalPRTrigger = ExternalPRTriggerComment
+	}
+	if e.WaitForChecksScope == "" {
+		e.WaitForChecksScope = WaitForChecksScopeAll
 	}
 	if t.Engine != "" {
 		e.Engine = t.Engine
@@ -236,6 +248,9 @@ func (c *Config) Effective(t Target) Effective {
 	}
 	if t.ExternalPRTrigger != "" {
 		e.ExternalPRTrigger = t.ExternalPRTrigger
+	}
+	if t.WaitForChecksScope != "" {
+		e.WaitForChecksScope = t.WaitForChecksScope
 	}
 	if t.AutoReviewAuthors != nil {
 		e.AutoReviewGated = true
@@ -272,6 +287,9 @@ func (c *Config) validate() error {
 		if strings.TrimSpace(pat) == "" {
 			return fmt.Errorf("wait_for_checks_ignore[%d] must not be empty", i)
 		}
+	}
+	if err := validateWaitForChecksScope("defaults.wait_for_checks_scope", c.Defaults.WaitForChecksScope, false); err != nil {
+		return err
 	}
 	if err := validateAuthorList("defaults.auto_review_authors", c.Defaults.AutoReviewAuthors); err != nil {
 		return err
@@ -331,6 +349,9 @@ func (t Target) validate() (string, error) {
 		return "", err
 	}
 	if err := validateExternalPRTrigger("external_pr_trigger", t.ExternalPRTrigger, true); err != nil {
+		return "", err
+	}
+	if err := validateWaitForChecksScope("wait_for_checks_scope", t.WaitForChecksScope, true); err != nil {
 		return "", err
 	}
 	if _, err := proofreq.Compile(t.ProofRules, proofreq.SourceOperator); err != nil {

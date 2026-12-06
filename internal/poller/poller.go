@@ -87,8 +87,12 @@ const DefaultMaxAttempts = 3
 
 // Poller polls repositories and dispatches reviews.
 type Poller struct {
-	Lister    PRLister
-	Checks    CheckLister
+	Lister PRLister
+	Checks CheckLister
+	// Files lists PR changed files for proof-scoped CI waiting.
+	Files FileLister
+	// RepoProof reads base-branch .reviewd.toml rules for proof-scoped CI waiting.
+	RepoProof RepoFileReader
 	Workflows WorkflowChecker
 	Comments  CommentLister
 	Triggers  TriggerStore
@@ -142,6 +146,9 @@ type Poller struct {
 	lastStatus       map[string]string
 	inFlight         map[string]*inFlightReview
 	actionsWarned    map[string]bool
+	filesWarned      map[string]bool
+	proofCache       map[string]cachedProof
+	repoProofCache   map[string]cachedRepoRules
 	memApprovedHeads map[string]bool
 	memMaxTriggerID  map[string]int64
 }
@@ -323,7 +330,7 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	if deferredByGate {
 		return
 	}
-	if !checksVerified && p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r.FullName, pr, key, c) {
+	if !checksVerified && p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r, pr, key, c) {
 		return
 	}
 	repush, err := p.Store.HasPriorReview(ctx, r.FullName, pr.Number)

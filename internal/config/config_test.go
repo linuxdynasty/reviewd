@@ -236,7 +236,7 @@ func TestTheExampleConfigParsesAndShowsEveryDefaultKey(t *testing.T) {
 	// mean what the comment says it means.
 	d := cfg.Defaults
 	if d.PollSeconds != 90 || d.MaxConcurrentReviews != 1 || d.Engine != "muse" || !d.SkipDrafts || !d.WaitForChecks ||
-		d.WaitForChecksTimeoutMinutes != 30 || !d.LoadRepoSkills ||
+		d.WaitForChecksTimeoutMinutes != 30 || d.WaitForChecksScope != WaitForChecksScopeAll || !d.LoadRepoSkills ||
 		d.RunChecks || d.ReviewTimeoutMinutes != 30 || d.TokenEnv != "GH_TOKEN" || d.StateDir != "~/.local/state/reviewd" {
 		t.Errorf("example defaults = %+v", d)
 	}

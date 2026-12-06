@@ -13,6 +13,11 @@ poll_seconds = 90
 # run_checks, each gets GOMAXPROCS = CPUs / in-flight reviews (at least 2).
 max_concurrent_reviews = 1
 
+# How many repositories have their open pull requests listed concurrently in a
+# polling cycle (1-16, default 8). Lower to 1 to restore serial polling if
+# GitHub secondary rate limits occur.
+poll_concurrency = 8
+
 # The reviewer engine: "muse" (default), "codex", "claude", "opencode",
 # "cursor", "pi", or "echo" (posts a placeholder review; for testing setup).
 engine = "muse"

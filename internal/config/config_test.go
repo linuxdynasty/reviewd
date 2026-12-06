@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,21 @@ func TestParseAppliesDefaults(t *testing.T) {
 	}
 	if d.MaxConcurrentReviews != 1 {
 		t.Errorf("MaxConcurrentReviews = %d, want 1 (serial unless the operator opts in)", d.MaxConcurrentReviews)
+	}
+	if d.PollConcurrency != 8 {
+		t.Errorf("PollConcurrency = %d, want 8", d.PollConcurrency)
+	}
+}
+
+func TestParseReadsPollConcurrency(t *testing.T) {
+	for _, want := range []int{1, 4, 16} {
+		cfg, err := Parse([]byte(fmt.Sprintf("[defaults]\npoll_concurrency = %d\n%s", want, minimalOrg)))
+		if err != nil {
+			t.Fatalf("Parse(poll_concurrency=%d) error = %v", want, err)
+		}
+		if cfg.Defaults.PollConcurrency != want {
+			t.Errorf("PollConcurrency = %d, want %d", cfg.Defaults.PollConcurrency, want)
+		}
 	}
 }
 
@@ -113,6 +129,10 @@ func TestParseRejectsBadConfig(t *testing.T) {
 		{"state dir tilde slash only", "[defaults]\nstate_dir = \"~/\"\n" + minimalOrg, "state_dir"},
 		{"relative state dir", "[defaults]\nstate_dir = \"state\"\n" + minimalOrg, "state_dir"},
 		{"too many concurrent reviews", "[defaults]\nmax_concurrent_reviews = 17\n" + minimalOrg, "max_concurrent_reviews"},
+		{"zero poll concurrency", "[defaults]\npoll_concurrency = 0\n" + minimalOrg, "poll_concurrency"},
+		{"negative poll concurrency", "[defaults]\npoll_concurrency = -1\n" + minimalOrg, "poll_concurrency"},
+		{"too high poll concurrency", "[defaults]\npoll_concurrency = 17\n" + minimalOrg, "poll_concurrency"},
+		{"typo in poll_concurrency key", "[defaults]\npoll_concurreny = 4\n" + minimalOrg, "poll_concurreny"},
 		{"duplicate targets", "[[targets]]\norg = \"a\"\n[[targets]]\norg = \"a\"\n", "duplicate"},
 		{"empty engine", "[defaults]\nengine = \"\"\n" + minimalOrg, "engine"},
 	}
@@ -235,7 +255,7 @@ func TestTheExampleConfigParsesAndShowsEveryDefaultKey(t *testing.T) {
 	// Documentation that is not tested drifts: every key the example sets must
 	// mean what the comment says it means.
 	d := cfg.Defaults
-	if d.PollSeconds != 90 || d.MaxConcurrentReviews != 1 || d.Engine != "muse" || !d.SkipDrafts || !d.WaitForChecks ||
+	if d.PollSeconds != 90 || d.MaxConcurrentReviews != 1 || d.PollConcurrency != 8 || d.Engine != "muse" || !d.SkipDrafts || !d.WaitForChecks ||
 		d.WaitForChecksTimeoutMinutes != 30 || d.WaitForChecksScope != WaitForChecksScopeAll || !d.LoadRepoSkills ||
 		d.RunChecks || d.ReviewTimeoutMinutes != 30 || d.TokenEnv != "GH_TOKEN" || d.StateDir != "~/.local/state/reviewd" {
 		t.Errorf("example defaults = %+v", d)

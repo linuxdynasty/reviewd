@@ -135,7 +135,7 @@ func TestSingleTurnRepairRevalidatesFindingsAgainstCheckout(t *testing.T) {
 	fabricated := `{"severity":"P1","confidence":"high","class":"false-green-proof","title":"Fabricated",` +
 		`"file":"a.go","line":2,"quote":"does not exist in checkout","contract":"c","verification":"v","fix":"f"}`
 	eng := &repairingEngine{
-		recordingEngine: recordingEngine{out: reportWithProof("")},
+		recordingEngine: recordingEngine{out: []byte("```json\n" + string(report(fabricated)) + "\n```")},
 		repairOut:       report(fabricated),
 	}
 	r, gh, _, _ := repairSetup(t, eng)

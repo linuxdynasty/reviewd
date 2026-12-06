@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/linuxdynasty/reviewd/internal/engine"
+	"github.com/linuxdynasty/reviewd/internal/findings"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/ledger"
 	"github.com/linuxdynasty/reviewd/internal/poller"
@@ -32,7 +33,7 @@ func TestSingleTurnRepairPropagatesTransientError(t *testing.T) {
 				recordingEngine: recordingEngine{out: tc.reviewOut},
 				repairErr:       &engine.TransientError{RetryAfter: retryAfter, Msg: "HTTP 429 rate limit exceeded"},
 			}
-			r, gh, _, _ := repairSetup(t, eng)
+			r, gh, _, buf := repairSetup(t, eng)
 
 			_, err := r.Review(context.Background(), job)
 			if err == nil {
@@ -47,6 +48,9 @@ func TestSingleTurnRepairPropagatesTransientError(t *testing.T) {
 			}
 			if len(gh.reviews) != 0 {
 				t.Errorf("posted %d reviews, want 0", len(gh.reviews))
+			}
+			if tc.name == "parse_error" && !strings.Contains(buf.String(), "engine output unusable") {
+				t.Errorf("log missing unusable-output diagnostic on parse_error transient repair:\n%s", buf.String())
 			}
 		})
 
@@ -177,9 +181,10 @@ func TestSingleTurnRepairSkipsOversizedInputAndUsesFinalReport(t *testing.T) {
 	t.Run("multi-report raw on unaccounted_proof sends only final report without reviewd notes", func(t *testing.T) {
 		draft := `{"verdict":"DRAFT_OBSOLETE_VERDICT","proof_tier":"unit","summary":["DRAFT_OBSOLETE_SUMMARY"],"proof":[],"not_checked":["draft-only-note"],"findings":[]}`
 		final := `{"verdict":"FINAL_SELECTED_VERDICT","proof_tier":"unit","summary":["FINAL_SELECTED_SUMMARY"],"proof":[],"not_checked":["engine-own-note"],"findings":[]}`
+		repairedFinal := `{"verdict":"FINAL_SELECTED_VERDICT","proof_tier":"unit","summary":["FINAL_SELECTED_SUMMARY"],"proof":[{"requirement":"focused-tests","status":"satisfied","evidence":"go test ./..."}],"not_checked":["engine-own-note"],"findings":[]}`
 		eng := &repairingEngine{
 			recordingEngine: recordingEngine{out: []byte(draft + "\n" + final)},
-			repairOut:       report(""),
+			repairOut:       []byte(repairedFinal),
 		}
 		r, gh, _, _ := repairSetup(t, eng)
 		gh.branch = "trunk" // untrusted base adds a reviewd note before proof check
@@ -295,5 +300,118 @@ func TestSingleTurnRepairWarnsIfRepairModifiedCheckout(t *testing.T) {
 		if !strings.Contains(logOut, want) {
 			t.Errorf("log missing %q:\n%s", want, logOut)
 		}
+	}
+}
+
+func TestSingleTurnProofRepairRejectsAlteredFindingsOrVerdict(t *testing.T) {
+	origP2 := findings.Finding{
+		Severity: "P2", Confidence: "high", Class: "naming",
+		Title: "unclear variable name", File: "a.go", Line: 2,
+		Quote: "var added = 2", Contract: "clear naming",
+		Verification: "read a.go:2", Fix: "rename added",
+	}
+	origReport := findings.Report{
+		Verdict: "minor naming issue", ProofTier: "unit",
+		Summary: []string{"found one P2"}, NotChecked: []string{},
+		Findings: []findings.Finding{origP2}, Proof: []findings.ProofRow{},
+	}
+	origJSON, err := json.Marshal(origReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validProof := []findings.ProofRow{{
+		Requirement: "focused-tests", Status: "satisfied", Evidence: "go test ./...",
+	}}
+	mustMarshal := func(rep findings.Report) []byte {
+		b, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	alteredP2 := origP2
+	alteredP2.Title = "rewritten title"
+	inventedP1 := origP2
+	inventedP1.Severity = "P1"
+	inventedP1.Title = "invented blocker"
+
+	for _, tc := range []struct {
+		name      string
+		repaired  findings.Report
+		wantError bool
+	}{
+		{
+			name: "drops original P2 finding",
+			repaired: findings.Report{
+				Verdict: origReport.Verdict, ProofTier: "unit",
+				Summary: origReport.Summary, NotChecked: []string{},
+				Findings: []findings.Finding{}, Proof: validProof,
+			},
+			wantError: true,
+		},
+		{
+			name: "alters original P2 finding",
+			repaired: findings.Report{
+				Verdict: origReport.Verdict, ProofTier: "unit",
+				Summary: origReport.Summary, NotChecked: []string{},
+				Findings: []findings.Finding{alteredP2}, Proof: validProof,
+			},
+			wantError: true,
+		},
+		{
+			name: "invents extra blocking finding",
+			repaired: findings.Report{
+				Verdict: origReport.Verdict, ProofTier: "unit",
+				Summary: origReport.Summary, NotChecked: []string{},
+				Findings: []findings.Finding{origP2, inventedP1}, Proof: validProof,
+			},
+			wantError: true,
+		},
+		{
+			name: "changes verdict",
+			repaired: findings.Report{
+				Verdict: "all clear", ProofTier: "unit",
+				Summary: origReport.Summary, NotChecked: []string{},
+				Findings: []findings.Finding{origP2}, Proof: validProof,
+			},
+			wantError: true,
+		},
+		{
+			name: "preserves findings and verdict",
+			repaired: findings.Report{
+				Verdict: origReport.Verdict, ProofTier: "unit",
+				Summary: origReport.Summary, NotChecked: []string{},
+				Findings: []findings.Finding{origP2}, Proof: validProof,
+			},
+			wantError: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eng := &repairingEngine{
+				recordingEngine: recordingEngine{out: origJSON},
+				repairOut:       mustMarshal(tc.repaired),
+			}
+			r, gh, _, buf := repairSetup(t, eng)
+			res, err := r.Review(context.Background(), job)
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), "engine omitted required proof row(s)") {
+					t.Fatalf("Review() error = %v, want omitted-proof retry error", err)
+				}
+				if len(gh.reviews) != 0 {
+					t.Errorf("posted %d reviews, want 0 when proof repair altered report", len(gh.reviews))
+				}
+				if !strings.Contains(buf.String(), "single-turn proof repair altered findings or verdict") {
+					t.Errorf("log missing rejection warning:\n%s", buf.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Review() error = %v, want nil", err)
+			}
+			if len(gh.reviews) != 1 || res.P2 != 1 {
+				t.Fatalf("posted=%d res.P2=%d, want 1 review with 1 P2 finding", len(gh.reviews), res.P2)
+			}
+		})
 	}
 }

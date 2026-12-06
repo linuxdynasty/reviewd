@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,7 @@ func (r *Reviewer) parseAndValidate(
 	if parseErr != nil {
 		repairedRaw, dur, ok, repairErr := r.tryRepair(ctx, ectx, eng, job, co, proofIDs, "parse_error", raw, parseErr, nil)
 		if repairErr != nil {
+			_ = r.logUnusableOutput(ctx, job.Repo, pr.Number, raw, parseErr)
 			return findings.Report{}, findings.Checked{}, repairErr
 		}
 		if !ok {
@@ -103,18 +105,24 @@ func (r *Reviewer) parseAndValidate(
 					return findings.Report{}, findings.Checked{}, repairErr
 				}
 				if ok {
-					repaired = true
-					repairReason = "unaccounted_proof"
-					repairDur = dur
-					rep, nReports, parseErr = findings.ParseAll(repairedRaw)
-					if parseErr != nil {
-						return findings.Report{}, findings.Checked{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, repairedRaw, parseErr)
+					candRep, candReports, candParseErr := findings.ParseAll(repairedRaw)
+					if candParseErr != nil {
+						return findings.Report{}, findings.Checked{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, repairedRaw, candParseErr)
 					}
-					if nReports > 1 {
-						r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
+					if candReports > 1 {
+						r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", candReports)
 					}
-					rep.NotChecked = prependNotes(notes, rep.NotChecked)
-					checked = findings.CheckWithProof(rep, diffIdx, co, proofIDs)
+					if !proofRepairPreservedOriginal(origRep, candRep) {
+						r.log().Warn("single-turn proof repair altered findings or verdict; falling back to retry",
+							"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA)
+					} else {
+						repaired = true
+						repairReason = "unaccounted_proof"
+						repairDur = dur
+						rep = candRep
+						rep.NotChecked = prependNotes(notes, rep.NotChecked)
+						checked = findings.CheckWithProof(rep, diffIdx, co, proofIDs)
+					}
 				}
 			}
 		}
@@ -140,6 +148,13 @@ func shouldRetryUnaccountedProof(checked findings.Checked, finalAttempt bool) bo
 	}
 	counts := checked.Counts()
 	return counts.P0+counts.P1 == 0 && checked.RejectedBlocking() == 0
+}
+
+// proofRepairPreservedOriginal reports whether a proof-omission repair kept the
+// original verdict and exact findings unchanged so a single-turn repair pass
+// cannot silently drop, alter, or invent findings.
+func proofRepairPreservedOriginal(orig, repaired findings.Report) bool {
+	return repaired.Verdict == orig.Verdict && slices.Equal(repaired.Findings, orig.Findings)
 }
 
 func prependNotes(notes, engineNotes []string) []string {

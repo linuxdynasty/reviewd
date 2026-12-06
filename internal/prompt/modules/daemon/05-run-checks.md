@@ -18,8 +18,10 @@ point the tools at it (for example
 for Go, `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`,
 `XDG_CACHE_HOME=$D/cache`, `TMPDIR=$D/tmp`, `PYTHONDONTWRITEBYTECODE=1`). For
 Go repositories, reviewd may pre-warm `$D/gocache` and set a read-only
-`GOMODCACHE` from the base branch; leave `GOMODCACHE` unchanged unless the
-change adds a dependency that requires downloading into `$D/gomod`. Run
+`GOMODCACHE` from the base branch; leave `GOMODCACHE` unchanged unless a Go
+command reports a missing module or a read-only module-cache error (for example
+when the change adds a dependency or touches a module outside the warmed set),
+in which case re-run it with `GOMODCACHE=$D/gomod`. Run
 `export D={{SCRATCH}}; mkdir -p $D/tmp $D/gotmp` first. Make any mutation of the production code in a
 copy under `$D`, never in `repo/`.
 

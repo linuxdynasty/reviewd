@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
@@ -132,35 +131,6 @@ func TestSingleTurnRepairNeverLeaksCredentials(t *testing.T) {
 	})
 }
 
-func TestSingleTurnRepairTruncatesOversizedPriorOutputOnUTF8Boundary(t *testing.T) {
-	// Place a 3-byte UTF-8 rune ("€") straddling maxRepairInputBytes.
-	prefix := strings.Repeat("a", maxRepairInputBytes-1)
-	raw := []byte(prefix + "€" + strings.Repeat("b", 1000))
-
-	eng := &repairingEngine{
-		recordingEngine: recordingEngine{out: raw},
-		repairOut:       report(""),
-	}
-	r, _, _, _ := repairSetup(t, eng)
-
-	if _, err := r.Review(context.Background(), job); err != nil {
-		t.Fatalf("Review() error = %v", err)
-	}
-	if eng.repairCalls != 1 {
-		t.Fatalf("Repair calls = %d, want 1", eng.repairCalls)
-	}
-	prompt := eng.repairReqs[0].Prompt
-	if !utf8.ValidString(prompt) {
-		t.Fatal("repair prompt contains invalid UTF-8 after truncation")
-	}
-	if !strings.Contains(prompt, "... (cut)") {
-		t.Errorf("repair prompt was not truncated:\nlen=%d", len(prompt))
-	}
-	if len(prompt) > maxRepairInputBytes+4096 {
-		t.Errorf("repair prompt length = %d, want bounded near %d", len(prompt), maxRepairInputBytes)
-	}
-}
-
 func TestSingleTurnRepairRevalidatesFindingsAgainstCheckout(t *testing.T) {
 	fabricated := `{"severity":"P1","confidence":"high","class":"false-green-proof","title":"Fabricated",` +
 		`"file":"a.go","line":2,"quote":"does not exist in checkout","contract":"c","verification":"v","fix":"f"}`
@@ -248,6 +218,9 @@ esac
 	t.Logf("single-turn repair end-to-end recovered in %v (1 review + 1 bash-denied repair)", elapsed)
 }
 
+// BenchmarkSingleTurnRepairVsFullRetry uses synthetic hardcoded sleeps
+// (50ms review / 5ms repair) to measure harness overhead and invocation-count
+// reduction, not real LLM or provider latencies.
 func BenchmarkSingleTurnRepairVsFullRetry(b *testing.B) {
 	const (
 		reviewLatency = 50 * time.Millisecond
@@ -256,8 +229,10 @@ func BenchmarkSingleTurnRepairVsFullRetry(b *testing.B) {
 
 	b.Run("full_retry_non_repairer", func(b *testing.B) {
 		for range b.N {
+			b.StopTimer()
 			eng := &recordingEngine{out: reportWithProof(""), sleep: reviewLatency}
 			r, _, _ := setupBench(b, eng)
+			b.StartTimer()
 			if _, err := r.Review(context.Background(), job); err == nil {
 				b.Fatal("first attempt unexpectedly succeeded")
 			}
@@ -270,12 +245,14 @@ func BenchmarkSingleTurnRepairVsFullRetry(b *testing.B) {
 
 	b.Run("single_turn_repair", func(b *testing.B) {
 		for range b.N {
+			b.StopTimer()
 			eng := &repairingEngine{
 				recordingEngine: recordingEngine{out: reportWithProof(""), sleep: reviewLatency},
 				repairOut:       report(""),
 				repairSleep:     repairLatency,
 			}
 			r, _, _ := setupBench(b, eng)
+			b.StartTimer()
 			if _, err := r.Review(context.Background(), job); err != nil {
 				b.Fatalf("repaired attempt failed: %v", err)
 			}

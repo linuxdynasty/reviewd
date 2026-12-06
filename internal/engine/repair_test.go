@@ -24,7 +24,7 @@ func TestOnlyOpenCodeImplementsRepairer(t *testing.T) {
 		"echo":   Echo{},
 	} {
 		if _, ok := any(eng).(Repairer); ok {
-			t.Errorf("%s unexpectedly implements Repairer; native-schema/built-in engines must not", name)
+			t.Errorf("%s unexpectedly implements Repairer; only opencode currently implements Repairer", name)
 		}
 	}
 }

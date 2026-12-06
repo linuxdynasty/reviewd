@@ -3,6 +3,7 @@ package review
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,8 +26,9 @@ const (
 	// before starting a single-turn repair pass.
 	repairMinBudget = 5 * time.Second
 
-	// maxRepairInputBytes bounds the prior engine output embedded in a repair
-	// prompt so oversized responses cannot overflow model context limits.
+	// maxRepairInputBytes is the largest prior engine output eligible for
+	// single-turn repair. Larger outputs fall back to a full retry rather than
+	// truncating JSON and risking silently dropped findings.
 	maxRepairInputBytes = 64 << 10
 )
 
@@ -53,7 +55,10 @@ func (r *Reviewer) parseAndValidate(
 
 	rep, nReports, parseErr := findings.ParseAll(raw)
 	if parseErr != nil {
-		repairedRaw, dur, ok := r.tryRepair(ctx, ectx, eng, job, co, proofIDs, "parse_error", raw, parseErr, nil)
+		repairedRaw, dur, ok, repairErr := r.tryRepair(ctx, ectx, eng, job, co, proofIDs, "parse_error", raw, parseErr, nil)
+		if repairErr != nil {
+			return findings.Report{}, findings.Checked{}, repairErr
+		}
 		if !ok {
 			return findings.Report{}, findings.Checked{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, raw, parseErr)
 		}
@@ -70,6 +75,9 @@ func (r *Reviewer) parseAndValidate(
 		// last one is its final answer.
 		r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
 	}
+	// Preserve the selected final report before prepending reviewd's own notes
+	// so proof repair sees only the final engine JSON and never reviewd notes.
+	origRep := rep
 	// reviewd's own notes go first: the posted list is capped, so an engine with
 	// a long list of its own must not push them out of the review.
 	rep.NotChecked = prependNotes(notes, rep.NotChecked)
@@ -85,19 +93,29 @@ func (r *Reviewer) parseAndValidate(
 	// with zero posted reviews.
 	if shouldRetryUnaccountedProof(checked, job.FinalAttempt) {
 		if !repaired {
-			if repairedRaw, dur, ok := r.tryRepair(ctx, ectx, eng, job, co, proofIDs, "unaccounted_proof", raw, nil, checked.UnaccountedProof); ok {
-				repaired = true
-				repairReason = "unaccounted_proof"
-				repairDur = dur
-				rep, nReports, parseErr = findings.ParseAll(repairedRaw)
-				if parseErr != nil {
-					return findings.Report{}, findings.Checked{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, repairedRaw, parseErr)
+			repairInput, err := json.Marshal(origRep)
+			if err != nil {
+				r.log().Warn("could not marshal report for single-turn repair; falling back to retry",
+					"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "error", err)
+			} else {
+				repairedRaw, dur, ok, repairErr := r.tryRepair(ctx, ectx, eng, job, co, proofIDs, "unaccounted_proof", repairInput, nil, checked.UnaccountedProof)
+				if repairErr != nil {
+					return findings.Report{}, findings.Checked{}, repairErr
 				}
-				if nReports > 1 {
-					r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
+				if ok {
+					repaired = true
+					repairReason = "unaccounted_proof"
+					repairDur = dur
+					rep, nReports, parseErr = findings.ParseAll(repairedRaw)
+					if parseErr != nil {
+						return findings.Report{}, findings.Checked{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, repairedRaw, parseErr)
+					}
+					if nReports > 1 {
+						r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
+					}
+					rep.NotChecked = prependNotes(notes, rep.NotChecked)
+					checked = findings.CheckWithProof(rep, diffIdx, co, proofIDs)
 				}
-				rep.NotChecked = prependNotes(notes, rep.NotChecked)
-				checked = findings.CheckWithProof(rep, diffIdx, co, proofIDs)
 			}
 		}
 		if shouldRetryUnaccountedProof(checked, job.FinalAttempt) {
@@ -159,43 +177,51 @@ func (r *Reviewer) tryRepair(
 	co Checkout,
 	proofIDs []string,
 	reason string,
-	raw []byte,
+	repairInput []byte,
 	parseErr error,
 	missingProof []string,
-) ([]byte, time.Duration, bool) {
+) ([]byte, time.Duration, bool, error) {
 	if job.FinalAttempt {
-		return nil, 0, false
+		return nil, 0, false, nil
 	}
 	repEng, ok := eng.(engine.Repairer)
 	if !ok {
-		return nil, 0, false
+		return nil, 0, false, nil
+	}
+	if len(bytes.TrimSpace(repairInput)) == 0 {
+		return nil, 0, false, nil
 	}
 	pr := job.PR
+	if len(repairInput) > maxRepairInputBytes {
+		r.log().Warn("prior engine output exceeds repair input limit; falling back to full retry",
+			"reason", reason, "repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "bytes", len(repairInput))
+		return nil, 0, false, nil
+	}
 	secrets := r.secrets(ctx, job.Repo)
 	var leaks bool
 	if parseErr != nil {
-		leaks = poster.LeaksTexts([]string{string(raw), parseErr.Error()}, secrets)
+		leaks = poster.LeaksTexts([]string{string(repairInput), parseErr.Error()}, secrets)
 	} else {
-		leaks = poster.LeaksText(string(raw), secrets)
+		leaks = poster.LeaksText(string(repairInput), secrets)
 	}
 	if leaks {
 		r.log().Warn("skipping single-turn repair because engine output contained a credential",
 			"reason", reason, "repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA)
-		return nil, 0, false
+		return nil, 0, false, nil
 	}
 	rctx, cancel, ok := repairContext(ectx)
 	if !ok {
 		r.log().Warn("skipping single-turn repair; insufficient remaining timeout budget",
 			"reason", reason, "repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA)
-		return nil, 0, false
+		return nil, 0, false, nil
 	}
 	defer cancel()
 
 	var promptText string
 	if parseErr != nil {
-		promptText = buildParseRepairPrompt(raw, parseErr, proofIDs)
+		promptText = buildParseRepairPrompt(repairInput, parseErr, proofIDs)
 	} else {
-		promptText = buildProofRepairPrompt(raw, missingProof)
+		promptText = buildProofRepairPrompt(repairInput, missingProof)
 	}
 
 	start := time.Now()
@@ -206,16 +232,22 @@ func (r *Reviewer) tryRepair(
 		Prompt:    promptText,
 	})
 	dur := time.Since(start)
+	r.warnIfModified(ctx, co, job.Repo, pr.Number)
 	if err != nil {
 		logErr := err
 		if poster.LeaksText(logErr.Error(), r.secrets(ctx, job.Repo)) {
 			logErr = errors.New("engine repair failed; its message was withheld because it contained a credential")
 		}
+		if after, ok := engine.IsTransient(err); ok {
+			r.log().Warn("single-turn repair hit transient engine error; backing off",
+				"reason", reason, "repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "retry_after", after, "error", logErr)
+			return nil, 0, false, &engine.TransientError{RetryAfter: after, Msg: logErr.Error()}
+		}
 		r.log().Warn("single-turn repair failed; falling back to retry",
 			"reason", reason, "repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "error", logErr)
-		return nil, 0, false
+		return nil, 0, false, nil
 	}
-	return out, dur, true
+	return out, dur, true, nil
 }
 
 func buildParseRepairPrompt(raw []byte, parseErr error, proofIDs []string) string {
@@ -234,12 +266,8 @@ func buildParseRepairPrompt(raw []byte, parseErr error, proofIDs []string) strin
 		b.WriteString(". Never fabricate `satisfied` without evidence already observed; use `missing` or `not_applicable` with honest evidence when not verified.\n")
 	}
 	b.WriteString("\nPrevious output:\n")
-	if len(bytes.TrimSpace(raw)) == 0 {
-		b.WriteString("(empty)\n")
-	} else {
-		b.WriteString(boundedText(string(raw), maxRepairInputBytes))
-		b.WriteString("\n")
-	}
+	b.Write(raw)
+	b.WriteString("\n")
 	return b.String()
 }
 
@@ -259,7 +287,7 @@ func buildProofRepairPrompt(raw []byte, missingIDs []string) string {
 	b.WriteString("- Never fabricate `status: \"satisfied\"` without concrete evidence you already observed. If you did not verify a requirement, set `status` to `\"missing\"` (or `\"not_applicable\"` if it genuinely does not apply) with honest `evidence`.\n")
 	b.WriteString("- Output ONLY a single valid JSON object matching the report schema, with no surrounding prose or Markdown code fences.\n")
 	b.WriteString("\nPrevious report:\n")
-	b.WriteString(boundedText(string(raw), maxRepairInputBytes))
+	b.Write(raw)
 	b.WriteString("\n")
 	return b.String()
 }

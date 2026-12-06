@@ -236,36 +236,12 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		return poller.Result{}, err
 	}
 	r.warnIfModified(ctx, co, job.Repo, pr.Number)
-	rep, nReports, err := findings.ParseAll(raw)
-	if err != nil {
-		return poller.Result{}, r.logUnusableOutput(ctx, job.Repo, pr.Number, raw, err)
-	}
-	if nReports > 1 {
-		// The engine answered, finished a check, and sent a revised report. The
-		// last one is its final answer.
-		r.log().Info("the engine sent several reports; the last one is used", "repo", job.Repo, "pr", pr.Number, "reports", nReports)
-	}
 	if pk.DiffTruncated {
 		notes = append(notes, "Part of the diff was not shown to the reviewer; changes beyond what it saw were not reviewed.")
 	}
-	// reviewd's own notes go first: the posted list is capped, so an engine with
-	// a long list of its own must not push them out of the review.
-	rep.NotChecked = append(notes, rep.NotChecked...)
-	checked := findings.CheckWithProof(rep, findings.ParseDiff(pk.Diff), co, proofreq.IDs(pk.ProofRequirements))
-	// Retry when the engine omitted a required proof row, the report has no
-	// blocking findings (no P0/P1 and no rejected blocking findings), and
-	// attempts remain. Reports with P0/P1 or rejected blocking findings post
-	// immediately so real defects are never delayed; reports with only P2/P3 or
-	// zero findings retry instead of posting a false verdict=blocking purely
-	// from a formatting omission. Exhausted final attempts fall through to post
-	// a blocking review naming the omitted proof rather than stranding the head
-	// with zero posted reviews.
-	counts := checked.Counts()
-	if len(checked.UnaccountedProof) > 0 && counts.P0+counts.P1 == 0 && checked.RejectedBlocking() == 0 && !job.FinalAttempt {
-		omitted := strings.Join(checked.UnaccountedProof, ", ")
-		r.log().Warn("engine omitted required proof rows; not posting so poller retries",
-			"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "unaccounted_proof", omitted)
-		return poller.Result{}, fmt.Errorf("engine omitted required proof row(s): %s", omitted)
+	rep, checked, err := r.parseAndValidate(ctx, ectx, eng, job, co, pk, notes, raw)
+	if err != nil {
+		return poller.Result{}, err
 	}
 
 	res, err := poster.PostGuarded(ctx, r.GitHub, job.Repo, pk.Pull.PullRequest, rep, checked, r.secrets(ctx, job.Repo))

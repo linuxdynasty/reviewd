@@ -72,6 +72,30 @@ type Engine interface {
 	Review(ctx context.Context, req Request) ([]byte, error)
 }
 
+// RepairRequest asks a non-schema engine to fix a minor JSON formatting
+// error or omitted proof rows in its own prior output without re-running
+// the full review.
+type RepairRequest struct {
+	// Workspace is the only directory the engine may read.
+	Workspace string
+	// Model is the engine-specific model id; empty means the engine default.
+	Model string
+	// Effort is the reasoning effort; empty means the engine default.
+	Effort string
+	// ProofIDs constrains the report schema's proof requirement enum.
+	ProofIDs []string
+	// Prompt is the tightly-bounded single-turn repair instruction built by reviewd.
+	Prompt string
+}
+
+// Repairer is an optional capability implemented by engines that lack
+// native JSON output-schema enforcement (such as OpenCode).
+type Repairer interface {
+	// Repair runs a bounded read-only repair pass and returns the repaired raw
+	// JSON report. Implementations must never allow shell execution.
+	Repair(ctx context.Context, req RepairRequest) ([]byte, error)
+}
+
 // Names lists the supported engine names.
 func Names() []string {
 	return []string{"muse", "codex", "claude", "opencode", "cursor", "pi", "echo"}

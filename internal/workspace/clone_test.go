@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,5 +112,28 @@ func TestCopyDirFallbackSkipsSymlinksAndEnforcesByteCap(t *testing.T) {
 	}
 	if _, err := os.Stat(dstCap); !os.IsNotExist(err) {
 		t.Errorf("partial destination survived byte-cap error: %v", err)
+	}
+}
+
+func TestCopyDirFallbackChecksBudgetBeforeWritingDestination(t *testing.T) {
+	t.Parallel()
+	src := filepath.Join(t.TempDir(), "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "big"), []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(t.TempDir(), "ro-parent")
+	if err := os.MkdirAll(parent, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+	// Because dst's parent is read-only, attempting to create dst before checking
+	// the byte budget would fail with permission denied instead of the byte-limit error.
+	err := copyDirFallback(src, filepath.Join(parent, "dst"), 5)
+	if err == nil || !strings.Contains(err.Error(), "exceeded byte limit") {
+		t.Fatalf("copyDirFallback() error = %v, want exceeded byte limit before creating dst", err)
 	}
 }

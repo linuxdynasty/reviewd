@@ -18,6 +18,30 @@ type dirMtime struct {
 	modTime time.Time
 }
 
+// checkFallbackCopyBudget verifies that the total size of regular files under
+// src does not exceed maxBytes, returning early without writing anything to the
+// destination if the cap would be exceeded.
+func checkFallbackCopyBudget(src string, maxBytes int64) error {
+	var total int64
+	return filepath.WalkDir(src, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 || d.IsDir() || !d.Type().IsRegular() {
+			return nil
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += fi.Size()
+		if total > maxBytes {
+			return fmt.Errorf("workspace: cache copy exceeded byte limit")
+		}
+		return nil
+	})
+}
+
 // copyDirFallback recursively copies regular files and directories from src to
 // dst, skipping symlinks and special files, preserving mtimes, and failing if
 // total copied bytes exceed maxBytes. On failure it removes any partial dst.
@@ -28,6 +52,9 @@ func copyDirFallback(src, dst string, maxBytes int64) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("workspace: clone source %q is not a directory", src)
+	}
+	if err := checkFallbackCopyBudget(src, maxBytes); err != nil {
+		return err
 	}
 	var copied int64
 	var dirs []dirMtime

@@ -214,11 +214,8 @@ func (c *Checkout) warmGoCache(ctx context.Context, cacheDir, baseSHA string) Go
 		return GoCache{}
 	}
 	recordedModHash := ""
-	switch {
-	case modReady:
+	if modReady {
 		recordedModHash = modHash
-	case hasOld && oldMeta.ModHash != "" && isDir(filepath.Join(cacheDir, "gomod-"+oldMeta.ModHash)):
-		recordedModHash = oldMeta.ModHash
 	}
 	meta := goCacheMeta{
 		BaseSHA:   baseSHA,

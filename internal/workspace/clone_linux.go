@@ -24,6 +24,7 @@ func cloneDir(src, dst string) error {
 		return fmt.Errorf("workspace: clone source %q is not a directory", src)
 	}
 	var copied int64
+	var checkedFallbackBudget bool
 	var dirs []dirMtime
 	walkErr := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -54,7 +55,7 @@ func cloneDir(src, dst string) error {
 			dirs = append(dirs, dirMtime{path: target, modTime: fi.ModTime()})
 			return nil
 		}
-		n, err := cloneOrCopyFile(p, target, fi.Mode().Perm()|0o600, maxFallbackCopyBytes-copied)
+		n, err := cloneOrCopyFile(src, p, target, fi.Mode().Perm()|0o600, maxFallbackCopyBytes-copied, &checkedFallbackBudget)
 		if err != nil {
 			return err
 		}
@@ -72,11 +73,13 @@ func cloneDir(src, dst string) error {
 	return nil
 }
 
-// cloneOrCopyFile reflinks src to dst with FICLONE, falling back to a bounded
-// copy when the filesystem does not support reflinks. Reflinked files count as
-// 0 fallback bytes copied.
-func cloneOrCopyFile(src, dst string, mode fs.FileMode, maxBytes int64) (int64, error) {
-	in, err := os.Open(src)
+// cloneOrCopyFile reflinks srcFile to dst with FICLONE, falling back to a
+// bounded copy when the filesystem does not support reflinks. Reflinked files
+// count as 0 fallback bytes copied. On the first non-reflink fallback, it
+// pre-checks the full source tree size against maxFallbackCopyBytes so an
+// oversized cache degrades to cold without copying up to the cap first.
+func cloneOrCopyFile(srcRoot, srcFile, dst string, mode fs.FileMode, maxBytes int64, checkedBudget *bool) (int64, error) {
+	in, err := os.Open(srcFile)
 	if err != nil {
 		return 0, err
 	}
@@ -91,6 +94,14 @@ func cloneOrCopyFile(src, dst string, mode fs.FileMode, maxBytes int64) (int64, 
 			return 0, err
 		}
 		return 0, nil
+	}
+	if !*checkedBudget {
+		*checkedBudget = true
+		if err := checkFallbackCopyBudget(srcRoot, maxFallbackCopyBytes); err != nil {
+			_ = out.Close()
+			_ = os.Remove(dst)
+			return 0, err
+		}
 	}
 	if maxBytes < 0 {
 		_ = out.Close()

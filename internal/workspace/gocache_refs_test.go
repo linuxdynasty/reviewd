@@ -338,3 +338,61 @@ if [ "$1" = "build" ]; then mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"
 		t.Errorf("go was invoked after stale meta cleanup:\n%s", b)
 	}
 }
+
+func TestPrepareGoCacheFailedModDownloadDoesNotRecordStaleModHash(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	base1 := r.commit("1", map[string]string{"go.mod": "module ex\n\ngo 1.27\n", "a.go": "package ex\n"})
+	base2 := r.commit("2", map[string]string{"go.mod": "module ex\n\ngo 1.27\n\nrequire example.com/newdep v1.0.0\n", "a.go": "package ex\n"})
+	head := r.commit("7", map[string]string{"a.go": "package ex\n// pr\n"})
+
+	m := newGoCacheManager(t, r)
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm1' > "$GOMODCACHE/pkg/x"; exit 0; fi
+if [ "$1" = "build" ]; then mkdir -p "$GOCACHE/00"; printf 'b1' > "$GOCACHE/00/b"; exit 0; fi
+`)
+	co1, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc1 := co1.PrepareGoCache(context.Background(), base1, true)
+	co1.Close()
+	if gc1.ModCache == "" {
+		t.Fatal("warm base1 got empty ModCache")
+	}
+
+	// Simulate go mod download failing for base2 (whose go.mod differs from base1).
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+if [ "$1" = "mod" ]; then echo "network down" >&2; exit 1; fi
+exit 1
+`)
+	co2, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc2 := co2.PrepareGoCache(context.Background(), base2, true)
+	co2.Close()
+	if gc2.ModCache != "" || gc2.BuildCache != "" {
+		t.Errorf("failed mod download for base2 returned %+v, want empty GoCache", gc2)
+	}
+
+	meta, ok := readGoCacheMeta(m.goCacheDir("o/r"))
+	if !ok {
+		t.Fatal("expected meta.json after failed base2 warm")
+	}
+	if meta.BaseSHA != base2 || meta.ModHash != "" || meta.BuildOK {
+		t.Errorf("meta after failed base2 mod download = %+v, want BaseSHA=%s ModHash=\"\" BuildOK=false", meta, base2)
+	}
+
+	// A follow-up trusted review on base2 must also stay cold rather than mounting base1's GOMODCACHE.
+	co3, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co3.Close()
+	if gc3 := co3.PrepareGoCache(context.Background(), base2, true); gc3.ModCache != "" || gc3.BuildCache != "" {
+		t.Errorf("follow-up base2 returned %+v, want empty GoCache", gc3)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -19,7 +20,18 @@ type OpenCode struct {
 // Review runs `opencode run --standalone --format json` against req.Workspace
 // and extracts the assistant report from its JSON stream.
 func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
-	schema, err := schemaForProofIDs(req.ProofIDs)
+	return o.run(ctx, req.Workspace, req.Model, req.Prompt, req.ProofIDs, req.RunChecks, limitEnv(req))
+}
+
+// Repair runs a single-turn read-only `opencode run --standalone --format json`
+// pass with shell execution unconditionally denied so the engine can only fix
+// JSON formatting or complete omitted proof rows from its prior output.
+func (o OpenCode) Repair(ctx context.Context, req RepairRequest) ([]byte, error) {
+	return o.run(ctx, req.Workspace, req.Model, req.Prompt, req.ProofIDs, false, nil)
+}
+
+func (o OpenCode) run(ctx context.Context, workspace, model, prompt string, proofIDs []string, allowBash bool, extraEnv []string) ([]byte, error) {
+	schema, err := schemaForProofIDs(proofIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +48,7 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		"webfetch":  "deny",
 		"websearch": "deny",
 	}
-	if !req.RunChecks {
+	if !allowBash {
 		perms["bash"] = "deny"
 	}
 	cfgBytes, err := json.Marshal(map[string]any{"permission": perms})
@@ -49,8 +61,8 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 	}
 
 	args := []string{"run", "--standalone", "--format", "json"}
-	if req.Model != "" {
-		args = append(args, "-m", req.Model)
+	if model != "" {
+		args = append(args, "-m", model)
 	}
 
 	bin := o.Bin
@@ -58,17 +70,18 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 		bin = "opencode"
 	}
 	prefixes := []string{"OPENCODE_"}
-	if p := modelProviderPrefix(req.Model); p != "" {
+	if p := modelProviderPrefix(model); p != "" {
 		prefixes = append(prefixes, p)
 	}
+	env := append(slices.Clone(extraEnv), "OPENCODE_CONFIG="+cfgFile)
 	stdout, err := runSubprocess(ctx, runSpec{
 		name:        "opencode",
 		bin:         bin,
 		args:        args,
-		dir:         req.Workspace,
-		stdin:       strings.NewReader(req.Prompt + schemaNote + string(schema)),
+		dir:         workspace,
+		stdin:       strings.NewReader(prompt + schemaNote + string(schema)),
 		envPrefixes: prefixes,
-		extraEnv:    append(limitEnv(req), "OPENCODE_CONFIG="+cfgFile),
+		extraEnv:    env,
 		stdout:      newEventFilter(),
 	})
 	if err != nil {
@@ -76,3 +89,5 @@ func (o OpenCode) Review(ctx context.Context, req Request) ([]byte, error) {
 	}
 	return extractOpenCodeJSONStream(stdout), nil
 }
+
+var _ Repairer = OpenCode{}

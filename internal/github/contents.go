@@ -24,7 +24,8 @@ var ErrUnusableRepoFile = errors.New("github: repository file is unusable")
 // files larger than maxBytes return an error wrapping ErrUnusableRepoFile.
 // Network, rate-limit, and other HTTP errors are returned directly.
 func (c *Client) ReadRepoFile(ctx context.Context, repo, ref, path string, maxBytes int64) ([]byte, bool, error) {
-	if err := validateRepoName(repo); err != nil {
+	owner, name, err := splitAndValidateRepoName(repo)
+	if err != nil {
 		return nil, false, err
 	}
 	if strings.TrimSpace(ref) == "" || strings.ContainsAny(ref, "\r\n\x00") {
@@ -37,12 +38,17 @@ func (c *Client) ReadRepoFile(ctx context.Context, repo, ref, path string, maxBy
 	if err != nil {
 		return nil, false, err
 	}
-	rawURL := c.baseURL + "/repos/" + repo + "/contents/" + escapedPath + "?ref=" + url.QueryEscape(ref)
-	body, _, err := c.do(ctx, ownerOf(repo), http.MethodGet, rawURL, "", nil)
+	rawURL := c.baseURL + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/contents/" + escapedPath + "?ref=" + url.QueryEscape(ref)
+	body, _, err := c.do(ctx, owner, http.MethodGet, rawURL, "", nil)
 	if err != nil {
 		var api *APIError
-		if errors.As(err, &api) && api.Status == http.StatusNotFound {
-			return nil, false, nil
+		if errors.As(err, &api) {
+			if api.Status == http.StatusNotFound {
+				return nil, false, nil
+			}
+			if api.Status == http.StatusForbidden && strings.Contains(strings.ToLower(api.Message), "too large") {
+				return nil, false, fmt.Errorf("%w: %s exceeds GitHub Contents API size limit (limit %d): %w", ErrUnusableRepoFile, path, maxBytes, err)
+			}
 		}
 		return nil, false, err
 	}
@@ -88,12 +94,14 @@ func (c *Client) ReadRepoFile(ctx context.Context, repo, ref, path string, maxBy
 	return decoded, true, nil
 }
 
-func validateRepoName(repo string) error {
+func splitAndValidateRepoName(repo string) (string, string, error) {
 	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") || strings.ContainsAny(repo, " \t\r\n?#\x00") {
-		return fmt.Errorf("github: invalid repo %q", repo)
+	if !ok || owner == "" || name == "" ||
+		owner == "." || owner == ".." || name == "." || name == ".." ||
+		strings.Contains(name, "/") || strings.ContainsAny(repo, " \t\r\n?#\x00\\%") {
+		return "", "", fmt.Errorf("github: invalid repo %q", repo)
 	}
-	return nil
+	return owner, name, nil
 }
 
 func escapeRepoPath(p string) (string, error) {

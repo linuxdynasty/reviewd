@@ -93,6 +93,18 @@ func TestReadRepoFilePreservesTransientAndRateLimitErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("403 non-size auth error stays APIError", func(t *testing.T) {
+		c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
+		}))
+		_, found, err := c.ReadRepoFile(context.Background(), "o/r", "abc123", ".reviewd.toml", 64<<10)
+		var api *APIError
+		if found || !errors.As(err, &api) || api.Status != http.StatusForbidden || errors.Is(err, ErrUnusableRepoFile) {
+			t.Fatalf("ReadRepoFile() = (found=%v, err=%v), want plain 403 *APIError", found, err)
+		}
+	})
+
 	t.Run("502 APIError", func(t *testing.T) {
 		c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
@@ -134,6 +146,16 @@ func TestReadRepoFileRejectsUnusableEntries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("403 Contents API too_large blob", func(t *testing.T) {
+		c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"This API returns blobs up to 1 MB in size. The requested blob is too large to fetch via the API, but you can use the Git Data API to request blobs up to 100 MB in size.","errors":[{"resource":"Blob","field":"data","code":"too_large"}]}`)
+		}))
+		got, found, err := c.ReadRepoFile(context.Background(), "o/r", "abc123", ".reviewd.toml", 64<<10)
+		if found || got != nil || !errors.Is(err, ErrUnusableRepoFile) {
+			t.Fatalf("ReadRepoFile() = (%v, %v, %v), want ErrUnusableRepoFile on 403 too_large", got, found, err)
+		}
+	})
 }
 
 func TestReadRepoFileValidatesInputs(t *testing.T) {
@@ -153,6 +175,12 @@ func TestReadRepoFileValidatesInputs(t *testing.T) {
 		{"repo missing slash", "owneronly", "abc", ".reviewd.toml", 1024},
 		{"repo with extra slash", "a/b/c", "abc", ".reviewd.toml", 1024},
 		{"repo with query", "o/r?x=1", "abc", ".reviewd.toml", 1024},
+		{"repo dotdot owner", "../evil", "abc", ".reviewd.toml", 1024},
+		{"repo dot owner", "./r", "abc", ".reviewd.toml", 1024},
+		{"repo dotdot name", "o/..", "abc", ".reviewd.toml", 1024},
+		{"repo dot name", "o/.", "abc", ".reviewd.toml", 1024},
+		{"repo backslash", `o/r\x`, "abc", ".reviewd.toml", 1024},
+		{"repo percent escape", "o/r%2f..", "abc", ".reviewd.toml", 1024},
 		{"empty ref", "o/r", "", ".reviewd.toml", 1024},
 		{"ref with newline", "o/r", "abc\ndef", ".reviewd.toml", 1024},
 		{"empty path", "o/r", "abc", "", 1024},

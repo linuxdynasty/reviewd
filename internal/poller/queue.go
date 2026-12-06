@@ -179,7 +179,8 @@ func (p *Poller) startReady(ctx context.Context, c *cycle, wg *sync.WaitGroup, a
 
 // start runs one review on a worker that owns an already acquired slot.
 func (p *Poller) start(ctx context.Context, h readyHead, c *cycle, sink outcomeSink, slots chan struct{}, wg *sync.WaitGroup) {
-	p.markInFlight(h.key)
+	reviewCtx, cancel := context.WithCancel(ctx)
+	entry := p.markInFlight(h.key, h.job.Repo, h.job.PR.Number, h.job.PR.HeadSHA, cancel)
 	c.update(func(s *Stats) { s.Dispatched++ })
 	wg.Add(1)
 	go func() {
@@ -187,10 +188,11 @@ func (p *Poller) start(ctx context.Context, h readyHead, c *cycle, sink outcomeS
 		// Clear in-flight state and release the slot only after review (and its
 		// ledger write, failure count, or rate-limit backoff) has completed.
 		defer func() {
+			cancel()
 			p.finish(h, rateLimited)
 			<-slots
 			wg.Done()
 		}()
-		rateLimited = p.review(ctx, h.job, sink)
+		rateLimited = p.review(ctx, reviewCtx, h.job, sink, entry)
 	}()
 }

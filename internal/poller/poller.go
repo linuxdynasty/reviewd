@@ -140,7 +140,7 @@ type Poller struct {
 	firstPending     map[string]time.Time
 	readySince       map[string]readyState
 	lastStatus       map[string]string
-	inFlight         map[string]struct{}
+	inFlight         map[string]*inFlightReview
 	actionsWarned    map[string]bool
 	memApprovedHeads map[string]bool
 	memMaxTriggerID  map[string]int64
@@ -363,26 +363,44 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 
 // review runs one dispatched review and records it on success. It reports
 // whether the review failed on a rate limit.
-func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) (rateLimited bool) {
+func (p *Poller) review(parentCtx, reviewCtx context.Context, job Job, sink outcomeSink, entry *inFlightReview) (rateLimited bool) {
 	pr := job.PR
 	key := headKey(job.Repo, pr)
 	log := p.log().With("repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "repush", job.Repush, "engine", job.Engine)
+	if entry.isSuperseded() {
+		log.Info("in-flight review cancelled by newer push", "duration", "0s")
+		return false
+	}
 	log.Info("dispatching review")
-	p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "pending", "reviewing changes", "")
+	p.publishStatus(reviewCtx, job.Repo, pr.HeadSHA, key, "pending", "reviewing changes", "")
 	began := time.Now()
-	res, err := p.safeReview(ctx, job)
+	res, err := p.safeReview(reviewCtx, job)
 	if err != nil {
-		sink.noteFailed()
-		log.Error("review failed; not recorded, will retry", "error", err, "duration", time.Since(began).Round(time.Millisecond).String())
+		dur := time.Since(began).Round(time.Millisecond).String()
 		if p.noteRateLimit(sink, err) {
+			if entry.isSuperseded() {
+				log.Info("in-flight review cancelled by newer push", "duration", dur)
+				return true
+			}
+			sink.noteFailed()
+			log.Error("review failed; not recorded, will retry", "error", err, "duration", dur)
 			return true
 		}
+		if entry.isSuperseded() {
+			log.Info("in-flight review cancelled by newer push", "duration", dur)
+			return false
+		}
+		sink.noteFailed()
+		log.Error("review failed; not recorded, will retry", "error", err, "duration", dur)
 		if n := p.noteFailure(key); n >= p.maxAttempts() {
-			p.publishStatus(ctx, job.Repo, pr.HeadSHA, key, "error", fmt.Sprintf("reviewd gave up after %d failed attempts", n), "")
+			p.publishStatus(parentCtx, job.Repo, pr.HeadSHA, key, "error", fmt.Sprintf("reviewd gave up after %d failed attempts", n), "")
 		}
 		return false
 	}
-	p.publishReviewOutcome(ctx, job, res)
+	// If safeReview returned nil, the review was already posted to GitHub
+	// before any repush cancellation took effect. Publish and record using
+	// parentCtx so a late cancel on reviewCtx does not lose the ledger record.
+	p.publishReviewOutcome(parentCtx, job, res)
 	if job.Recorded {
 		// The head already has its row. Writing nothing keeps the first
 		// review as the record and the daemon's skip of this head intact. A head
@@ -392,7 +410,7 @@ func (p *Poller) review(ctx context.Context, job Job, sink outcomeSink) (rateLim
 			"duration", time.Since(began).Round(time.Millisecond).String())
 		return false
 	}
-	err = p.Store.Record(ctx, ledger.Entry{
+	err = p.Store.Record(parentCtx, ledger.Entry{
 		Repo: job.Repo, PR: pr.Number, HeadSHA: pr.HeadSHA, ReviewID: res.ReviewID,
 		Engine: job.Engine, P0: res.P0, P1: res.P1, P2: res.P2, Findings: res.Findings,
 	})

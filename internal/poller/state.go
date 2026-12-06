@@ -54,6 +54,13 @@ func (p *Poller) markInFlight(key string) {
 	p.inFlight[key] = struct{}{}
 }
 
+// InFlightCount returns the number of reviews currently in flight.
+func (p *Poller) InFlightCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.inFlight)
+}
+
 // forgetUnseen drops per-head state for heads that are no longer open (closed,
 // or replaced by a new push) or whose repository is no longer polled, which
 // bounds the maps. It is only called after a

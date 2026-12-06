@@ -90,13 +90,21 @@ func (s stopOnError) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// limitEnv returns the variables that bound what a review may use on the host.
-// They are appended after the allowlist, which drops any inherited value.
+// limitEnv returns the variables that bound what a review may use on the host
+// and point Go checks at any pre-warmed caches. They are appended after the
+// allowlist, which drops any inherited value.
 func limitEnv(req Request) []string {
-	if req.MaxProcs <= 0 {
-		return nil
+	var env []string
+	if req.MaxProcs > 0 {
+		env = append(env, "GOMAXPROCS="+strconv.Itoa(req.MaxProcs))
 	}
-	return []string{"GOMAXPROCS=" + strconv.Itoa(req.MaxProcs)}
+	if req.GoModCache != "" {
+		env = append(env, "GOMODCACHE="+req.GoModCache)
+	}
+	if req.GoCache != "" {
+		env = append(env, "GOCACHE="+req.GoCache)
+	}
+	return env
 }
 
 // engineEnv passes the engine only base POSIX/XDG variables and variables whose

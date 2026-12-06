@@ -17,7 +17,8 @@ Keeping these limits is up to you:
   is something to report, not to work around.
 - Never read outside `repo/`, `packet/`, and the scratch directory, except the
   base branch's rules and skills at the workspace root (`AGENTS.md`,
-  `CLAUDE.md`, `.agents/`, `.claude/`).
+  `CLAUDE.md`, `.agents/`, `.claude/`) and any read-only cache path reviewd
+  sets in the environment (such as `GOMODCACHE`).
 
 A check that needs anything these forbid, or a download that fails, goes in
 `not_checked` with that as the reason.

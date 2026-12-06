@@ -12,6 +12,7 @@ import (
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/poller"
+	"github.com/linuxdynasty/reviewd/internal/workspace"
 )
 
 // fakeGitHub serves one pull request and records what is posted.
@@ -78,6 +79,14 @@ type fakeCheckout struct {
 	// modified and modifiedErr are what Modified reports.
 	modified    []string
 	modifiedErr error
+	// goCache and goCacheCalls record PrepareGoCache calls.
+	goCache      workspace.GoCache
+	goCacheCalls *[]goCacheCall
+}
+
+type goCacheCall struct {
+	baseSHA   string
+	allowWarm bool
 }
 
 type extractCall struct {
@@ -104,6 +113,10 @@ func (c *fakeCheckout) ExtractBase(_ context.Context, sha string, paths []string
 func (c *fakeCheckout) Modified(context.Context) ([]string, error) {
 	return c.modified, c.modifiedErr
 }
+func (c *fakeCheckout) PrepareGoCache(_ context.Context, baseSHA string, allowWarm bool) workspace.GoCache {
+	*c.goCacheCalls = append(*c.goCacheCalls, goCacheCall{baseSHA: baseSHA, allowWarm: allowWarm})
+	return c.goCache
+}
 func (c *fakeCheckout) Close() { *c.closed++ }
 
 type fakeWorkspaces struct {
@@ -119,6 +132,9 @@ type fakeWorkspaces struct {
 	// modified and modifiedErr are what each checkout's Modified reports.
 	modified    []string
 	modifiedErr error
+	// goCache and goCacheCalls configure and record PrepareGoCache calls.
+	goCache      workspace.GoCache
+	goCacheCalls []goCacheCall
 	// lastDir is the workspace root of the latest checkout.
 	lastDir string
 }
@@ -135,6 +151,7 @@ func (w *fakeWorkspaces) Checkout(_ context.Context, _ string, _ int, _ string) 
 	return &fakeCheckout{dir: dir, closed: &w.closed, base: w.base, baseAsked: &w.baseAsked,
 		extract: w.extract, extractErr: w.extractErr, extracted: &w.extracted,
 		modified: w.modified, modifiedErr: w.modifiedErr,
+		goCache: w.goCache, goCacheCalls: &w.goCacheCalls,
 		files: map[string][]string{"a.go": {"package a", "var added = 2", "var also = 3"}}}, nil
 }
 

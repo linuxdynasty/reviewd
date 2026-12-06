@@ -43,6 +43,11 @@ type Manager struct {
 	Root string
 	// Git is the git binary. Empty means "git" from PATH.
 	Git string
+	// Go is the go binary used to warm per-repo Go caches. Empty means "go"
+	// from PATH.
+	Go string
+	// GoWarmTimeout bounds warming a repository's Go caches. Zero means 3m.
+	GoWarmTimeout time.Duration
 	// Token authenticates fetches. Empty means anonymous.
 	Token string
 	// TokenForRepo returns the token used to authenticate fetches of repo
@@ -57,8 +62,12 @@ type Manager struct {
 	Log *slog.Logger
 
 	// removeAll deletes a workspace tree. Nil means removeTree; tests replace it.
-	removeAll func(path string) error
-	locks     sync.Map // lowercase repo -> *sync.Mutex
+	removeAll    func(path string) error
+	locks        sync.Map // lowercase repo -> *sync.Mutex
+	goCacheLocks sync.Map // lowercase repo -> *sync.RWMutex
+	goModMu      sync.Mutex
+	goModRefs    map[string]int
+	goModRetired map[string]struct{}
 }
 
 // Checkout is a pull request head checked out for one review.
@@ -72,13 +81,14 @@ type Checkout struct {
 	// removes it after a crash, so nothing depends on the model cleaning up.
 	ScratchDir string
 
-	m      *Manager
-	repo   string
-	url    string
-	bare   string
-	sha    string // the reviewed head
-	gitDir string // git's administrative directory for the worktree, outside Dir
-	once   sync.Once
+	m        *Manager
+	repo     string
+	url      string
+	bare     string
+	sha      string // the reviewed head
+	gitDir   string // git's administrative directory for the worktree, outside Dir
+	goModDir string // refcounted GOMODCACHE directory held by this checkout
+	once     sync.Once
 }
 
 func (m *Manager) gitBin() string {
@@ -174,14 +184,17 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 // Close removes the workspace. It is safe to call more than once.
 func (c *Checkout) Close() {
 	c.once.Do(func() {
-		mu := c.m.lock(c.repo)
-		mu.Lock()
-		defer mu.Unlock()
-		_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
-		if err := c.m.remove(c.Dir); err != nil {
-			c.m.log().Warn("workspace not removed; it stays on disk until the next daemon start", "path", c.Dir, "error", c.m.safe(err))
-		}
-		_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
+		func() {
+			mu := c.m.lock(c.repo)
+			mu.Lock()
+			defer mu.Unlock()
+			_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
+			if err := c.m.remove(c.Dir); err != nil {
+				c.m.log().Warn("workspace not removed; it stays on disk until the next daemon start", "path", c.Dir, "error", c.m.safe(err))
+			}
+			_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
+		}()
+		c.releaseGoMod()
 	})
 }
 
@@ -205,6 +218,7 @@ func (m *Manager) Sweep() error {
 			m.sweepOne(work, e.Name(), false)
 		}
 	}
+	m.sweepGoCaches()
 	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
 	for _, b := range bares {
 		if err := clearGitLocks(b); err != nil {

@@ -19,7 +19,10 @@ func TestRunChecksWritesAndInstallsOnlyUnderTheScratchDirectory(t *testing.T) {
 			"runs in a copy under $d",
 			// Go keeps checksum database state in GOPATH, and needs its
 			// temporary directories to exist.
-			"gopath=$d/gopath", "tmpdir=$d/tmp", "mkdir -p $d/tmp $d/gotmp")
+			"gopath=$d/gopath", "tmpdir=$d/tmp", "mkdir -p $d/tmp $d/gotmp",
+			"gomodcache=${gomodcache:-$d/gomod}",
+			"missing module or a read-only module-cache error",
+			"read-only cache path reviewd sets in the environment")
 	}
 	wantNone(t, "static", built(t, 30*time.Minute, false, false), "write and install only", "gopath=")
 }

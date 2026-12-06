@@ -10,7 +10,7 @@ poll_seconds = 90
 
 # How many reviews may run at the same time across all targets (1-16). Each one
 # runs an engine process, so raise it with the engine's rate limits in mind. With
-# run_checks, each gets GOMAXPROCS = CPUs / this number (at least 2).
+# run_checks, each gets GOMAXPROCS = CPUs / in-flight reviews (at least 2).
 max_concurrent_reviews = 1
 
 # The reviewer engine: "muse" (default), "codex", "claude", "opencode",
@@ -70,7 +70,9 @@ load_repo_skills = true
 #           instructions
 # Even sandboxed code can READ any file your user can (token_file, SSH keys).
 # Enable it only for repositories whose authors you trust. A pull request from a
-# fork is never run, whatever this says.
+# fork is never run, whatever this says. For Go repositories, reviewd warms a
+# shared read-only GOMODCACHE and a per-review copy-on-write GOCACHE from the
+# trusted default base branch.
 run_checks = false
 
 # Stop an engine run that takes longer than this (1-240). The engine is told this

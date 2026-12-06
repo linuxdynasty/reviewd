@@ -170,3 +170,28 @@ func TestCancellationDoesNotStrandRunningReviews(t *testing.T) {
 		t.Errorf("stats = %+v, want the 2 running reviews to finish and be recorded", st)
 	}
 }
+
+func TestInFlightCountReflectsRunningReviews(t *testing.T) {
+	lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": manyPRs(3)}}
+	gate := newGate()
+	p := newPoller(lister, newStore(), gate)
+	p.MaxConcurrent = 2
+
+	if got := p.InFlightCount(); got != 0 {
+		t.Fatalf("InFlightCount() before poll = %d, want 0", got)
+	}
+
+	done := make(chan Stats)
+	go func() { done <- p.PollOnce(context.Background(), repos("o/r")) }()
+
+	waitFor(t, "two reviews in flight", func() bool { n, _, _ := gate.snapshot(); return n == 2 })
+	if got := p.InFlightCount(); got != 2 {
+		t.Errorf("InFlightCount() while 2 running = %d, want 2", got)
+	}
+	close(gate.release)
+	<-done
+
+	if got := p.InFlightCount(); got != 0 {
+		t.Errorf("InFlightCount() after poll = %d, want 0", got)
+	}
+}

@@ -6,16 +6,22 @@ only what exercises the changed code, and read a test or script before you run
 it. Never print environment variables or the contents of credential files, and
 do not read outside `repo/`, `packet/`, and the scratch directory below,
 except the base branch's rules and skills at the workspace root
-(`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`).
+(`AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`) and any read-only cache
+path reviewd sets in the environment (such as `GOMODCACHE`).
 
 Your scratch directory for this review is `{{SCRATCH}}`. It exists already, and
 reviewd removes it when the review ends, so you do not create or delete it. Put
 every build and package cache there: start each command with
 `export D={{SCRATCH}};` so that `$D` is set before the shell expands it, and
 point the tools at it (for example
-`GOPATH=$D/gopath GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=$D/gomod` for
-Go, `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`,
-`XDG_CACHE_HOME=$D/cache`, `TMPDIR=$D/tmp`, `PYTHONDONTWRITEBYTECODE=1`). Run
+`GOPATH=$D/gopath GOCACHE=$D/gocache GOTMPDIR=$D/gotmp GOMODCACHE=${GOMODCACHE:-$D/gomod}`
+for Go, `CARGO_TARGET_DIR=$D/target`, `npm_config_cache=$D/npm`,
+`XDG_CACHE_HOME=$D/cache`, `TMPDIR=$D/tmp`, `PYTHONDONTWRITEBYTECODE=1`). For
+Go repositories, reviewd may pre-warm `$D/gocache` and set a read-only
+`GOMODCACHE` from the base branch; leave `GOMODCACHE` unchanged unless a Go
+command reports a missing module or a read-only module-cache error (for example
+when the change adds a dependency or touches a module outside the warmed set),
+in which case re-run it with `GOMODCACHE=$D/gomod`. Run
 `export D={{SCRATCH}}; mkdir -p $D/tmp $D/gotmp` first. Make any mutation of the production code in a
 copy under `$D`, never in `repo/`.
 
@@ -26,7 +32,8 @@ needs to write into the tree runs in a copy under `$D`.
 
 ## Checks must fit the time budget
 
-The caches start empty, so builds are slow.
+Non-Go caches (and Go caches when warming failed or was skipped) start empty,
+so builds can be slow.
 
 - Run `date +%s` before your first command and again before you start each
   check, to know how much of the budget has passed.

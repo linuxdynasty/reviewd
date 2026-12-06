@@ -67,6 +67,10 @@ type Checkout interface {
 	// ExtractBase copies paths from the base commit into the workspace root and
 	// returns those that existed there.
 	ExtractBase(ctx context.Context, baseSHA string, paths []string) ([]string, error)
+	// PrepareGoCache warms or attaches per-repository Go caches for baseSHA.
+	// When allowWarm is false, it reuses any existing warm cache without
+	// running go commands.
+	PrepareGoCache(ctx context.Context, baseSHA string, allowWarm bool) workspace.GoCache
 	Close()
 }
 
@@ -108,9 +112,9 @@ type Reviewer struct {
 	LoadRepoSkills bool
 	// RunChecks lets the engine run the change's own tests and build.
 	RunChecks bool
-	// CheckProcs caps the processors each review's checks may use. Zero sets
-	// no cap.
-	CheckProcs int
+	// CheckProcs returns the processor cap for each review's checks right
+	// before the engine runs. Nil or a non-positive return value sets no cap.
+	CheckProcs func() int
 	// SkipIfPosted makes Review return the existing review instead of reviewing
 	// again when reviewd already posted one for this head. It covers a review
 	// that posted but whose ledger write failed. A dry run leaves it off.
@@ -202,9 +206,13 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		}
 	}
 
-	procs := 0
+	var goCache workspace.GoCache
 	if runChecks {
-		procs = r.CheckProcs
+		goCache = co.PrepareGoCache(ctx, pk.Pull.BaseSHA, baseTrusted)
+	}
+	procs := 0
+	if runChecks && r.CheckProcs != nil {
+		procs = max(0, r.CheckProcs())
 	}
 	ectx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -215,6 +223,8 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		TrustWorkspace: trust,
 		RunChecks:      runChecks,
 		MaxProcs:       procs,
+		GoModCache:     goCache.ModCache,
+		GoCache:        goCache.BuildCache,
 		ProofIDs:       proofreq.IDs(pk.ProofRequirements),
 	})
 	if err != nil {

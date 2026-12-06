@@ -52,6 +52,14 @@ type Request struct {
 	// environment, so the Go builds and tests its shell starts share the host
 	// with the other reviews. It does not bound other toolchains.
 	MaxProcs int
+	// GoModCache, when non-empty, is set as GOMODCACHE in the engine's
+	// environment, pointing at a shared read-only module cache prepared from
+	// the base branch.
+	GoModCache string
+	// GoCache, when non-empty, is set as GOCACHE in the engine's environment,
+	// pointing at a per-review copy-on-write build cache inside the scratch
+	// directory.
+	GoCache string
 	// ProofIDs are the proof requirement ids this change owes, including
 	// custom ones. Model engines constrain the report JSON schema's proof
 	// requirement enum and description to these ids; echo emits one missing row

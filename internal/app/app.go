@@ -191,7 +191,6 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		GitHub: gh, Workspaces: review.Workspaces{M: ws}, Engines: engines, Self: login,
 		Timeout:        time.Duration(cfg.Defaults.ReviewTimeoutMinutes) * time.Minute,
 		LoadRepoSkills: cfg.Defaults.LoadRepoSkills, RunChecks: cfg.Defaults.RunChecks, Log: o.Log,
-		CheckProcs: review.CheckMaxProcs(runtime.NumCPU(), cfg.Defaults.MaxConcurrentReviews),
 		// A dry run reviews even a head that already has a review; a real run
 		// does not post a second one unless a re-review was asked for.
 		SkipIfPosted:   o.DryRun == nil && !o.Rereview,
@@ -222,6 +221,9 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		StatusContext:        cfg.Defaults.StatusContext,
 		MaxConcurrent:        cfg.Defaults.MaxConcurrentReviews,
 		OnCycle:              a.hb.record, Log: o.Log,
+	}
+	reviewer.CheckProcs = func() int {
+		return review.CheckMaxProcs(runtime.NumCPU(), a.poller.InFlightCount())
 	}
 	return a, nil
 }

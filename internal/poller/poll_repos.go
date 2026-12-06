@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -39,6 +40,29 @@ func isRateLimit(err error) bool {
 	return transient
 }
 
+func (p *Poller) safeListOpenPRs(ctx context.Context, repo string) (prs []github.PullRequest, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("lister panic: %v", r)
+		}
+	}()
+	return p.Lister.ListOpenPRs(ctx, repo)
+}
+
+func (p *Poller) recordRemainingRateLimits(repos []targets.Resolved, results []repoFetch, c *cycle) {
+	for i, res := range results {
+		if !res.attempted || res.err == nil || !isRateLimit(res.err) {
+			continue
+		}
+		c.update(func(s *Stats) {
+			s.Repos++
+			s.RepoErrors++
+		})
+		p.log().Error("list pull requests failed", "repo", repos[i].FullName, "error", res.err)
+		p.noteRateLimit(c, res.err)
+	}
+}
+
 func (p *Poller) pollRepos(ctx context.Context, repos []targets.Resolved, c *cycle, slots chan struct{}, wg *sync.WaitGroup, ar *asyncRun) {
 	if len(repos) <= 1 || p.pollLimit() == 1 {
 		p.pollReposSerial(ctx, repos, c, slots, wg, ar)
@@ -53,11 +77,13 @@ func (p *Poller) pollReposSerial(ctx context.Context, repos []targets.Resolved, 
 			break
 		}
 		c.update(func(s *Stats) { s.Repos++ })
-		prs, err := p.Lister.ListOpenPRs(ctx, r.FullName)
+		prs, err := p.safeListOpenPRs(ctx, r.FullName)
 		if err != nil {
 			c.update(func(s *Stats) { s.RepoErrors++ })
 			p.log().Error("list pull requests failed", "repo", r.FullName, "error", err)
-			p.noteRateLimit(c, err)
+			if p.noteRateLimit(c, err) {
+				break
+			}
 			continue
 		}
 		p.pruneReady(r.FullName, prs)
@@ -97,7 +123,7 @@ func (p *Poller) pollReposConcurrent(ctx context.Context, repos []targets.Resolv
 				if fetchCtx.Err() != nil || c.stopping(ctx) {
 					return
 				}
-				prs, err := p.Lister.ListOpenPRs(fetchCtx, repos[i].FullName)
+				prs, err := p.safeListOpenPRs(fetchCtx, repos[i].FullName)
 				results[i] = repoFetch{attempted: true, prs: prs, err: err}
 				if err != nil && isRateLimit(err) {
 					rateLimitAborted.Store(true)
@@ -111,6 +137,7 @@ func (p *Poller) pollReposConcurrent(ctx context.Context, repos []targets.Resolv
 
 	for i, r := range repos {
 		if c.stopping(ctx) {
+			p.recordRemainingRateLimits(repos[i:], results[i:], c)
 			break
 		}
 		res := results[i]
@@ -126,7 +153,10 @@ func (p *Poller) pollReposConcurrent(ctx context.Context, repos []targets.Resolv
 				s.RepoErrors++
 			})
 			p.log().Error("list pull requests failed", "repo", r.FullName, "error", res.err)
-			p.noteRateLimit(c, res.err)
+			if p.noteRateLimit(c, res.err) {
+				p.recordRemainingRateLimits(repos[i+1:], results[i+1:], c)
+				break
+			}
 			continue
 		}
 		c.update(func(s *Stats) { s.Repos++ })

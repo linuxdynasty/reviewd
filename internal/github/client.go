@@ -399,6 +399,9 @@ func errorFor(resp *http.Response, path string, body []byte, token string) error
 	if ra := resp.Header.Get("Retry-After"); ra != "" &&
 		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
 		if secs, err := strconv.Atoi(ra); err == nil {
+			if secs < 1 {
+				secs = 1
+			}
 			return &RateLimitError{RetryAfter: time.Duration(secs) * time.Second}
 		}
 	}

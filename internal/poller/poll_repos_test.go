@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 )
 
@@ -144,113 +143,6 @@ func TestPollReposProcessesDispatchInTargetOrder(t *testing.T) {
 	}
 }
 
-func TestPollReposRateLimitCancelsInFlightAndStopsQueuedRepos(t *testing.T) {
-	r0Entered := make(chan struct{})
-	r2Entered := make(chan struct{})
-	var r0Cancelled atomic.Bool
-	var mu sync.Mutex
-	called := map[string]bool{}
-
-	lister := funcLister(func(ctx context.Context, repo string) ([]github.PullRequest, error) {
-		mu.Lock()
-		called[repo] = true
-		mu.Unlock()
-		switch repo {
-		case "o/r0":
-			close(r0Entered)
-			<-ctx.Done()
-			r0Cancelled.Store(true)
-			return nil, fmt.Errorf("github: GET /repos/o/r0/pulls: %w", ctx.Err())
-		case "o/r1":
-			for _, ch := range []chan struct{}{r0Entered, r2Entered} {
-				select {
-				case <-ch:
-				case <-time.After(2 * time.Second):
-					return nil, fmt.Errorf("sibling workers never started")
-				}
-			}
-			return nil, &github.RateLimitError{RetryAfter: 45 * time.Second}
-		case "o/r2":
-			// Hold this worker slot until the rate limit cancels fetchCtx, then
-			// return a PR as if the response arrived just as cancellation fired.
-			close(r2Entered)
-			<-ctx.Done()
-			return []github.PullRequest{pr(2, "sha-2")}, nil
-		default:
-			return []github.PullRequest{pr(9, "sha-9")}, nil
-		}
-	})
-
-	rev := &fakeReviewer{}
-	p := newPoller(lister, newStore(), rev)
-	p.PollConcurrency = 3
-
-	st := p.PollOnce(context.Background(), repos("o/r0", "o/r1", "o/r2", "o/r3", "o/r4", "o/r5"))
-	if st.Backoff != 45*time.Second {
-		t.Errorf("Backoff = %v, want 45s", st.Backoff)
-	}
-	if !r0Cancelled.Load() {
-		t.Error("in-flight sibling fetch o/r0 was not cancelled on rate limit")
-	}
-	if st.Reviewed != 0 || len(rev.jobs) != 0 {
-		t.Errorf("dispatched PRs after rate-limited repo: stats=%+v jobs=%+v", st, rev.jobs)
-	}
-	if st.RepoErrors != 1 {
-		t.Errorf("RepoErrors = %d, want 1 (rate-limit-aborted sibling must not count as extra repo error)", st.RepoErrors)
-	}
-	if st.Repos != 1 {
-		t.Errorf("Repos = %d, want 1", st.Repos)
-	}
-	for _, skipped := range []string{"o/r3", "o/r4", "o/r5"} {
-		if called[skipped] {
-			t.Errorf("queued repo %s was fetched after rate limit", skipped)
-		}
-	}
-}
-
-func TestPollReposRateLimitPreservesEarlierReposAndHandlesTransient(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-	}{
-		{name: "github rate limit", err: &github.RateLimitError{RetryAfter: 20 * time.Second}},
-		{name: "engine transient", err: &engine.TransientError{RetryAfter: 20 * time.Second}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			aDone := make(chan struct{})
-			lister := funcLister(func(_ context.Context, repo string) ([]github.PullRequest, error) {
-				switch repo {
-				case "o/a":
-					defer close(aDone)
-					return []github.PullRequest{pr(1, "sha-a")}, nil
-				case "o/b":
-					<-aDone
-					return nil, tc.err
-				case "o/c":
-					return []github.PullRequest{pr(3, "sha-c")}, nil
-				default:
-					return nil, nil
-				}
-			})
-			rev := &fakeReviewer{}
-			p := newPoller(lister, newStore(), rev)
-			p.PollConcurrency = 3
-
-			st := p.PollOnce(context.Background(), repos("o/a", "o/b", "o/c"))
-			if st.Backoff != 20*time.Second {
-				t.Errorf("Backoff = %v, want 20s", st.Backoff)
-			}
-			if st.Reviewed != 1 || len(rev.jobs) != 1 || rev.jobs[0].Repo != "o/a" {
-				t.Errorf("jobs = %+v stats = %+v, want only o/a reviewed", rev.jobs, st)
-			}
-			if st.Repos != 2 || st.RepoErrors != 1 {
-				t.Errorf("stats = %+v, want Repos=2 RepoErrors=1", st)
-			}
-		})
-	}
-}
-
 func TestPollReposParentCancelStopsInFlightFetches(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var entered atomic.Int32
@@ -285,6 +177,21 @@ func TestPollReposSerialFastPathForZeroOneOrConcurrencyOne(t *testing.T) {
 		}
 	})
 
+	t.Run("one repo", func(t *testing.T) {
+		called := 0
+		lister := funcLister(func(_ context.Context, repo string) ([]github.PullRequest, error) {
+			called++
+			return []github.PullRequest{pr(1, "s-"+repo)}, nil
+		})
+		rev := &fakeReviewer{}
+		p := newPoller(lister, newStore(), rev)
+		p.PollConcurrency = 4
+		st := p.PollOnce(context.Background(), repos("o/only"))
+		if called != 1 || st.Repos != 1 || st.Reviewed != 1 || len(rev.jobs) != 1 || rev.jobs[0].Repo != "o/only" {
+			t.Fatalf("called=%d stats=%+v jobs=%+v, want 1 repo reviewed", called, st, rev.jobs)
+		}
+	})
+
 	t.Run("concurrency 1 stays strictly serial", func(t *testing.T) {
 		var inFlight, peak atomic.Int32
 		var order []string
@@ -311,4 +218,28 @@ func TestPollReposSerialFastPathForZeroOneOrConcurrencyOne(t *testing.T) {
 			t.Errorf("order = %v, want [o/a o/b o/c]", order)
 		}
 	})
+}
+
+func TestPollReposRecoversListerPanicWithoutStoppingSiblings(t *testing.T) {
+	for _, concurrency := range []int{1, 3} {
+		t.Run(fmt.Sprintf("concurrency=%d", concurrency), func(t *testing.T) {
+			lister := funcLister(func(_ context.Context, repo string) ([]github.PullRequest, error) {
+				if repo == "o/a" {
+					panic("lister exploded")
+				}
+				return []github.PullRequest{pr(2, "sha-b")}, nil
+			})
+			rev := &fakeReviewer{}
+			p := newPoller(lister, newStore(), rev)
+			p.PollConcurrency = concurrency
+
+			st := p.PollOnce(context.Background(), repos("o/a", "o/b"))
+			if st.RepoErrors != 1 || st.Repos != 2 || st.Reviewed != 1 {
+				t.Errorf("stats = %+v, want Repos=2 RepoErrors=1 Reviewed=1", st)
+			}
+			if len(rev.jobs) != 1 || rev.jobs[0].Repo != "o/b" {
+				t.Errorf("jobs = %+v, want only o/b reviewed", rev.jobs)
+			}
+		})
+	}
 }

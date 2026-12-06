@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/linuxdynasty/reviewd/internal/config"
 	"github.com/linuxdynasty/reviewd/internal/engine"
 	"github.com/linuxdynasty/reviewd/internal/github"
 	"github.com/linuxdynasty/reviewd/internal/targets"
@@ -14,7 +15,7 @@ import (
 
 // DefaultPollConcurrency is the default number of repositories whose open pull
 // requests are listed concurrently in a polling cycle.
-const DefaultPollConcurrency = 8
+const DefaultPollConcurrency = config.DefaultPollConcurrency
 
 // pollLimit is the effective repository listing concurrency; zero or less uses
 // DefaultPollConcurrency.

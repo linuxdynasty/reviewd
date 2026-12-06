@@ -220,6 +220,7 @@ func New(ctx context.Context, cfg *config.Config, o Options) (*App, error) {
 		WaitForChecksIgnore:  cfg.Defaults.WaitForChecksIgnore,
 		StatusContext:        cfg.Defaults.StatusContext,
 		MaxConcurrent:        cfg.Defaults.MaxConcurrentReviews,
+		PollConcurrency:      cfg.Defaults.PollConcurrency,
 		OnCycle:              a.hb.record, Log: o.Log,
 	}
 	reviewer.CheckProcs = func() int {
@@ -277,6 +278,7 @@ func (a *App) Daemon(ctx context.Context) error {
 		interval = time.Duration(a.cfg.Defaults.PollSeconds) * time.Second
 	}
 	a.opts.Log.Info("reviewd started", "state_dir", a.stateDir, "poll", interval.String(),
+		"poll_concurrency", a.cfg.Defaults.PollConcurrency,
 		"max_concurrent_reviews", a.cfg.Defaults.MaxConcurrentReviews)
 	a.poller.Run(ctx, a.resolve, interval, refreshEvery)
 	a.opts.Log.Info("reviewd stopped")

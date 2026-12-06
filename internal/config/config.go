@@ -29,6 +29,15 @@ const MinPollSeconds = 10
 // typo from starting dozens of them.
 const MaxConcurrentReviewsLimit = 16
 
+// DefaultPollConcurrency is the default number of repositories whose open pull
+// requests are listed concurrently in a polling cycle.
+const DefaultPollConcurrency = 8
+
+// MaxPollConcurrencyLimit is the highest allowed repository-listing concurrency.
+// Polling repositories in parallel speeds up multi-repo org cycles while
+// keeping GitHub secondary rate-limit bursts bounded.
+const MaxPollConcurrencyLimit = 16
+
 // MaxReviewTimeoutMinutes is the longest allowed engine run.
 const MaxReviewTimeoutMinutes = 240
 
@@ -46,6 +55,11 @@ type Defaults struct {
 	// MaxConcurrentReviews caps how many reviews run at the same time across
 	// all targets. 1 reviews one pull request at a time.
 	MaxConcurrentReviews int `toml:"max_concurrent_reviews"`
+	// PollConcurrency caps how many repositories have their open pull requests
+	// listed concurrently in a polling cycle. Default is 8 (range 1-16);
+	// lowering it to 1 restores serial polling if GitHub secondary rate limits
+	// occur.
+	PollConcurrency int `toml:"poll_concurrency"`
 	// Engine names the reviewer engine adapter, for example "muse".
 	Engine string `toml:"engine"`
 	// Model is the engine-specific model id. Empty means the engine default.
@@ -178,6 +192,7 @@ func defaults() Config {
 	return Config{Defaults: Defaults{
 		PollSeconds:                 90,
 		MaxConcurrentReviews:        1,
+		PollConcurrency:             DefaultPollConcurrency,
 		Engine:                      "muse",
 		SkipDrafts:                  true,
 		WaitForChecks:               true,
@@ -276,6 +291,9 @@ func (c *Config) validate() error {
 	}
 	if n := c.Defaults.MaxConcurrentReviews; n < 1 || n > MaxConcurrentReviewsLimit {
 		return fmt.Errorf("max_concurrent_reviews = %d, must be between 1 and %d", n, MaxConcurrentReviewsLimit)
+	}
+	if n := c.Defaults.PollConcurrency; n < 1 || n > MaxPollConcurrencyLimit {
+		return fmt.Errorf("poll_concurrency = %d, must be between 1 and %d", n, MaxPollConcurrencyLimit)
 	}
 	if n := c.Defaults.ReviewTimeoutMinutes; n < 1 || n > MaxReviewTimeoutMinutes {
 		return fmt.Errorf("review_timeout_minutes = %d, must be between 1 and %d", n, MaxReviewTimeoutMinutes)

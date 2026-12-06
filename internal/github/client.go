@@ -73,6 +73,7 @@ type Client struct {
 	host    string
 	tokens  TokenSource
 	hc      *http.Client
+	openPRs prETagCache
 }
 
 // New returns a client for baseURL (use DefaultBaseURL for github.com) using a
@@ -179,34 +180,81 @@ func (c *Client) listInstallationRepos(ctx context.Context, owner string) ([]tar
 	return repos, nil
 }
 
-// ListOpenPRs lists the open pull requests of repo ("owner/name").
-func (c *Client) ListOpenPRs(ctx context.Context, repo string) ([]PullRequest, error) {
-	type prJSON struct {
-		Number int    `json:"number"`
-		Title  string `json:"title"`
-		Draft  bool   `json:"draft"`
-		Head   struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-		Base struct {
-			Ref string `json:"ref"`
-		} `json:"base"`
-		User struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		AuthorAssociation string `json:"author_association"`
+type openPRJSON struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Draft  bool   `json:"draft"`
+	Head   struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+	User struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	AuthorAssociation string `json:"author_association"`
+}
+
+func mapOpenPRs(raw []openPRJSON) []PullRequest {
+	prs := make([]PullRequest, len(raw))
+	for i, p := range raw {
+		prs[i] = PullRequest{
+			Number: p.Number, Title: p.Title, Draft: p.Draft,
+			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, Author: p.User.Login,
+			AuthorAssociation: p.AuthorAssociation,
+		}
 	}
-	raw, err := collectFor[prJSON](ctx, c, ownerOf(repo), "/repos/"+repo+"/pulls?state=open&per_page=100")
+	return prs
+}
+
+// ListOpenPRs lists the open pull requests of repo ("owner/name"). Single-page
+// responses carrying an ETag are cached per client so subsequent polls send
+// If-None-Match and reuse the cached list on HTTP 304 Not Modified.
+func (c *Client) ListOpenPRs(ctx context.Context, repo string) ([]PullRequest, error) {
+	path := "/repos/" + repo + "/pulls?state=open&per_page=100"
+	firstURL := c.baseURL + path
+	owner := ownerOf(repo)
+	etag, cached, hasCache := c.openPRs.get(c.baseURL, repo)
+
+	status, body, hdr, err := c.doRequest(ctx, owner, http.MethodGet, firstURL, "", etag, nil)
 	if err != nil {
 		return nil, err
 	}
-	prs := make([]PullRequest, len(raw))
-	for i, p := range raw {
-		prs[i] = PullRequest{Number: p.Number, Title: p.Title, Draft: p.Draft,
-			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, Author: p.User.Login,
-			AuthorAssociation: p.AuthorAssociation}
+	if status == http.StatusNotModified && hasCache {
+		return cached, nil
 	}
-	return prs, nil
+	var all []openPRJSON
+	if err := json.Unmarshal(body, &all); err != nil {
+		return nil, fmt.Errorf("github: decode %s: %w", pathOf(firstURL), err)
+	}
+	next := ""
+	if m := linkNext.FindStringSubmatch(hdr.Get("Link")); m != nil {
+		next = m[1]
+	}
+	if next == "" {
+		prs := mapOpenPRs(all)
+		if respETag := strings.TrimSpace(hdr.Get("ETag")); respETag != "" {
+			c.openPRs.set(c.baseURL, repo, respETag, prs)
+		} else {
+			c.openPRs.delete(c.baseURL, repo)
+		}
+		return prs, nil
+	}
+	c.openPRs.delete(c.baseURL, repo)
+	for page := 1; next != ""; page++ {
+		if page >= maxPages {
+			return nil, fmt.Errorf("github: %s: more than %d pages", path, maxPages)
+		}
+		var items []openPRJSON
+		n, err := c.getFor(ctx, owner, next, &items)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		next = n
+	}
+	return mapOpenPRs(all), nil
 }
 
 // collectFor gets every page of a JSON array endpoint authenticated for owner.
@@ -286,16 +334,24 @@ func pathOf(rawURL string) string {
 // headers of a 2xx response. accept overrides the default JSON media type. The
 // token goes only to the configured API host.
 func (c *Client) do(ctx context.Context, owner, method, rawURL, accept string, payload []byte) ([]byte, http.Header, error) {
+	_, body, hdr, err := c.doRequest(ctx, owner, method, rawURL, accept, "", payload)
+	return body, hdr, err
+}
+
+// doRequest performs one authenticated request for owner. When ifNoneMatch is
+// non-empty, an HTTP 304 Not Modified response is returned cleanly with a nil
+// body instead of an APIError.
+func (c *Client) doRequest(ctx context.Context, owner, method, rawURL, accept, ifNoneMatch string, payload []byte) (int, []byte, http.Header, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: bad url: %w", err)
+		return 0, nil, nil, fmt.Errorf("github: bad url: %w", err)
 	}
 	if u.Host != c.host || u.Scheme != c.scheme {
-		return nil, nil, fmt.Errorf("github: refusing to send credentials to %s://%s, only %s://%s", u.Scheme, u.Host, c.scheme, c.host)
+		return 0, nil, nil, fmt.Errorf("github: refusing to send credentials to %s://%s, only %s://%s", u.Scheme, u.Host, c.scheme, c.host)
 	}
 	token, err := c.tokens.TokenForOwner(ctx, owner)
 	if err != nil {
-		return nil, nil, err
+		return 0, nil, nil, err
 	}
 	var reqBody io.Reader
 	if payload != nil {
@@ -303,7 +359,7 @@ func (c *Client) do(ctx context.Context, owner, method, rawURL, accept string, p
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, reqBody)
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: %w", err)
+		return 0, nil, nil, fmt.Errorf("github: %w", err)
 	}
 	if accept == "" {
 		accept = "application/vnd.github+json"
@@ -312,23 +368,29 @@ func (c *Client) do(ctx context.Context, owner, method, rawURL, accept string, p
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", apiVersion)
 	req.Header.Set("User-Agent", userAgent)
+	if ifNoneMatch != "" {
+		req.Header.Set("If-None-Match", ifNoneMatch)
+	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: %s %s: %w", method, u.Path, scrub(err, token))
+		return 0, nil, nil, fmt.Errorf("github: %s %s: %w", method, u.Path, scrub(err, token))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
-		return nil, nil, fmt.Errorf("github: read %s: %w", u.Path, err)
+		return 0, nil, nil, fmt.Errorf("github: read %s: %w", u.Path, err)
+	}
+	if resp.StatusCode == http.StatusNotModified && ifNoneMatch != "" {
+		return resp.StatusCode, nil, resp.Header, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, nil, errorFor(resp, u.Path, body, token)
+		return resp.StatusCode, nil, nil, errorFor(resp, u.Path, body, token)
 	}
-	return body, resp.Header, nil
+	return resp.StatusCode, body, resp.Header, nil
 }
 
 // errorFor maps a non-2xx response to a RateLimitError or an APIError. The
@@ -337,6 +399,9 @@ func errorFor(resp *http.Response, path string, body []byte, token string) error
 	if ra := resp.Header.Get("Retry-After"); ra != "" &&
 		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
 		if secs, err := strconv.Atoi(ra); err == nil {
+			if secs < 1 {
+				secs = 1
+			}
 			return &RateLimitError{RetryAfter: time.Duration(secs) * time.Second}
 		}
 	}

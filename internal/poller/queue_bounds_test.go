@@ -106,7 +106,9 @@ func TestRateLimitReportedAsTheSlotIsTakenReleasesIt(t *testing.T) {
 	close(h.release)
 	h.idle()
 	// o/b lists no heads, so the first clock read after it is startReady's,
-	// between its check for a halt and taking the slot.
+	// between its check for a halt and taking the slot. Keep listing serial
+	// here so onList("o/b") runs strictly after o/a is dispatched.
+	h.p.PollConcurrency = 1
 	armed := false
 	h.lister.onList = func(repo string) { armed = repo == "o/b" }
 	h.p.Now = func() time.Time {

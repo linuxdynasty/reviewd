@@ -176,6 +176,33 @@ func TestRetryAfterHeaderWinsOn429(t *testing.T) {
 	}
 }
 
+func TestRetryAfterNonPositiveClampedToOneSecond(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		header string
+	}{
+		{name: "429 zero", status: http.StatusTooManyRequests, header: "0"},
+		{name: "403 zero", status: http.StatusForbidden, header: "0"},
+		{name: "429 negative", status: http.StatusTooManyRequests, header: "-5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", tc.header)
+				w.WriteHeader(tc.status)
+			}))
+			_, err := c.Viewer(context.Background())
+			var rl *RateLimitError
+			if !errors.As(err, &rl) {
+				t.Fatalf("error = %v, want *RateLimitError", err)
+			}
+			if rl.RetryAfter != time.Second {
+				t.Errorf("RetryAfter = %v, want 1s", rl.RetryAfter)
+			}
+		})
+	}
+}
+
 func TestAPIErrorsNeverContainTheToken(t *testing.T) {
 	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)

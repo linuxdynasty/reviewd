@@ -20,7 +20,9 @@ type errLister struct {
 	dynamicLister
 	emu  sync.Mutex
 	errs map[string]error
-	// onList is set and called only by the test's own goroutine.
+	// onList may be called from fetch worker goroutines under concurrent polling,
+	// so tests that mutate unsynchronized state should set PollConcurrency = 1
+	// or synchronize access inside onList.
 	onList func(repo string)
 }
 

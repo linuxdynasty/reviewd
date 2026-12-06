@@ -186,9 +186,14 @@ func (c *Checkout) warmGoCache(ctx context.Context, cacheDir, baseSHA string) Go
 	worktreeAdded = true
 
 	modDir := filepath.Join(cacheDir, "gomod-"+modHash)
-	modReady := isDir(modDir)
+	modReady := c.m.acquireGoModRef(modDir)
 	if !modReady {
-		modReady = c.warmGoModCache(wctx, cacheDir, warmDir, warmRepo, modDirs, modDir)
+		if c.warmGoModCache(wctx, cacheDir, warmDir, warmRepo, modDirs, modDir) {
+			modReady = c.m.acquireGoModRef(modDir)
+		}
+	}
+	if modReady {
+		defer c.m.releaseGoModRef(modDir)
 	}
 
 	buildCacheDir := filepath.Join(cacheDir, "gocache")
@@ -215,6 +220,8 @@ func (c *Checkout) warmGoCache(ctx context.Context, cacheDir, baseSHA string) Go
 	}
 	if err := writeGoCacheMeta(cacheDir, meta); err != nil {
 		c.m.log().Warn("could not record Go cache metadata", "repo", c.repo, "error", c.m.safe(err))
+	} else if recordedModHash != "" {
+		c.m.retireOldGoMods(cacheDir, filepath.Join(cacheDir, "gomod-"+recordedModHash))
 	}
 	return c.attachGoCacheLocked(cacheDir, meta, buildOK)
 }
@@ -256,7 +263,6 @@ func (c *Checkout) warmGoModCache(ctx context.Context, cacheDir, warmDir, warmRe
 		return false
 	}
 	renamed = true
-	c.m.retireOldGoMods(cacheDir, modDir)
 	return true
 }
 
@@ -300,8 +306,7 @@ func (c *Checkout) attachGoCacheLocked(cacheDir string, meta goCacheMeta, cloneB
 	var out GoCache
 	if meta.ModHash != "" {
 		modDir := filepath.Join(cacheDir, "gomod-"+meta.ModHash)
-		if isDir(modDir) {
-			c.acquireGoMod(modDir)
+		if c.acquireGoMod(modDir) {
 			out.ModCache = modDir
 		}
 	}
@@ -318,100 +323,4 @@ func (c *Checkout) attachGoCacheLocked(cacheDir string, meta goCacheMeta, cloneB
 		}
 	}
 	return out
-}
-
-func (c *Checkout) acquireGoMod(modDir string) {
-	c.m.goModMu.Lock()
-	defer c.m.goModMu.Unlock()
-	if c.goModDir == modDir {
-		return
-	}
-	if c.m.goModRefs == nil {
-		c.m.goModRefs = map[string]int{}
-	}
-	if c.goModDir != "" {
-		c.m.goModRefs[c.goModDir]--
-	}
-	c.m.goModRefs[modDir]++
-	c.goModDir = modDir
-}
-
-func (c *Checkout) releaseGoMod() {
-	var toDelete string
-	c.m.goModMu.Lock()
-	dir := c.goModDir
-	c.goModDir = ""
-	if dir != "" {
-		c.m.goModRefs[dir]--
-		if c.m.goModRefs[dir] <= 0 {
-			delete(c.m.goModRefs, dir)
-			if _, retired := c.m.goModRetired[dir]; retired {
-				delete(c.m.goModRetired, dir)
-				toDelete = dir
-			}
-		}
-	}
-	c.m.goModMu.Unlock()
-	if toDelete != "" {
-		_ = c.m.remove(toDelete)
-	}
-}
-
-func (m *Manager) retireOldGoMods(cacheDir, keepDir string) {
-	entries, err := os.ReadDir(cacheDir)
-	if err != nil {
-		return
-	}
-	var toDelete []string
-	m.goModMu.Lock()
-	for _, e := range entries {
-		name := e.Name()
-		if !e.IsDir() || !strings.HasPrefix(name, "gomod-") || strings.HasPrefix(name, "gomod-tmp-") {
-			continue
-		}
-		full := filepath.Join(cacheDir, name)
-		if full == keepDir {
-			continue
-		}
-		if m.goModRefs[full] > 0 {
-			if m.goModRetired == nil {
-				m.goModRetired = map[string]struct{}{}
-			}
-			m.goModRetired[full] = struct{}{}
-		} else {
-			toDelete = append(toDelete, full)
-		}
-	}
-	m.goModMu.Unlock()
-	for _, p := range toDelete {
-		_ = m.remove(p)
-	}
-}
-
-func (m *Manager) sweepGoCaches() {
-	repoDirs, _ := filepath.Glob(filepath.Join(m.Root, "cache", "go", "*", "*"))
-	for _, cacheDir := range repoDirs {
-		keepMod := ""
-		if meta, ok := readGoCacheMeta(cacheDir); ok && meta.ModHash != "" {
-			keepMod = "gomod-" + meta.ModHash
-		}
-		entries, err := os.ReadDir(cacheDir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			name := e.Name()
-			stale := strings.HasPrefix(name, "warm-") ||
-				strings.HasPrefix(name, "gomod-tmp-") ||
-				strings.HasPrefix(name, "meta.json.tmp-") ||
-				(strings.HasPrefix(name, "gomod-") && name != keepMod)
-			if !stale {
-				continue
-			}
-			full := filepath.Join(cacheDir, name)
-			if err := m.remove(full); err != nil {
-				m.log().Warn("stale Go cache directory could not be removed", "path", full, "error", m.safe(err))
-			}
-		}
-	}
 }

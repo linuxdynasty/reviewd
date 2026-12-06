@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -69,7 +70,13 @@ func (c *Checkout) discoverGoModules(ctx context.Context, baseSHA string) ([]str
 	if len(modPaths) == 0 {
 		return nil, "", nil
 	}
-	sort.Strings(modPaths)
+	sort.Slice(modPaths, func(i, j int) bool {
+		di, dj := strings.Count(modPaths[i], "/"), strings.Count(modPaths[j], "/")
+		if di != dj {
+			return di < dj
+		}
+		return modPaths[i] < modPaths[j]
+	})
 	if len(modPaths) > maxGoModules {
 		modPaths = modPaths[:maxGoModules]
 	}
@@ -230,6 +237,8 @@ func chmodTreeReadOnly(root string) error {
 	return nil
 }
 
+var goModHash = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
 func readGoCacheMeta(cacheDir string) (goCacheMeta, bool) {
 	b, err := os.ReadFile(filepath.Join(cacheDir, goCacheMetaFile))
 	if err != nil {
@@ -237,6 +246,12 @@ func readGoCacheMeta(cacheDir string) (goCacheMeta, bool) {
 	}
 	var meta goCacheMeta
 	if err := json.Unmarshal(b, &meta); err != nil {
+		return goCacheMeta{}, false
+	}
+	if !commit.MatchString(meta.BaseSHA) {
+		return goCacheMeta{}, false
+	}
+	if meta.ModHash != "" && !goModHash.MatchString(meta.ModHash) {
 		return goCacheMeta{}, false
 	}
 	return meta, true

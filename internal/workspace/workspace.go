@@ -184,14 +184,16 @@ func (m *Manager) Checkout(ctx context.Context, repo string, pr int, sha string)
 // Close removes the workspace. It is safe to call more than once.
 func (c *Checkout) Close() {
 	c.once.Do(func() {
-		mu := c.m.lock(c.repo)
-		mu.Lock()
-		defer mu.Unlock()
-		_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
-		if err := c.m.remove(c.Dir); err != nil {
-			c.m.log().Warn("workspace not removed; it stays on disk until the next daemon start", "path", c.Dir, "error", c.m.safe(err))
-		}
-		_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
+		func() {
+			mu := c.m.lock(c.repo)
+			mu.Lock()
+			defer mu.Unlock()
+			_, _ = c.m.run(context.Background(), c.bare, "worktree", "remove", "--force", c.RepoDir)
+			if err := c.m.remove(c.Dir); err != nil {
+				c.m.log().Warn("workspace not removed; it stays on disk until the next daemon start", "path", c.Dir, "error", c.m.safe(err))
+			}
+			_, _ = c.m.run(context.Background(), c.bare, "worktree", "prune")
+		}()
 		c.releaseGoMod()
 	})
 }
@@ -216,6 +218,7 @@ func (m *Manager) Sweep() error {
 			m.sweepOne(work, e.Name(), false)
 		}
 	}
+	m.sweepGoCaches()
 	bares, _ := filepath.Glob(filepath.Join(m.Root, "repos", "*", "*.git"))
 	for _, b := range bares {
 		if err := clearGitLocks(b); err != nil {
@@ -225,7 +228,6 @@ func (m *Manager) Sweep() error {
 			return fmt.Errorf("workspace: sweep: %w", err)
 		}
 	}
-	m.sweepGoCaches()
 	return nil
 }
 

@@ -235,7 +235,17 @@ fi
 func TestSweepCleansGoCacheStagingAndUnreferencedModDirs(t *testing.T) {
 	t.Parallel()
 	r := newRemote(t)
+	base := r.commit("1", map[string]string{"go.mod": "module ex\n", "a.go": "package ex\n"})
+	head := r.commit("7", map[string]string{"a.go": "package ex\nvar x = 1\n"})
 	m := newGoCacheManager(t, r)
+
+	// Populate the bare repo so we can attach a real crashed warm-*/repo worktree.
+	co, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	co.Close()
+
 	cacheDir := filepath.Join(m.Root, "cache", "go", "o", "r")
 	activeMod := filepath.Join(cacheDir, "gomod-0123456789abcdef")
 	staleMod := filepath.Join(cacheDir, "gomod-deadbeefdeadbeef")
@@ -251,6 +261,16 @@ func TestSweepCleansGoCacheStagingAndUnreferencedModDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	bare := m.bareDir("o/r")
+	warmRepo := filepath.Join(warmDir, "repo")
+	if _, err := m.run(context.Background(), bare, "worktree", "add", "--detach", "-q", warmRepo, base); err != nil {
+		t.Fatalf("worktree add crashed warm repo: %v", err)
+	}
+	wtDir := filepath.Join(bare, "worktrees")
+	if entries, err := os.ReadDir(wtDir); err != nil || len(entries) == 0 {
+		t.Fatalf("expected crashed worktree admin entry under %s before Sweep, got %v, %v", wtDir, entries, err)
+	}
+
 	// Make staleMod read-only like a real GOMODCACHE snapshot.
 	if err := chmodTreeReadOnly(staleMod); err != nil {
 		t.Fatal(err)
@@ -278,42 +298,174 @@ func TestSweepCleansGoCacheStagingAndUnreferencedModDirs(t *testing.T) {
 			t.Errorf("active cache artifact %q was deleted by Sweep(): %v", kept, err)
 		}
 	}
+	if entries, err := os.ReadDir(wtDir); err == nil && len(entries) != 0 {
+		t.Errorf("crashed warm worktree admin records survived Sweep() under %s: %d entries", wtDir, len(entries))
+	}
 }
 
-func TestPrepareGoCacheRejectsInvalidBaseSHAAndDegradesOnTimeout(t *testing.T) {
+func TestPrepareGoCacheBaseRevertKeepsReusedModCacheAlive(t *testing.T) {
 	t.Parallel()
 	r := newRemote(t)
-	base := r.commit("1", map[string]string{"go.mod": "module ex\n", "a.go": "package ex\n"})
-	head := r.commit("7", map[string]string{"a.go": "package ex\nvar a = 1\n"})
+	base1 := r.commit("1", map[string]string{"go.mod": "module ex\n\ngo 1.22\n", "a.go": "package ex\n"})
+	base2 := r.commit("2", map[string]string{"go.mod": "module ex\n\ngo 1.23\n", "a.go": "package ex\n"})
+	base3 := r.commit("3", map[string]string{"go.mod": "module ex\n\ngo 1.22\n", "a.go": "package ex\nvar rev = 1\n"})
+	head := r.commit("7", map[string]string{"a.go": "package ex\nvar pr = 1\n"})
 
-	started := filepath.Join(t.TempDir(), "started")
+	tmp := t.TempDir()
+	blockBuild := filepath.Join(tmp, "block")
+	inBuild := filepath.Join(tmp, "in-build")
+	resumeBuild := filepath.Join(tmp, "resume")
+
 	m := newGoCacheManager(t, r)
-	m.GoWarmTimeout = 600 * time.Millisecond
 	m.Go = writeFakeGo(t, `
 if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
-touch `+started+`
-sleep 10
+if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm' > "$GOMODCACHE/pkg/x"; exit 0; fi
+if [ "$1" = "build" ] && [ "$2" = "-race" ]; then exit 0; fi
+if [ "$1" = "build" ]; then
+  if [ -f `+blockBuild+` ]; then
+    touch `+inBuild+`
+    while [ ! -f `+resumeBuild+` ]; do sleep 0.02; done
+  fi
+  if [ ! -f "$GOMODCACHE/pkg/x" ]; then echo "missing gomodcache" >&2; exit 1; fi
+  mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"
+  exit 0
+fi
 `)
 
-	co, err := m.Checkout(context.Background(), "o/r", 7, head)
+	co1, err := m.Checkout(context.Background(), "o/r", 7, head)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer co.Close()
-
-	if gc := co.PrepareGoCache(context.Background(), "--evil", true); gc.ModCache != "" || gc.BuildCache != "" {
-		t.Errorf("invalid baseSHA = %+v, want empty", gc)
+	gc1 := co1.PrepareGoCache(context.Background(), base1, true)
+	if gc1.ModCache == "" {
+		t.Fatal("co1 got empty ModCache")
 	}
 
-	start := time.Now()
-	gc := co.PrepareGoCache(context.Background(), base, true)
-	if gc.ModCache != "" || gc.BuildCache != "" {
-		t.Errorf("timed-out warm-up = %+v, want empty", gc)
+	// Warm base2 (modHash B) while co1 still holds modHash A, then close co2.
+	co2, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(started); err != nil {
-		t.Errorf("fake go never started before timeout: %v", err)
+	gc2 := co2.PrepareGoCache(context.Background(), base2, true)
+	if gc2.ModCache == "" || gc2.ModCache == gc1.ModCache {
+		t.Fatalf("co2 ModCache = %q, want distinct from %q", gc2.ModCache, gc1.ModCache)
 	}
-	if time.Since(start) > 4*time.Second {
-		t.Errorf("timed-out warm-up took %v, want bounded by GoWarmTimeout", time.Since(start))
+	co2.Close()
+
+	// Revert to base3 (modHash A) while co1 is still open, and close co1 mid-build.
+	if err := os.WriteFile(blockBuild, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	co3, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan GoCache, 1)
+	go func() {
+		done <- co3.PrepareGoCache(context.Background(), base3, true)
+	}()
+
+	waitForFile(t, inBuild, 5*time.Second)
+	co1.Close()
+	if err := os.WriteFile(resumeBuild, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gc3 := <-done
+	if gc3.ModCache != gc1.ModCache || gc3.BuildCache == "" {
+		t.Fatalf("co3 after revert = %+v, want ModCache=%q and non-empty BuildCache", gc3, gc1.ModCache)
+	}
+	if _, err := os.Stat(filepath.Join(gc1.ModCache, "pkg", "x")); err != nil {
+		t.Errorf("reused ModCache %q lost contents during/after revert: %v", gc1.ModCache, err)
+	}
+	if _, err := os.Stat(gc2.ModCache); !os.IsNotExist(err) {
+		t.Errorf("superseded ModCache B %q was not retired and cleaned after revert: %v", gc2.ModCache, err)
+	}
+
+	co3.Close()
+	if _, err := os.Stat(filepath.Join(gc1.ModCache, "pkg", "x")); err != nil {
+		t.Errorf("active ModCache A %q was deleted after co1 and co3 closed: %v", gc1.ModCache, err)
+	}
+}
+
+func TestPrepareGoCacheCancelledWarmDoesNotRetireActiveModCache(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	base1 := r.commit("1", map[string]string{"go.mod": "module ex\n\ngo 1.22\n", "a.go": "package ex\n"})
+	base2 := r.commit("2", map[string]string{"go.mod": "module ex\n\ngo 1.23\n", "a.go": "package ex\n"})
+	head := r.commit("7", map[string]string{"a.go": "package ex\nvar pr = 1\n"})
+
+	tmp := t.TempDir()
+	blockBuild := filepath.Join(tmp, "block")
+	inBuild := filepath.Join(tmp, "in-build")
+
+	m := newGoCacheManager(t, r)
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+if [ "$1" = "mod" ]; then mkdir -p "$GOMODCACHE/pkg"; printf 'm' > "$GOMODCACHE/pkg/x"; exit 0; fi
+if [ "$1" = "build" ] && [ "$2" = "-race" ]; then exit 0; fi
+if [ "$1" = "build" ]; then
+  if [ -f `+blockBuild+` ]; then
+    touch `+inBuild+`
+    sleep 30
+  fi
+  mkdir -p "$GOCACHE/00"; printf 'b' > "$GOCACHE/00/b"
+  exit 0
+fi
+`)
+
+	co1, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc1 := co1.PrepareGoCache(context.Background(), base1, true)
+	if gc1.ModCache == "" {
+		t.Fatal("co1 got empty ModCache")
+	}
+
+	if err := os.WriteFile(blockBuild, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	co2, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done := make(chan GoCache, 1)
+	go func() {
+		done <- co2.PrepareGoCache(ctx2, base2, true)
+	}()
+
+	waitForFile(t, inBuild, 5*time.Second)
+	cancel2()
+	if gc2 := <-done; gc2.ModCache != "" || gc2.BuildCache != "" {
+		t.Errorf("cancelled PrepareGoCache() = %+v, want empty", gc2)
+	}
+	co2.Close()
+
+	cacheDir := m.goCacheDir("o/r")
+	meta, ok := readGoCacheMeta(cacheDir)
+	if !ok || meta.BaseSHA != base1 || filepath.Join(cacheDir, "gomod-"+meta.ModHash) != gc1.ModCache {
+		t.Fatalf("meta.json after cancelled warm = %+v (ok=%v), want base1 and %q", meta, ok, gc1.ModCache)
+	}
+
+	// Closing co1 must NOT delete gomod-A because meta.json still points to it.
+	co1.Close()
+	if _, err := os.Stat(filepath.Join(gc1.ModCache, "pkg", "x")); err != nil {
+		t.Errorf("active ModCache A %q was deleted by co1.Close() after cancelled warm of B: %v", gc1.ModCache, err)
+	}
+}
+
+func waitForFile(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", path)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

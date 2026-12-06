@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeFakeGo creates a shell script standing in for the go binary.
@@ -218,9 +219,7 @@ func TestPrepareGoCacheDiscoversModulesWithDepthSkipAndCap(t *testing.T) {
 		"m04/go.mod":            "module m04\n",
 		"m05/go.mod":            "module m05\n",
 		"m06/go.mod":            "module m06\n",
-		"m07/go.mod":            "module m07\n",
-		"m08/go.mod":            "module m08\n",
-		"m09/go.mod":            "module m09\n",
+		"z/b/c/go.mod":          "module depth3-capped\n",
 	}
 	base := r.commit("1", files)
 	head := r.commit("7", map[string]string{"README.md": "hi\n"})
@@ -262,12 +261,125 @@ fi
 		t.Fatalf("downloaded %d modules (%v), want cap of %d", len(lines), lines, maxGoModules)
 	}
 	all := string(b)
-	for _, forbidden := range []string{"a/b/c/d", "vendor", "testdata", "node_modules", ".hidden", ".dot"} {
+	for _, forbidden := range []string{"a/b/c/d", "vendor", "testdata", "node_modules", ".hidden", ".dot", "z/b/c"} {
 		if strings.Contains(all, forbidden) {
 			t.Errorf("forbidden module path %q was warmed:\n%s", forbidden, all)
 		}
 	}
 	if !strings.Contains(all, "/a/b/c\n") {
 		t.Errorf("depth-3 module a/b/c was not warmed:\n%s", all)
+	}
+	if !strings.HasSuffix(lines[0], "/repo") {
+		t.Errorf("root module was not warmed first: %v", lines)
+	}
+}
+
+func TestDiscoverGoModulesPrioritizesShallowestModules(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	files := map[string]string{
+		"go.mod":     "module root\n",
+		"a01/go.mod": "module a01\n",
+		"a02/go.mod": "module a02\n",
+		"a03/go.mod": "module a03\n",
+		"a04/go.mod": "module a04\n",
+		"a05/go.mod": "module a05\n",
+		"a06/go.mod": "module a06\n",
+		"a07/go.mod": "module a07\n",
+		"a08/go.mod": "module a08\n",
+		"a09/go.mod": "module a09\n",
+		"b/c/go.mod": "module deep\n",
+	}
+	base := r.commit("1", files)
+	head := r.commit("7", map[string]string{"README.md": "hi\n"})
+
+	m := newGoCacheManager(t, r)
+	co, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co.Close()
+
+	modDirs, _, err := co.discoverGoModules(context.Background(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(modDirs) != maxGoModules {
+		t.Fatalf("discoverGoModules returned %d dirs (%v), want %d", len(modDirs), modDirs, maxGoModules)
+	}
+	if modDirs[0] != "." {
+		t.Errorf("modDirs[0] = %q, want root module \".\" prioritized ahead of submodules: %v", modDirs[0], modDirs)
+	}
+}
+
+func TestReadGoCacheMetaRejectsTamperedFields(t *testing.T) {
+	t.Parallel()
+	validSHA := strings.Repeat("a", 40)
+	validSHA256 := strings.Repeat("b", 64)
+	validHash := "0123456789abcdef"
+
+	cases := []struct {
+		name string
+		raw  string
+		ok   bool
+	}{
+		{"valid sha1 and hash", `{"base_sha":"` + validSHA + `","mod_hash":"` + validHash + `","go_version":"go1.27.4","build_ok":true}`, true},
+		{"valid sha256 and empty hash", `{"base_sha":"` + validSHA256 + `","mod_hash":"","go_version":"go1.27.4","build_ok":false}`, true},
+		{"traversal mod_hash", `{"base_sha":"` + validSHA + `","mod_hash":"../../etc","go_version":"go1.27.4","build_ok":true}`, false},
+		{"uppercase mod_hash", `{"base_sha":"` + validSHA + `","mod_hash":"0123456789ABCDEF","go_version":"go1.27.4","build_ok":true}`, false},
+		{"short mod_hash", `{"base_sha":"` + validSHA + `","mod_hash":"0123456789abcde","go_version":"go1.27.4","build_ok":true}`, false},
+		{"long mod_hash", `{"base_sha":"` + validSHA + `","mod_hash":"0123456789abcdef0","go_version":"go1.27.4","build_ok":true}`, false},
+		{"empty base_sha", `{"base_sha":"","mod_hash":"` + validHash + `","go_version":"go1.27.4","build_ok":true}`, false},
+		{"bad base_sha", `{"base_sha":"../../bad","mod_hash":"` + validHash + `","go_version":"go1.27.4","build_ok":true}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, goCacheMetaFile), []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, got := readGoCacheMeta(dir)
+			if got != tc.ok {
+				t.Errorf("readGoCacheMeta(%s) ok = %v, want %v", tc.raw, got, tc.ok)
+			}
+		})
+	}
+}
+
+func TestPrepareGoCacheRejectsInvalidBaseSHAAndDegradesOnTimeout(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t)
+	base := r.commit("1", map[string]string{"go.mod": "module ex\n", "a.go": "package ex\n"})
+	head := r.commit("7", map[string]string{"a.go": "package ex\nvar a = 1\n"})
+
+	started := filepath.Join(t.TempDir(), "started")
+	m := newGoCacheManager(t, r)
+	m.GoWarmTimeout = 1500 * time.Millisecond
+	m.Go = writeFakeGo(t, `
+if [ "$1" = "env" ] && [ "$2" = "GOVERSION" ]; then echo "go1.27.4"; exit 0; fi
+touch `+started+`
+sleep 15
+`)
+
+	co, err := m.Checkout(context.Background(), "o/r", 7, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer co.Close()
+
+	if gc := co.PrepareGoCache(context.Background(), "--evil", true); gc.ModCache != "" || gc.BuildCache != "" {
+		t.Errorf("invalid baseSHA = %+v, want empty", gc)
+	}
+
+	start := time.Now()
+	gc := co.PrepareGoCache(context.Background(), base, true)
+	if gc.ModCache != "" || gc.BuildCache != "" {
+		t.Errorf("timed-out warm-up = %+v, want empty", gc)
+	}
+	if _, err := os.Stat(started); err != nil {
+		t.Errorf("fake go never started before timeout: %v", err)
+	}
+	if time.Since(start) > 6*time.Second {
+		t.Errorf("timed-out warm-up took %v, want bounded by GoWarmTimeout", time.Since(start))
 	}
 }

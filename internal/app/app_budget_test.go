@@ -105,7 +105,11 @@ func TestConcurrentReviewsShareGOMAXPROCSDynamically(t *testing.T) {
 			if entered.Add(1) == 2 {
 				closeOnce.Do(func() { close(bothEntered) })
 			}
-			<-bothEntered
+			select {
+			case <-bothEntered:
+			case <-r.Context().Done():
+				return
+			}
 			fmt.Fprint(w, `[{"filename":"a.go","status":"modified","additions":1,"deletions":0,"patch":"@@ -1 +1,2 @@\n package a\n+var added = 2"}]`)
 		case strings.HasSuffix(p, "/check-runs"):
 			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)

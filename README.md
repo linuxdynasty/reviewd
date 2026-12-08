@@ -213,7 +213,7 @@ For each requirement that expects an artifact, `proof.md` says whether a CI chec
 
 ## Supported engines
 
-Set `engine` (and optional `model` and `reasoning_effort`, defaulting to `high` on engines with a standalone effort flag such as `muse`, `codex`, `claude`, and `pi`) under `[defaults]` or override them per `[[targets]]`:
+Set `engine` (and optional `model` and `reasoning_effort`, empty by default and mapped to `high` by engines with a standalone effort flag such as `muse`, `codex`, `claude`, and `pi`) under `[defaults]` or override them per `[[targets]]`:
 
 | Engine | CLI | Read-only & sandbox posture | Structured output |
 |---|---|---|---|

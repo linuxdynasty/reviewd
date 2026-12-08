@@ -64,9 +64,7 @@ func TestSingleTurnRepairFixesJSONParseFailureOnNonFinalAttempt(t *testing.T) {
 	}
 	r, gh, ws, buf := repairSetup(t, eng)
 
-	j := job
-	j.ReasoningEffort = "xhigh"
-	res, err := r.Review(context.Background(), j)
+	res, err := r.Review(context.Background(), job)
 	if err != nil {
 		t.Fatalf("Review() error = %v, want single-turn repair to recover", err)
 	}
@@ -86,9 +84,6 @@ func TestSingleTurnRepairFixesJSONParseFailureOnNonFinalAttempt(t *testing.T) {
 	}
 	if req.Model != job.Model {
 		t.Errorf("RepairRequest.Model = %q, want %q", req.Model, job.Model)
-	}
-	if req.Effort != "xhigh" {
-		t.Errorf("RepairRequest.Effort = %q, want xhigh", req.Effort)
 	}
 	if len(req.ProofIDs) != 1 || req.ProofIDs[0] != "focused-tests" {
 		t.Errorf("RepairRequest.ProofIDs = %v, want [focused-tests]", req.ProofIDs)

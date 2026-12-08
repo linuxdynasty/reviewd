@@ -35,6 +35,7 @@ type Resolved struct {
 	FullName           string
 	Engine             string
 	Model              string
+	ReasoningEffort    string
 	AutoReviewGated    bool
 	AutoReviewAuthors  []string
 	ExternalPRTrigger  string
@@ -49,6 +50,7 @@ func resolvedFrom(fullName string, eff config.Effective) Resolved {
 		FullName:           fullName,
 		Engine:             eff.Engine,
 		Model:              eff.Model,
+		ReasoningEffort:    eff.ReasoningEffort,
 		AutoReviewGated:    eff.AutoReviewGated,
 		AutoReviewAuthors:  eff.AutoReviewAuthors,
 		ExternalPRTrigger:  eff.ExternalPRTrigger,

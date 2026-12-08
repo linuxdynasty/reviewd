@@ -64,6 +64,10 @@ type Defaults struct {
 	Engine string `toml:"engine"`
 	// Model is the engine-specific model id. Empty means the engine default.
 	Model string `toml:"model"`
+	// ReasoningEffort selects the reasoning effort level passed to engines with
+	// a standalone effort flag (muse, codex, claude, pi). Empty means the engine
+	// default ("high").
+	ReasoningEffort string `toml:"reasoning_effort"`
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool `toml:"skip_drafts"`
 	// WaitForChecks defers reviewing a head while GitHub reports pending CI
@@ -158,6 +162,9 @@ type Target struct {
 	Engine string `toml:"engine"`
 	// Model overrides Defaults.Model for this target.
 	Model string `toml:"model"`
+	// ReasoningEffort overrides Defaults.ReasoningEffort for this target when
+	// non-empty.
+	ReasoningEffort string `toml:"reasoning_effort"`
 	// AutoReviewAuthors overrides Defaults.AutoReviewAuthors for this target
 	// when non-nil (an explicit [] forces manual triggers on this target).
 	AutoReviewAuthors *[]string `toml:"auto_review_authors"`
@@ -180,6 +187,7 @@ type Effective struct {
 	Target             Target
 	Engine             string
 	Model              string
+	ReasoningEffort    string
 	AutoReviewGated    bool
 	AutoReviewAuthors  []string
 	ExternalPRTrigger  string
@@ -245,6 +253,7 @@ func (c *Config) Effective(t Target) Effective {
 		Target:             t,
 		Engine:             c.Defaults.Engine,
 		Model:              c.Defaults.Model,
+		ReasoningEffort:    c.Defaults.ReasoningEffort,
 		ExternalPRTrigger:  c.Defaults.ExternalPRTrigger,
 		WaitForChecksScope: c.Defaults.WaitForChecksScope,
 		ProofRules:         slices.Clone(t.ProofRules),
@@ -260,6 +269,9 @@ func (c *Config) Effective(t Target) Effective {
 	}
 	if t.Model != "" {
 		e.Model = t.Model
+	}
+	if t.ReasoningEffort != "" {
+		e.ReasoningEffort = t.ReasoningEffort
 	}
 	if t.ExternalPRTrigger != "" {
 		e.ExternalPRTrigger = t.ExternalPRTrigger
@@ -307,6 +319,9 @@ func (c *Config) validate() error {
 		}
 	}
 	if err := validateWaitForChecksScope("defaults.wait_for_checks_scope", c.Defaults.WaitForChecksScope, false); err != nil {
+		return err
+	}
+	if err := validateReasoningEffort("defaults.reasoning_effort", c.Defaults.ReasoningEffort); err != nil {
 		return err
 	}
 	if err := validateAuthorList("defaults.auto_review_authors", c.Defaults.AutoReviewAuthors); err != nil {
@@ -370,6 +385,9 @@ func (t Target) validate() (string, error) {
 		return "", err
 	}
 	if err := validateWaitForChecksScope("wait_for_checks_scope", t.WaitForChecksScope, true); err != nil {
+		return "", err
+	}
+	if err := validateReasoningEffort("reasoning_effort", t.ReasoningEffort); err != nil {
 		return "", err
 	}
 	if _, err := proofreq.Compile(t.ProofRules, proofreq.SourceOperator); err != nil {

@@ -52,11 +52,15 @@ func TestRepushFlagReachesThePrompt(t *testing.T) {
 	r, _, _ := setup(t, eng)
 	j := job
 	j.Repush = true
+	j.ReasoningEffort = "xhigh"
 	if _, err := r.Review(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(eng.req.Prompt, "This is a re-push") {
 		t.Error("re-push clause missing from the prompt")
+	}
+	if eng.req.Effort != "xhigh" {
+		t.Errorf("engine request Effort = %q, want xhigh", eng.req.Effort)
 	}
 }
 

@@ -220,6 +220,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 		Workspace:      co.WorkspaceDir(),
 		Prompt:         text,
 		Model:          job.Model,
+		Effort:         job.ReasoningEffort,
 		TrustWorkspace: trust,
 		RunChecks:      runChecks,
 		MaxProcs:       procs,

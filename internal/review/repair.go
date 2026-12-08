@@ -243,6 +243,7 @@ func (r *Reviewer) tryRepair(
 	out, err := repEng.Repair(rctx, engine.RepairRequest{
 		Workspace: co.WorkspaceDir(),
 		Model:     job.Model,
+		Effort:    job.ReasoningEffort,
 		ProofIDs:  proofIDs,
 		Prompt:    promptText,
 	})

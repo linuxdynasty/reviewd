@@ -46,9 +46,11 @@ type Job struct {
 	PR github.PullRequest
 	// Repush is true when an earlier head commit of this PR was reviewed.
 	Repush bool
-	// Engine and Model select the reviewer engine for this repository.
-	Engine string
-	Model  string
+	// Engine, Model, and ReasoningEffort select the reviewer engine settings
+	// for this repository.
+	Engine          string
+	Model           string
+	ReasoningEffort string
 	// Recorded is true when the ledger already has a row for this head, which
 	// only a re-review of a reviewed head can see.
 	Recorded bool
@@ -342,14 +344,15 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	// The head is not in flight, so its failure count cannot change before the
 	// daemon starts it after the walk.
 	job := Job{
-		Repo:         r.FullName,
-		PR:           pr,
-		Repush:       repush,
-		Engine:       r.Engine,
-		Model:        r.Model,
-		Recorded:     done,
-		FinalAttempt: p.failureCount(key)+1 >= p.maxAttempts(),
-		ProofRules:   r.ProofRules,
+		Repo:            r.FullName,
+		PR:              pr,
+		Repush:          repush,
+		Engine:          r.Engine,
+		Model:           r.Model,
+		ReasoningEffort: r.ReasoningEffort,
+		Recorded:        done,
+		FinalAttempt:    p.failureCount(key)+1 >= p.maxAttempts(),
+		ProofRules:      r.ProofRules,
 	}
 	if ar != nil {
 		c.ready = append(c.ready, readyHead{key: key, job: job, since: p.markReady(key, p.now())})

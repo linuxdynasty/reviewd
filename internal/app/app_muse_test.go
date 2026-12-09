@@ -122,3 +122,46 @@ func TestRunChecksReachesTheEngineFromTheConfigAndTheNetworkIsAlwaysClosed(t *te
 		})
 	}
 }
+
+func TestReasoningEffortReachesMuseFromConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		extra          string
+		targetOverride string
+		wantEffort     string
+	}{
+		{"default omits config and uses engine high", "", "", "high"},
+		{"defaults xhigh reaches muse", `reasoning_effort = "xhigh"`, "", "xhigh"},
+		{"target override wins over defaults", `reasoning_effort = "xhigh"`, "max", "max"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			bin, log := fakeMuseBin(t)
+			lp := e.opts.LookPath
+			e.opts.LookPath = func(n string) (string, error) {
+				if n == "muse" {
+					return bin, nil
+				}
+				return lp(n)
+			}
+			cfg := testConfig(t, e.state, tc.extra)
+			cfg.Defaults.Engine = "muse"
+			cfg.Targets[0].Engine = ""
+			cfg.Targets[0].ReasoningEffort = tc.targetOverride
+			a, err := New(context.Background(), cfg, e.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			if st, err := a.Once(context.Background()); err != nil || st.Reviewed != 1 {
+				t.Fatalf("Once() = %+v, %v", st, err)
+			}
+			b, _ := os.ReadFile(log)
+			got := string(b)
+			wantFlag := "--reasoning-effort " + tc.wantEffort
+			if !strings.Contains(got, wantFlag) {
+				t.Errorf("muse args missing %q:\n%s", wantFlag, got)
+			}
+		})
+	}
+}

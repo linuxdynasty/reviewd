@@ -109,7 +109,7 @@ func newPoller(l PRLister, s Store, r Reviewer) *Poller {
 func repos(names ...string) []targets.Resolved {
 	out := make([]targets.Resolved, len(names))
 	for i, n := range names {
-		out[i] = targets.Resolved{FullName: n, Engine: "muse", Model: "m1"}
+		out[i] = targets.Resolved{FullName: n, Engine: "muse", Model: "m1", ReasoningEffort: "xhigh"}
 	}
 	return out
 }
@@ -124,7 +124,7 @@ func TestPollOnceReviewsNewHeadAndRecordsIt(t *testing.T) {
 	if st.Reviewed != 1 || st.Failed != 0 {
 		t.Fatalf("stats = %+v, want 1 reviewed", st)
 	}
-	if len(rev.jobs) != 1 || rev.jobs[0].Repush || rev.jobs[0].Engine != "muse" || rev.jobs[0].Model != "m1" {
+	if len(rev.jobs) != 1 || rev.jobs[0].Repush || rev.jobs[0].Engine != "muse" || rev.jobs[0].Model != "m1" || rev.jobs[0].ReasoningEffort != "xhigh" {
 		t.Errorf("job = %+v, want first review with engine settings", rev.jobs)
 	}
 	if len(store.records) != 1 {

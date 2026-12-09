@@ -91,6 +91,33 @@ func TestMuseRunsReadOnlyInTheWorkspaceWithTheSchema(t *testing.T) {
 	}
 }
 
+func TestMusePassesReasoningEffortFromRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		effort     string
+		wantEffort string
+	}{
+		{"empty defaults to high", "", "high"},
+		{"explicit xhigh", "xhigh", "xhigh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, log := fakeMuse(t, "echo '"+canned+"'")
+			if _, err := (Muse{Bin: bin}).Review(context.Background(), Request{
+				Workspace: t.TempDir(),
+				Prompt:    "p",
+				Effort:    tc.effort,
+			}); err != nil {
+				t.Fatalf("Review() error = %v", err)
+			}
+			got := readLog(t, log)
+			wantFlag := "--reasoning-effort " + tc.wantEffort
+			if !strings.Contains(got, wantFlag) {
+				t.Errorf("muse was not called with %q:\n%s", wantFlag, got)
+			}
+		})
+	}
+}
+
 func TestMuseNeverSeesTheGitHubTokenOrOtherSecrets(t *testing.T) {
 	t.Setenv("GH_TOKEN", "ghp_must_not_reach_the_engine")
 	t.Setenv("GITHUB_TOKEN", "ghp_must_not_reach_the_engine_either")

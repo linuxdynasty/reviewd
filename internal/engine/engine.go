@@ -80,8 +80,6 @@ type RepairRequest struct {
 	Workspace string
 	// Model is the engine-specific model id; empty means the engine default.
 	Model string
-	// Effort is the reasoning effort; empty means the engine default.
-	Effort string
 	// ProofIDs constrains the report schema's proof requirement enum.
 	ProofIDs []string
 	// Prompt is the tightly-bounded single-turn repair instruction built by reviewd.

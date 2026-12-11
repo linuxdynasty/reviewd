@@ -134,7 +134,7 @@ repo = "your-user/your-repo"
 # tier = "e2e"            # unit, integration, contract, scaled, or e2e
 # why = "Console flows ran in Playwright against a real backend."
 # paths = ["apps/console/**"]          # root-anchored; ** spans directories
-# check_patterns = ["playwright"]      # substrings of CI check names
+# check_patterns = ["playwright"]      # words in CI check names
 # require_artifact = ["screenshot"]    # screenshot, snapshot, statechart, measurement
 
 # A target can use a different engine, model, or check wait scope.

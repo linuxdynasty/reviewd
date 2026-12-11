@@ -57,6 +57,9 @@ type Packet struct {
 	// engine accounts for each in its proof rows, and validation holds the
 	// review to them.
 	ProofRequirements []proofreq.Requirement
+	// CIVerified holds, by requirement id, the passing CI checks that
+	// already prove it. The review is not held to those requirements.
+	CIVerified map[string][]string
 	// EscapeHatches counts the suppressions and workarounds the change adds,
 	// as listed in escape-hatches.md.
 	EscapeHatches int
@@ -114,12 +117,13 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if err != nil {
 		return Packet{}, fmt.Errorf("packet: %w", err)
 	}
+	verified := ciVerified(reqs, checks, pull.FromFork)
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,
 		"files.md":         renderFiles(files),
 		"checks.md":        renderChecks(checks),
-		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs, previous: previous}),
+		"proof.md":         renderProof(proofInput{files: files, checks: checks, body: pull.Body, reqs: reqs, verified: verified, previous: previous}),
 		"prior-reviews.md": renderPrior(reviews, comments, self),
 	}
 	out["escape-hatches.md"] = hatchReport
@@ -128,7 +132,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 			return Packet{}, fmt.Errorf("packet: %w", err)
 		}
 	}
-	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, EscapeHatches: len(hatches), files: files, checks: checks}, nil
+	return Packet{Dir: dir, Pull: pull, Diff: shown, DiffTruncated: truncated, Reviews: reviews, ProofRequirements: reqs, CIVerified: verified, EscapeHatches: len(hatches), files: files, checks: checks}, nil
 }
 
 // fetchDiff returns the full diff, or one rebuilt from per-file patches when

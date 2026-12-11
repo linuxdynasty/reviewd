@@ -65,9 +65,11 @@ type Manager struct {
 	removeAll    func(path string) error
 	locks        sync.Map // lowercase repo -> *sync.Mutex
 	goCacheLocks sync.Map // lowercase repo -> *sync.RWMutex
-	goModMu      sync.Mutex
-	goModRefs    map[string]int
-	goModRetired map[string]struct{}
+	// maxGoBuildBytes overrides the per-repository build cache cap in tests.
+	maxGoBuildBytes int64
+	goModMu         sync.Mutex
+	goModRefs       map[string]int
+	goModRetired    map[string]struct{}
 }
 
 // Checkout is a pull request head checked out for one review.

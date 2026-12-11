@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,38 @@ func (m *Manager) retireOldGoMods(cacheDir, keepDir string) {
 	m.goModMu.Unlock()
 	for _, p := range toDelete {
 		_ = m.remove(p)
+	}
+}
+
+// defaultMaxGoBuildBytes caps one repository's shared build cache. Go drops
+// entries unused for five days but never limits the size, so a busy
+// repository otherwise grows without bound.
+const defaultMaxGoBuildBytes int64 = 15 << 30
+
+// capGoBuildCache removes the build cache at dir once it is over the cap, so
+// the warm that follows rebuilds it from the current base. The caller holds
+// the repository's Go cache write lock.
+func (m *Manager) capGoBuildCache(repo, dir string) {
+	limit := m.maxGoBuildBytes
+	if limit <= 0 {
+		limit = defaultMaxGoBuildBytes
+	}
+	var size int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			size += info.Size()
+		}
+		return nil
+	})
+	if size <= limit {
+		return
+	}
+	m.log().Info("Go build cache over its cap; rebuilding it", "repo", repo, "bytes", size, "cap_bytes", limit)
+	if err := m.remove(dir); err != nil {
+		m.log().Warn("oversized Go build cache could not be removed", "repo", repo, "error", m.safe(err))
 	}
 }
 

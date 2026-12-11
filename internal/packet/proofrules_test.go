@@ -107,3 +107,24 @@ func TestProofSaysWhenNoArtifactIsFound(t *testing.T) {
 		t.Errorf("proof.md does not state the missing artifact:\n%s", proof)
 	}
 }
+
+func TestApplyProofSettlesCustomRulesAndDropsTheirArtifactDemand(t *testing.T) {
+	src := baseSource()
+	src.files = []github.File{{Filename: "apps/console/src/Page.tsx", Status: "modified"}}
+	src.checks = []github.CheckRun{{Name: "console-e2e (chromium)", Status: "completed", Conclusion: "success"}}
+	p, dir := build(t, src)
+	if err := p.ApplyProof(context.Background(), consoleRules(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ui-runtime", "console-e2e"} {
+		if len(p.CIVerified[id]) != 1 {
+			t.Errorf("CIVerified[%q] = %v, want the green check", id, p.CIVerified[id])
+		}
+	}
+	proof := read(t, dir, "proof.md")
+	for _, unwanted := range []string{"Expected artifact", "A matching check name is a lead"} {
+		if strings.Contains(proof, unwanted) {
+			t.Errorf("proof.md still says %q for a settled requirement:\n%s", unwanted, proof)
+		}
+	}
+}

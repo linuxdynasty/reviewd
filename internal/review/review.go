@@ -13,7 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -252,7 +254,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	r.log().Info("review verdict",
 		"repo", job.Repo, "pr", pr.Number, "sha", pr.HeadSHA, "verdict", rep.Verdict, "proof_tier", rep.ProofTier,
 		"inline", len(checked.Inline), "body_only", len(checked.BodyOnly), "rejected", len(checked.Rejected),
-		"missing_proof", len(checked.MissingProof),
+		"missing_proof", len(checked.MissingProof), "ci_verified_proof", slices.Sorted(maps.Keys(pk.CIVerified)),
 		"not_checked", len(rep.NotChecked), "diff_truncated", pk.DiffTruncated,
 		"escape_hatches", pk.EscapeHatches)
 	for _, rej := range checked.Rejected {

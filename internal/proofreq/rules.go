@@ -56,8 +56,8 @@ type Rule struct {
 	// Paths are repository-root-anchored globs. The rule applies when any
 	// changed file matches any of them.
 	Paths []string `toml:"paths"`
-	// CheckPatterns are substrings a CI check name may carry when it runs
-	// this proof. Matching is case-insensitive.
+	// CheckPatterns are words a CI check name may carry when it runs this
+	// proof. Matching is case-insensitive; see Requirement.CheckPatterns.
 	CheckPatterns []string `toml:"check_patterns"`
 	// RequireArtifact names the verification artifacts this proof is expected
 	// to leave, from ArtifactKinds.

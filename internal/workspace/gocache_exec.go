@@ -140,10 +140,37 @@ func goModPathAllowed(p string) bool {
 	return true
 }
 
+// goBin returns the go command to run. A version manager's shim on PATH reads
+// its settings from HOME, which cache commands replace, so the toolchain
+// behind it is resolved under the daemon's own HOME. It is resolved on every
+// call, so a toolchain upgrade is followed without restarting the daemon.
+func (m *Manager) goBin(ctx context.Context) string {
+	if m.Go != "" {
+		return m.Go
+	}
+	rctx, cancel := context.WithTimeout(ctx, goVersionTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(rctx, "go", "env", "GOROOT")
+	// The filesystem root, so no directory-local version file picks the
+	// toolchain.
+	cmd.Dir = string(filepath.Separator)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LC_ALL=C", "GOTOOLCHAIN=local"}
+	out, err := cmd.Output()
+	if err != nil {
+		m.log().Debug("could not resolve the Go toolchain behind PATH", "error", m.safe(err))
+		return "go"
+	}
+	bin := filepath.Join(strings.TrimSpace(string(out)), "bin", "go")
+	if info, err := os.Stat(bin); err != nil || !info.Mode().IsRegular() {
+		return "go"
+	}
+	return bin
+}
+
 func (m *Manager) goVersion(ctx context.Context) (string, error) {
 	vctx, cancel := context.WithTimeout(ctx, goVersionTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(vctx, m.goBin(), "env", "GOVERSION")
+	cmd := exec.CommandContext(vctx, m.goBin(ctx), "env", "GOVERSION")
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.TempDir(),
@@ -163,7 +190,7 @@ func (m *Manager) goVersion(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) runGo(ctx context.Context, dir string, env []string, args ...string) error {
-	cmd := exec.CommandContext(ctx, m.goBin(), args...)
+	cmd := exec.CommandContext(ctx, m.goBin(ctx), args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

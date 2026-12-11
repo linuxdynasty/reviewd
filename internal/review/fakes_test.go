@@ -30,6 +30,8 @@ type fakeGitHub struct {
 	branch string
 	// fork makes the pull request come from another repository.
 	fork bool
+	// checks are the CI check runs on the head.
+	checks []github.CheckRun
 }
 
 func (g *fakeGitHub) DefaultBranch(context.Context, string) (string, error) {
@@ -47,7 +49,7 @@ func (g *fakeGitHub) ListFiles(context.Context, string, int) ([]github.File, err
 	return g.files, nil
 }
 func (g *fakeGitHub) ListCheckRuns(context.Context, string, string) ([]github.CheckRun, error) {
-	return nil, nil
+	return g.checks, nil
 }
 func (g *fakeGitHub) ListReviews(context.Context, string, int) ([]github.Review, error) {
 	return g.existing, nil

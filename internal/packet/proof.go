@@ -95,10 +95,11 @@ func writeProved(b *strings.Builder, names []string) {
 		len(names), strings.Join(shown, "; "))
 }
 
-// ciVerified is the proof passing checks already settle. A fork gets none: its
-// author controls what the checks on it run.
-func ciVerified(reqs []proofreq.Requirement, checks []github.CheckRun, fork bool) map[string][]string {
-	if fork {
+// ciVerified is the proof passing checks already settle. A fork gets none, nor
+// does a change to the repository's own workflows or actions: either way the
+// author controls what the checks run.
+func ciVerified(reqs []proofreq.Requirement, files []github.File, checks []github.CheckRun, fork bool) map[string][]string {
+	if fork || changesCI(files) {
 		return nil
 	}
 	runs := make([]proofreq.Check, len(checks))
@@ -106,6 +107,19 @@ func ciVerified(reqs []proofreq.Requirement, checks []github.CheckRun, fork bool
 		runs[i] = proofreq.Check(c)
 	}
 	return proofreq.CIVerified(reqs, runs)
+}
+
+// changesCI reports whether files touch the workflows or actions that decide
+// what CI runs, under either name of a renamed file.
+func changesCI(files []github.File) bool {
+	for _, f := range files {
+		for _, name := range []string{f.Filename, f.PreviousFilename} {
+			if strings.HasPrefix(name, ".github/workflows/") || strings.HasPrefix(name, ".github/actions/") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func writeCheckEvidence(b *strings.Builder, checks []github.CheckRun, patterns []string) {

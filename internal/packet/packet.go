@@ -117,7 +117,7 @@ func Build(ctx context.Context, src Source, repo string, number int, headSHA, se
 	if err != nil {
 		return Packet{}, fmt.Errorf("packet: %w", err)
 	}
-	verified := ciVerified(reqs, checks, pull.FromFork)
+	verified := ciVerified(reqs, files, checks, pull.FromFork)
 	out := map[string]string{
 		"pr.md":            renderPull(repo, pull),
 		"diff.patch":       shown + note,

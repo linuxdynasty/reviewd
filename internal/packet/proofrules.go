@@ -22,7 +22,7 @@ func (p *Packet) ApplyProof(ctx context.Context, custom []proofreq.Custom, sourc
 	if err != nil {
 		return fmt.Errorf("packet: %w", err)
 	}
-	verified := ciVerified(reqs, p.checks, p.Pull.FromFork)
+	verified := ciVerified(reqs, p.files, p.checks, p.Pull.FromFork)
 	body := renderProof(proofInput{files: p.files, checks: p.checks, body: p.Pull.Body, reqs: reqs, verified: verified, sources: sources, previous: previous})
 	if err := os.WriteFile(filepath.Join(p.Dir, "proof.md"), []byte(body), 0o600); err != nil {
 		return fmt.Errorf("packet: %w", err)

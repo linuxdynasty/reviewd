@@ -19,6 +19,7 @@ func TestGreenCIDischargesProofTheEngineCouldNotRun(t *testing.T) {
 	for name, tc := range map[string]struct {
 		checks  []github.CheckRun
 		fork    bool
+		edits   github.File
 		report  string
 		missing int
 	}{
@@ -27,11 +28,18 @@ func TestGreenCIDischargesProofTheEngineCouldNotRun(t *testing.T) {
 		"red":         {checks: []github.CheckRun{green, {Name: "unit-db", Status: "completed", Conclusion: "failure"}}, report: skippedReport, missing: 1},
 		"pending":     {checks: []github.CheckRun{{Name: "go-core", Status: "in_progress"}}, report: skippedReport, missing: 1},
 		"no check":    {report: skippedReport, missing: 1},
-		"fork":        {checks: []github.CheckRun{green}, fork: true, report: skippedReport, missing: 1},
+		// A workflow change also owes flow-diagram, which no check can settle.
+		"edits its workflow":    {checks: []github.CheckRun{green}, edits: github.File{Filename: ".github/workflows/ci.yml"}, report: skippedReport, missing: 2},
+		"edits an action":       {checks: []github.CheckRun{green}, edits: github.File{Filename: ".github/actions/test/action.yml"}, report: skippedReport, missing: 1},
+		"moves a workflow away": {checks: []github.CheckRun{green}, edits: github.File{Filename: "ci/old.yml", PreviousFilename: ".github/workflows/ci.yml"}, report: skippedReport, missing: 2},
+		"fork":                  {checks: []github.CheckRun{green}, fork: true, report: skippedReport, missing: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, gh, _ := setup(t, &recordingEngine{out: []byte(tc.report)})
 			gh.files = []github.File{{Filename: "a.go", Status: "modified"}}
+			if tc.edits.Filename != "" {
+				gh.files = append(gh.files, tc.edits)
+			}
 			gh.checks = tc.checks
 			gh.fork = tc.fork
 			res, err := r.Review(context.Background(), lastAttempt())

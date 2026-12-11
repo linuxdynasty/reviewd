@@ -82,7 +82,7 @@ func renderSummary(lines []string) string {
 func renderTail(notChecked []string, chk findings.Checked) string {
 	var b strings.Builder
 	if len(chk.MissingProof) > 0 {
-		b.WriteString("\n### Missing required proof (not an all-clear)\n\n")
+		b.WriteString("\n### Required proof not shown (does not block, not an all-clear)\n\n")
 		for _, s := range chk.MissingProof {
 			fmt.Fprintf(&b, "- %s\n", truncateBytes(clean(s), maxNotCheckedBytes))
 		}

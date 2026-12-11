@@ -125,7 +125,7 @@ func TestPollerDoesNotRecordOmittedProofAndRetriesOnNextCycle(t *testing.T) {
 	}
 }
 
-func TestAccountedMissingOrSkippedProofRowPostsBlockingReview(t *testing.T) {
+func TestAccountedMissingOrSkippedProofRowPostsNonBlockingReview(t *testing.T) {
 	for _, status := range []string{"missing", "skipped", "bogus", ""} {
 		t.Run("status_"+status, func(t *testing.T) {
 			proof := `{"requirement":"focused-tests","status":"` + status + `","evidence":"tests did not run in sandbox"}`
@@ -136,21 +136,21 @@ func TestAccountedMissingOrSkippedProofRowPostsBlockingReview(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Review() error = %v, want a posted blocking review when the row is accounted for", err)
 			}
-			if !res.Blocking || res.MissingProof != 1 {
-				t.Errorf("result = %+v, want Blocking=true MissingProof=1", res)
+			if res.Blocking || res.MissingProof != 1 {
+				t.Errorf("result = %+v, want Blocking=false MissingProof=1", res)
 			}
 			if len(gh.reviews) != 1 || gh.reactions != 0 {
 				t.Fatalf("posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
 			}
 			body := gh.reviews[0].Body
-			if !strings.Contains(body, "reviewd:verdict=blocking") || !strings.Contains(body, "missing_proof=1") {
+			if !strings.Contains(body, "reviewd:verdict=clean") || !strings.Contains(body, "missing_proof=1") {
 				t.Errorf("review body missing blocking verdict marker:\n%s", body)
 			}
 		})
 	}
 }
 
-func TestSatisfiedProofRowWithBlankEvidencePostsBlockingReview(t *testing.T) {
+func TestSatisfiedProofRowWithBlankEvidencePostsNonBlockingReview(t *testing.T) {
 	proof := `{"requirement":"focused-tests","status":"satisfied","evidence":"   "}`
 	eng := &recordingEngine{out: reportWithProof(proof)}
 	r, gh, _ := setup(t, eng)
@@ -159,13 +159,13 @@ func TestSatisfiedProofRowWithBlankEvidencePostsBlockingReview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Review() error = %v, want a posted blocking review when evidence is blank", err)
 	}
-	if !res.Blocking || res.MissingProof != 1 {
-		t.Errorf("result = %+v, want Blocking=true MissingProof=1", res)
+	if res.Blocking || res.MissingProof != 1 {
+		t.Errorf("result = %+v, want Blocking=false MissingProof=1", res)
 	}
 	if len(gh.reviews) != 1 || gh.reactions != 0 {
 		t.Fatalf("posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
 	}
-	if body := gh.reviews[0].Body; !strings.Contains(body, "reviewd:verdict=blocking") || !strings.Contains(body, "missing_proof=1") {
+	if body := gh.reviews[0].Body; !strings.Contains(body, "reviewd:verdict=clean") || !strings.Contains(body, "missing_proof=1") {
 		t.Errorf("review body missing blocking verdict marker:\n%s", body)
 	}
 }
@@ -301,8 +301,8 @@ func TestNonBlockingFindingsWithOmittedProofRetryUntilFinalAttempt(t *testing.T)
 			if err != nil {
 				t.Fatalf("Review() on FinalAttempt error = %v, want blocking review naming missing proof", err)
 			}
-			if !res.Blocking || res.MissingProof != 1 || res.P0 != 0 || res.P1 != 0 || res.P2 != tc.wantP2 {
-				t.Errorf("FinalAttempt result = %+v, want Blocking=true MissingProof=1 P0=0 P1=0 P2=%d", res, tc.wantP2)
+			if res.Blocking || res.MissingProof != 1 || res.P0 != 0 || res.P1 != 0 || res.P2 != tc.wantP2 {
+				t.Errorf("FinalAttempt result = %+v, want Blocking=false MissingProof=1 P0=0 P1=0 P2=%d", res, tc.wantP2)
 			}
 			if len(gh.reviews) != 1 || gh.reactions != 0 {
 				t.Fatalf("FinalAttempt posted %d reviews and %d reactions, want 1 and 0", len(gh.reviews), gh.reactions)
@@ -311,7 +311,7 @@ func TestNonBlockingFindingsWithOmittedProofRetryUntilFinalAttempt(t *testing.T)
 				t.Errorf("FinalAttempt inline comments = %d, want %d", len(gh.reviews[0].Comments), tc.wantInline)
 			}
 			body := gh.reviews[0].Body
-			for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+			for _, want := range []string{"reviewd:verdict=clean", "missing_proof=1", "focused-tests"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("FinalAttempt review body missing %q:\n%s", want, body)
 				}
@@ -320,7 +320,7 @@ func TestNonBlockingFindingsWithOmittedProofRetryUntilFinalAttempt(t *testing.T)
 	}
 }
 
-func TestZeroFindingOmittedProofPostsBlockingReviewOnFinalAttempt(t *testing.T) {
+func TestZeroFindingOmittedProofPostsNonBlockingReviewOnFinalAttempt(t *testing.T) {
 	eng := &recordingEngine{out: reportWithProof("")}
 	r, gh, _ := setup(t, eng)
 
@@ -330,21 +330,21 @@ func TestZeroFindingOmittedProofPostsBlockingReviewOnFinalAttempt(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Review() on FinalAttempt error = %v, want blocking review naming missing proof", err)
 	}
-	if !res.Blocking || res.MissingProof != 1 {
-		t.Errorf("result = %+v, want Blocking=true MissingProof=1", res)
+	if res.Blocking || res.MissingProof != 1 {
+		t.Errorf("result = %+v, want Blocking=false MissingProof=1", res)
 	}
 	if len(gh.reviews) != 1 || gh.reactions != 0 {
 		t.Fatalf("posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
 	}
 	body := gh.reviews[0].Body
-	for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+	for _, want := range []string{"reviewd:verdict=clean", "missing_proof=1", "focused-tests"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("review body missing %q:\n%s", want, body)
 		}
 	}
 }
 
-func TestPollerExhaustionPostsBlockingReviewWhenEngineAlwaysOmitsProof(t *testing.T) {
+func TestPollerExhaustionPostsNonBlockingReviewWhenEngineAlwaysOmitsProof(t *testing.T) {
 	eng := &recordingEngine{out: reportWithProof("")}
 	r, gh, _ := setup(t, eng)
 	r.Log = slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
@@ -392,7 +392,7 @@ func TestPollerExhaustionPostsBlockingReviewWhenEngineAlwaysOmitsProof(t *testin
 		t.Fatalf("poll 3 posted %d reviews and %d reactions, want 1 review and 0 reactions", len(gh.reviews), gh.reactions)
 	}
 	body := gh.reviews[0].Body
-	for _, want := range []string{"reviewd:verdict=blocking", "missing_proof=1", "focused-tests"} {
+	for _, want := range []string{"reviewd:verdict=clean", "missing_proof=1", "focused-tests"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("poll 3 review body missing %q:\n%s", want, body)
 		}

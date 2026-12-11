@@ -28,8 +28,10 @@ type Result struct {
 	MissingProof int
 	// RejectedBlocking counts P0/P1 findings dropped by validation.
 	RejectedBlocking int
-	// Blocking is true when the review withholds the all-clear (any P0/P1,
-	// rejected blocking finding, or missing required proof).
+	// Blocking is true when the review finds a code defect: any P0/P1, or a
+	// rejected finding that claimed one. Proof that was not shown is reported
+	// in MissingProof and does not set it: that is a gap in the evidence, not
+	// a defect in the change.
 	Blocking bool
 	// ReactionErr is set when the review posted but the thumbs-up failed. It is
 	// not an error from Post: the review exists, and failing would repost it.
@@ -46,7 +48,8 @@ func Marker(headSHA string) string { return "<!-- reviewd:head=" + headSHA + " -
 
 // VerdictMarker is the machine-readable verdict tag appended to every review
 // body alongside Marker so merge gates can detect blocking body-only reviews
-// even when zero inline review threads were opened.
+// even when zero inline review threads were opened. The verdict is about the
+// code: missing_proof counts the proof not shown and does not change it.
 func VerdictMarker(blocking bool, counts findings.Counts, missingProof, rejectedBlocking int) string {
 	verdict := "clean"
 	if blocking {
@@ -74,7 +77,7 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 	counts := chk.Counts()
 	missingProof := len(chk.MissingProof)
 	rejectedBlocking := chk.RejectedBlocking()
-	blocking := counts.P0+counts.P1 > 0 || rejectedBlocking > 0 || missingProof > 0
+	blocking := counts.P0+counts.P1 > 0 || rejectedBlocking > 0
 	verdictTag := VerdictMarker(blocking, counts, missingProof, rejectedBlocking)
 
 	req := github.ReviewRequest{
@@ -114,7 +117,9 @@ func PostGuarded(ctx context.Context, c Client, repo string, pr github.PullReque
 		RejectedBlocking: rejectedBlocking,
 		Blocking:         blocking,
 	}
-	if !blocking {
+	// The thumbs-up is the all-clear, so it waits until every required proof is
+	// shown too.
+	if !blocking && missingProof == 0 {
 		res.ReactionErr = c.AddThumbsUp(ctx, repo, pr.Number)
 	}
 	return res, nil

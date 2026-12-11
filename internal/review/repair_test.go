@@ -124,8 +124,8 @@ func TestSingleTurnRepairFixesOmittedProofRowsWithoutDuplicatingNotes(t *testing
 	if eng.repairCalls != 1 {
 		t.Fatalf("Repair calls = %d, want 1", eng.repairCalls)
 	}
-	if !res.Blocking || res.MissingProof != 2 {
-		t.Errorf("result = %+v, want Blocking=true MissingProof=2 (honest missing rows)", res)
+	if res.Blocking || res.MissingProof != 2 {
+		t.Errorf("result = %+v, want Blocking=false MissingProof=2 (honest missing rows)", res)
 	}
 	if len(gh.reviews) != 1 {
 		t.Fatalf("posted %d reviews, want 1", len(gh.reviews))
@@ -259,8 +259,8 @@ func TestSingleTurnRepairSkipsFinalAttemptAndBlockingReports(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Review() error = %v", err)
 		}
-		if !res.Blocking || res.MissingProof != 1 {
-			t.Errorf("result = %+v, want Blocking=true MissingProof=1", res)
+		if res.Blocking || res.MissingProof != 1 {
+			t.Errorf("result = %+v, want Blocking=false MissingProof=1", res)
 		}
 		if eng.repairCalls != 0 {
 			t.Errorf("Repair calls = %d, want 0 on FinalAttempt", eng.repairCalls)

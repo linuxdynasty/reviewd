@@ -47,7 +47,7 @@ func TestGreenCIDischargesProofTheEngineCouldNotRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := gh.reviews[0].Body
-			if res.MissingProof != tc.missing || res.Blocking != (tc.missing > 0) {
+			if res.MissingProof != tc.missing || res.Blocking {
 				t.Errorf("missing proof = %d blocking = %v, want %d:\n%s", res.MissingProof, res.Blocking, tc.missing, body)
 			}
 			if got := strings.Contains(body, "accepted from passing CI"); got != (tc.missing == 0) {

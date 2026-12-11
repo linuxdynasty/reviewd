@@ -62,10 +62,26 @@ var proseClasses = map[string]bool{
 	"formatting":          true,
 }
 
-// capMarkdownProse downgrades a prose finding on a Markdown file to P3.
+// proofGapClasses are the classes of a finding that says only that proof was
+// not shown. Such a finding describes the evidence, not the code, so it never
+// blocks. The engine uses both names for it.
+var proofGapClasses = map[string]bool{
+	"runtime-proof-gap": true,
+	"missing-proof":     true,
+}
+
+// capMarkdownProse downgrades a prose finding on a Markdown file to P3, and a
+// proof-gap finding anywhere to P3. A P3 never blocks and never becomes an
+// inline comment, so a proof gap cannot open a review thread that holds a
+// merge. A proof tier the change does not meet is still reported, in the
+// review body.
 func capMarkdownProse(f Finding) Finding {
 	lower := strings.ToLower(f.File)
-	if (strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown")) && proseClasses[strings.ToLower(f.Class)] {
+	class := strings.ToLower(f.Class)
+	if (strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown")) && proseClasses[class] {
+		f.Severity = "P3"
+	}
+	if proofGapClasses[class] {
 		f.Severity = "P3"
 	}
 	return f

@@ -69,7 +69,7 @@ func (p *Poller) publishReviewOutcome(ctx context.Context, job Job, res Result) 
 	key := headKey(job.Repo, job.PR)
 	targetURL := reviewTargetURL(job.Repo, job.PR.Number, res.ReviewID)
 	if res.Blocking {
-		desc := fmt.Sprintf("blocking: P0=%d P1=%d missing_proof=%d", res.P0, res.P1, res.MissingProof)
+		desc := fmt.Sprintf("blocking: P0=%d P1=%d", res.P0, res.P1)
 		if res.RejectedBlocking > 0 {
 			desc += fmt.Sprintf(" rejected_blocking=%d", res.RejectedBlocking)
 		}
@@ -77,6 +77,13 @@ func (p *Poller) publishReviewOutcome(ctx context.Context, job Job, res Result) 
 		return
 	}
 	desc := fmt.Sprintf("clean (0 P0, 0 P1, %d P2)", res.P2)
+	if res.MissingProof > 0 {
+		noun := "items"
+		if res.MissingProof == 1 {
+			noun = "item"
+		}
+		desc = fmt.Sprintf("code clean (0 P0, 0 P1, %d P2); %d proof %s not shown", res.P2, res.MissingProof, noun)
+	}
 	p.publishStatus(ctx, job.Repo, job.PR.HeadSHA, key, "success", desc, targetURL)
 }
 

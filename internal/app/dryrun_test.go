@@ -29,7 +29,7 @@ func TestDryRunPrintsTheReviewAndChangesNothing(t *testing.T) {
 	if reviews, reactions := e.gh.snapshot(); len(reviews) != 0 || reactions != 0 {
 		t.Errorf("dry run posted %d reviews and %d reactions to GitHub", len(reviews), reactions)
 	}
-	for _, want := range []string{"DRY RUN", "o/r#7", "echo engine: no review was performed", "Missing required proof"} {
+	for _, want := range []string{"DRY RUN", "o/r#7", "echo engine: no review was performed", "Required proof not shown"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("dry run output missing %q:\n%s", want, out.String())
 		}

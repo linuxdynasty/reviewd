@@ -129,3 +129,30 @@ func TestCommitStatusCleanAndErrorOnGiveUpAndBestEffort(t *testing.T) {
 		}
 	})
 }
+
+func TestStatusSuccessSaysWhenProofWasNotShown(t *testing.T) {
+	for _, tc := range []struct {
+		missing int
+		want    string
+	}{
+		{1, "1 proof item not shown"},
+		{2, "2 proof items not shown"},
+	} {
+		store := newStore()
+		lister := &fakeLister{prs: map[string][]github.PullRequest{"o/r": {pr(31, "sha-proof")}}}
+		statuses := &fakeStatuses{}
+		rev := &fakeReviewer{result: Result{ReviewID: "901", P2: 1, MissingProof: tc.missing, Blocking: false}}
+		p := newPoller(lister, store, rev)
+		p.Statuses = statuses
+		p.StatusContext = "reviewd"
+
+		p.PollOnce(context.Background(), repos("o/r"))
+		last := statuses.calls[len(statuses.calls)-1].status
+		if last.State != "success" {
+			t.Fatalf("missing=%d: state = %q, want success: missing proof is not a code defect", tc.missing, last.State)
+		}
+		if !strings.Contains(last.Description, tc.want) {
+			t.Errorf("missing=%d: description = %q, want it to contain %q", tc.missing, last.Description, tc.want)
+		}
+	}
+}

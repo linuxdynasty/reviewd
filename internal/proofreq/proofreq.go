@@ -23,9 +23,11 @@ type Requirement struct {
 	Tier string
 	// Why says what this proof must show for this change.
 	Why string
-	// CheckPatterns are lowercase substrings a CI check name may carry when
-	// it runs this proof. Empty means CI names cannot evidence it (the
-	// reviewer must run or read it itself).
+	// CheckPatterns are lowercase words a CI check name may carry when it
+	// runs this proof. A substring match lists a check as a lead or lets it
+	// veto; only a whole-word match settles the requirement (see CIVerified).
+	// Empty means CI names cannot evidence it (the reviewer must run or read
+	// it itself).
 	CheckPatterns []string
 	// Artifacts are the kinds of verification artifact (from ArtifactKinds)
 	// this proof is expected to leave, such as screenshots or before/after
@@ -68,7 +70,7 @@ var catalog = []Requirement{
 	{
 		ID: "scaled-perf", Tier: "scaled or performance",
 		Why:           "Before/after measurement on the same input shape at production-like cardinality (hot key, fan-out, or backlog depth), with the budget it must stay inside.",
-		CheckPatterns: []string{"bench", "scale", "latency"},
+		CheckPatterns: []string{"bench", "benchmark", "scale", "latency"},
 		Artifacts:     []string{"measurement"},
 	},
 	{

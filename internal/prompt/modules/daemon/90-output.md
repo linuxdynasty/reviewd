@@ -29,7 +29,7 @@ format.
   row on a review with no blocking findings rejects the review for retry (and
   withholds the all-clear if still omitted on the final attempt), while a
   `missing`, `skipped`, or unevidenced row posts as missing proof and withholds
-  the all-clear.
+  the all-clear, except for a requirement `proof.md` marks **Proved by CI**.
 
 Your text is posted to the pull request under the reviewer's name. Write it for
 the author: say what is wrong, why it matters, and what to do. Do not address

@@ -48,6 +48,11 @@ func (r *Reviewer) parseAndValidate(
 ) (findings.Report, findings.Checked, error) {
 	pr := job.PR
 	proofIDs := proofreq.IDs(pk.ProofRequirements)
+	// Requirements CI already proved are not held against the review.
+	owed, note := owedProof(proofIDs, pk.CIVerified)
+	if note != "" {
+		notes = append(slices.Clone(notes), note)
+	}
 	diffIdx := findings.ParseDiff(pk.Diff)
 
 	repaired := false
@@ -83,7 +88,7 @@ func (r *Reviewer) parseAndValidate(
 	// reviewd's own notes go first: the posted list is capped, so an engine with
 	// a long list of its own must not push them out of the review.
 	rep.NotChecked = prependNotes(notes, rep.NotChecked)
-	checked := findings.CheckWithProof(rep, diffIdx, co, proofIDs)
+	checked := findings.CheckWithProof(rep, diffIdx, co, owed)
 
 	// Retry when the engine omitted a required proof row, the report has no
 	// blocking findings (no P0/P1 and no rejected blocking findings), and
@@ -121,7 +126,7 @@ func (r *Reviewer) parseAndValidate(
 						repairDur = dur
 						rep = candRep
 						rep.NotChecked = prependNotes(notes, rep.NotChecked)
-						checked = findings.CheckWithProof(rep, diffIdx, co, proofIDs)
+						checked = findings.CheckWithProof(rep, diffIdx, co, owed)
 					}
 				}
 			}

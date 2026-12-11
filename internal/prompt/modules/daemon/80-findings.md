@@ -36,4 +36,6 @@ It cannot be discharged by scheduling it later ("a follow-up lane will run
 it") or by a green check in which the changed code's tests skipped. Missing
 coverage on code this change does not touch is not that finding: name it in
 `summary` or as a P2, and do not block this author for the repository's
-history.
+history. A requirement `proof.md` marks **Proved by CI** is neither missing nor
+skipped, whether or not you could run it here: do not report it unless you can
+quote the code showing those checks do not run the changed code's tests.

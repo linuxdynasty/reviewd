@@ -30,6 +30,9 @@ type proofInput struct {
 	// only whether it mentions an expected artifact, never what it says.
 	body string
 	reqs []proofreq.Requirement
+	// verified holds, by requirement id, the passing checks that already
+	// prove it.
+	verified map[string][]string
 	// sources says where custom proof rules came from, or why they did not.
 	sources []string
 	// previous holds, by requirement id, the renames that matched it only by
@@ -63,6 +66,10 @@ func renderProof(in proofInput) string {
 			b.WriteString(assumedLine)
 		}
 		writePreviousOnly(&b, in.previous[r.ID])
+		if names := in.verified[r.ID]; len(names) > 0 {
+			writeProved(&b, names)
+			continue
+		}
 		writeCheckEvidence(&b, in.checks, r.CheckPatterns)
 		writeArtifacts(&b, in.checks, in.body, r.Artifacts)
 	}
@@ -70,6 +77,49 @@ func renderProof(in proofInput) string {
 	writeFileList(&b, "Changed contract, golden, or snapshot files", proofreq.ContractFiles(names))
 	writeFileList(&b, "Changed diagram or architecture files", proofreq.DiagramFiles(names))
 	return b.String()
+}
+
+// maxProvedNames caps how many passing checks proof.md names per requirement.
+const maxProvedNames = 5
+
+// writeProved says CI already settled the requirement, so the engine does not
+// grade it missing merely because it cannot run the tests itself.
+func writeProved(b *strings.Builder, names []string) {
+	shown := make([]string, 0, maxProvedNames)
+	for _, n := range names[:min(len(names), maxProvedNames)] {
+		shown = append(shown, quotedName(n)+": success")
+	}
+	fmt.Fprintf(b, "- **Proved by CI.** %d matching check(s) passed and none failed or is pending, including %s.\n"+
+		"  Answer `satisfied` and cite them. Not being able to run the tests or read the CI logs here is not a gap, and is not a finding. "+
+		"Report one only if you can quote workflow or test code showing these checks do not run the changed code's tests.\n",
+		len(names), strings.Join(shown, "; "))
+}
+
+// ciVerified is the proof passing checks already settle. A fork gets none, nor
+// does a change to the repository's own workflows or actions: either way the
+// author controls what the checks run.
+func ciVerified(reqs []proofreq.Requirement, files []github.File, checks []github.CheckRun, fork bool) map[string][]string {
+	if fork || changesCI(files) {
+		return nil
+	}
+	runs := make([]proofreq.Check, len(checks))
+	for i, c := range checks {
+		runs[i] = proofreq.Check(c)
+	}
+	return proofreq.CIVerified(reqs, runs)
+}
+
+// changesCI reports whether files touch the workflows or actions that decide
+// what CI runs, under either name of a renamed file.
+func changesCI(files []github.File) bool {
+	for _, f := range files {
+		for _, name := range []string{f.Filename, f.PreviousFilename} {
+			if strings.HasPrefix(name, ".github/workflows/") || strings.HasPrefix(name, ".github/actions/") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func writeCheckEvidence(b *strings.Builder, checks []github.CheckRun, patterns []string) {

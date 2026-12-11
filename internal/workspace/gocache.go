@@ -35,13 +35,6 @@ type goCacheMeta struct {
 	BuildOK   bool   `json:"build_ok"`
 }
 
-func (m *Manager) goBin() string {
-	if m.Go != "" {
-		return m.Go
-	}
-	return "go"
-}
-
 func (m *Manager) goWarmTimeout() time.Duration {
 	if m.GoWarmTimeout > 0 {
 		return m.GoWarmTimeout
@@ -205,6 +198,7 @@ func (c *Checkout) warmGoCache(ctx context.Context, cacheDir, baseSHA string) Go
 	}
 
 	buildCacheDir := filepath.Join(cacheDir, "gocache")
+	c.m.capGoBuildCache(c.repo, buildCacheDir)
 	buildOK := false
 	if modReady {
 		buildOK = c.warmGoBuildCache(wctx, warmDir, warmRepo, modDirs, modDir, buildCacheDir)

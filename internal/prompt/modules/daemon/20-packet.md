@@ -21,7 +21,9 @@ Read everything in `packet/` before forming an opinion.
   (see Output). A test that exists but skipped — for example a live test with
   no database in reach — is `skipped`, which counts as missing, never as
   passed. If this workspace cannot run a required tier, say so in its row;
-  do not mark it satisfied from reading alone.
+  do not mark it satisfied from reading alone. The one exception is a
+  requirement `proof.md` marks **Proved by CI**: reviewd checked those results
+  itself, so answer `satisfied` and cite the checks it names.
 - Read `escape-hatches.md`. It lists, as `file:line`, the suppressions, linter
   settings, CI weakenings, timing workarounds, and new Markdown files reviewd
   found in what this change adds. Audit each as the hostile read describes. An

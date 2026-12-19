@@ -39,3 +39,6 @@ coverage on code this change does not touch is not that finding: name it in
 history. A requirement `proof.md` marks **Proved by CI** is neither missing nor
 skipped, whether or not you could run it here: do not report it unless you can
 quote the code showing those checks do not run the changed code's tests.
+A CI check still pending (queued or in-progress) on this head is timing state,
+not a failing or skipped proof: record it in `not_checked` rather than raising a
+blocking P1 for CI timing alone.

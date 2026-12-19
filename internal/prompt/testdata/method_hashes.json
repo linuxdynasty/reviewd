@@ -15,7 +15,7 @@
   "daemon/05-shell-open.md": "371043f2f51babd658041f8fe9aa3334d7b1b0e27174b6cf4d9633bb4976f783",
   "daemon/05-shell-sandboxed.md": "aad9c60ce6251e4afc12b6d6f36bcffc67e8ab51b7f9ecc6c8a57004581b84c7",
   "daemon/10-learn-the-repo.md": "c503b112735a293a3fdc29a30becae5dffc717296a8affe3824a222e7f609f56",
-  "daemon/20-packet.md": "2ec52e6a23b79447c65d1ffd579a49774c955a114665b51172eccc38a3772bd0",
-  "daemon/80-findings.md": "48b14a8372b398466100ec12f07ac1199963051715fd773c7aad719dee939419",
+  "daemon/20-packet.md": "4fe42a5cba5794202935e37da09aaffd33e90cc49472cb2f1105d00eda179756",
+  "daemon/80-findings.md": "1deb50969d2c5ac637d1f0ac3cf5a745f50e610cc2147f608957a71694f6dfa8",
   "daemon/90-output.md": "ff9ba035909b72f1b5028316524bacc8afb2e4340e07d0088aeb3854f0849c93"
 }

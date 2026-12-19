@@ -12,8 +12,11 @@ Read everything in `packet/` before forming an opinion.
 - Check the stated purpose, acceptance criteria, and what is declared out of
   scope in the description against what the diff actually does. Treat each claim
   the description makes as unproven until you have matched it to the code.
-- Read `checks.md`. A failing or pending check is evidence, not noise. A check
-  that did not run on a changed path is a coverage gap worth naming.
+- Read `checks.md`. A failing check is evidence of a defect; a pending (queued
+  or in-progress) check is timing state, not a failure and not a blocking P1 on
+  its own—record pending CI in `not_checked` unless a required proof tier is
+  genuinely missing from the change. A check that did not run on a changed path
+  is a coverage gap worth naming.
 - Read `proof.md`. It lists the proof reviewd computed from the changed paths
   and which CI checks on this head could evidence each requirement; a name
   match is a lead, not proof, until you confirm the changed code's tests were

@@ -202,8 +202,8 @@ func TestLoadBearingRulesAreWordForWord(t *testing.T) {
 		"daemon/90-output.md": {
 			"go in `summary`, grouped", "Findings carry defects only", "goes in `not_checked`, or in a finding on the nearest changed line",
 		},
-		"daemon/20-packet.md":   {"pending (queued or in-progress) check is timing state", "record pending CI in `not_checked`"},
-		"daemon/80-findings.md": {"Do not report a P0 or P1 you hold with low confidence", "A quote that is not in the file discards the finding", "not a failing or skipped proof: record it in `not_checked`"},
+		"daemon/20-packet.md":   {"pending (queued or in-progress) check is timing state", "record pending CI in `not_checked`", "`evidence-overclaim` requires affirmative contradiction"},
+		"daemon/80-findings.md": {"Do not report a P0 or P1 you hold with low confidence", "A quote that is not in the file discards the finding", "not a failing or skipped proof: record it in `not_checked`", "Unrun runtime proof (not a blocking finding)"},
 	}
 	for _, p := range mdfloor.CheckPins(readModule, pins) {
 		t.Error(p)

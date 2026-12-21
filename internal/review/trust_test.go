@@ -89,6 +89,21 @@ func TestADryRunReviewsEvenWhenTheHeadWasAlreadyReviewed(t *testing.T) {
 	}
 }
 
+func TestJobRereviewBypassesSkipIfPosted(t *testing.T) {
+	eng := &recordingEngine{out: report("")}
+	r, gh, _ := setup(t, eng)
+	r.SkipIfPosted = true
+	gh.existing = []github.Review{{ID: 31, Author: "reviewd-bot", CommitSHA: head, Body: poster.Marker(head)}}
+	rr := job
+	rr.Rereview = true
+	if _, err := r.Review(context.Background(), rr); err != nil {
+		t.Fatal(err)
+	}
+	if eng.req.Prompt == "" || len(gh.reviews) != 1 {
+		t.Errorf("prompt empty=%v reviews=%d, want fresh review posted when Job.Rereview is true", eng.req.Prompt == "", len(gh.reviews))
+	}
+}
+
 func TestReviewIsRefusedWhenTheEngineOutputHoldsASecret(t *testing.T) {
 	eng := &recordingEngine{out: []byte(`{"verdict":"found ghp_secret_value_for_the_test","proof_tier":"unit","summary":[],"proof":[` + satisfiedFocusedTestsProof + `],"not_checked":[],"findings":[]}`)}
 	r, gh, ws := setup(t, eng)

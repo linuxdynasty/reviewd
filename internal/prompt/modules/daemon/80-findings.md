@@ -29,16 +29,29 @@ merge bar in the severity section (it contradicts a claim the change makes, or i
 is cheap and in the same edit); otherwise it is advisory.
 
 A proof requirement from `packet/proof.md` that this change leaves `missing`
-or `skipped` is a finding, not only a row: **P1** on the nearest changed line
-of the touched surface, and **P0** when the unproven path could ship wrong
-stored data, wrong results, a re-ingestion loop, a deadlock, or data loss.
-It cannot be discharged by scheduling it later ("a follow-up lane will run
-it") or by a green check in which the changed code's tests skipped. Missing
-coverage on code this change does not touch is not that finding: name it in
-`summary` or as a P2, and do not block this author for the repository's
-history. A requirement `proof.md` marks **Proved by CI** is neither missing nor
-skipped, whether or not you could run it here: do not report it unless you can
-quote the code showing those checks do not run the changed code's tests.
-A CI check still pending (queued or in-progress) on this head is timing state,
-not a failing or skipped proof: record it in `not_checked` rather than raising a
-blocking P1 for CI timing alone.
+or `skipped` must always be reported honestly in its `proof` row, and cannot be
+discharged by scheduling it later ("a follow-up lane will run it") or by a green
+check in which the changed code's tests skipped. Separate code defects from
+unrun runtime proof:
+
+- **Code or test defect (blocking P1, or P0 for data loss, wrong stored data,
+  wrong results, a re-ingestion loop, or a deadlock)**: the change itself omits
+  tests for new behavior, ships a false-green or tautological test, skips its
+  own tests in a green check, or makes a claim affirmatively contradicted by a
+  failing check, a command you ran, or the committed code.
+- **Unrun runtime proof (not a blocking finding)**: the test exists in the
+  change or CI, but you could not execute it here because CI is still pending or
+  this workspace lacks a database, service, network, or writable dependency
+  cache. Record it in the `proof` row (`missing` or `skipped` with what stopped
+  it) and in `not_checked`—do not turn it into a blocking P0/P1 or an
+  `evidence-overclaim` finding (if you still add a finding, use class
+  `runtime-proof-gap`).
+
+Missing coverage on code this change does not touch is not a blocking finding:
+name it in `summary` or as a P2, and do not block this author for the
+repository's history. A requirement `proof.md` marks **Proved by CI** is neither
+missing nor skipped, whether or not you could run it here: do not report it
+unless you can quote the code showing those checks do not run the changed code's
+tests. A CI check still pending (queued or in-progress) on this head is timing
+state, not a failing or skipped proof: record it in `not_checked` rather than
+raising a blocking P1 for CI timing alone.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // PullDetail is a pull request with the fields a review packet needs.
@@ -113,7 +114,8 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
-		AuthorAssociation string `json:"author_association"`
+		AuthorAssociation string    `json:"author_association"`
+		UpdatedAt         time.Time `json:"updated_at"`
 	}
 	if _, err := c.getFor(ctx, ownerOf(repo), c.pullURL(repo, number, ""), &raw); err != nil {
 		return PullDetail{}, err
@@ -132,7 +134,7 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (PullDeta
 		PullRequest: PullRequest{Number: raw.Number, Title: raw.Title, Draft: raw.Draft,
 			HeadSHA: raw.Head.SHA, BaseRef: raw.Base.Ref, BaseSHA: raw.Base.SHA,
 			DefaultBranch: defaultBranch, Author: raw.User.Login,
-			AuthorAssociation: raw.AuthorAssociation},
+			AuthorAssociation: raw.AuthorAssociation, UpdatedAt: raw.UpdatedAt},
 		Body: raw.Body, State: raw.State, Merged: raw.Merged,
 		ChangedFiles: raw.ChangedFiles, Additions: raw.Additions, Deletions: raw.Deletions,
 	}, nil

@@ -15,8 +15,15 @@ Read everything in `packet/` before forming an opinion.
 - Read `checks.md`. A failing check is evidence of a defect; a pending (queued
   or in-progress) check is timing state, not a failure and not a blocking P1 on
   its own—record pending CI in `not_checked` unless a required proof tier is
-  genuinely missing from the change. A check that did not run on a changed path
-  is a coverage gap worth naming.
+  genuinely missing from the change. Similarly, when a PR description reports a
+  local test or gate pass that you cannot re-run here because CI is still
+  pending or because this workspace is offline, lacks a database or service, or
+  cannot download a new dependency into a read-only cache, record the limitation
+  in `not_checked` and the matching `proof` row rather than raising
+  `evidence-overclaim`: `evidence-overclaim` requires affirmative contradiction
+  (a failing CI check, a command you ran that failed, or code that refutes the
+  claim). A check that did not run on a changed path is a coverage gap worth
+  naming.
 - Read `proof.md`. It lists the proof reviewd computed from the changed paths
   and which CI checks on this head could evidence each requirement; a name
   match is a lead, not proof, until you confirm the changed code's tests were

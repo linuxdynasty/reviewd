@@ -148,7 +148,7 @@ func (r *Reviewer) Review(ctx context.Context, job poller.Job) (poller.Result, e
 	if err != nil {
 		return poller.Result{}, err
 	}
-	if r.SkipIfPosted {
+	if r.SkipIfPosted && !job.Rereview {
 		if id, blocking, ok := alreadyPosted(pk.Reviews, r.Self, pr.HeadSHA); ok {
 			r.log().Info("this head already has a reviewd review; not reviewing again", "repo", job.Repo, "pr", pr.Number, "review_id", id)
 			return poller.Result{ReviewID: id, Blocking: blocking}, nil

@@ -9,15 +9,17 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGetPullMapsReviewFields(t *testing.T) {
+	wantUpdated := time.Date(2026, 12, 21, 12, 34, 56, 0, time.UTC)
 	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/o/r/pulls/7" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		fmt.Fprint(w, `{"number":7,"title":"feat: x","body":"Claims byte-identical output.","draft":false,"state":"closed","merged":true,
-			"changed_files":3,"additions":40,"deletions":5,
+			"changed_files":3,"additions":40,"deletions":5,"updated_at":"2026-12-21T12:34:56Z",
 			"head":{"sha":"headsha","ref":"feature","repo":{"id":9,"full_name":"O/R"}},"base":{"sha":"basesha","ref":"main","repo":{"id":9,"full_name":"o/r","default_branch":"main"}},
 			"user":{"login":"someone"}}`)
 	}))
@@ -26,7 +28,7 @@ func TestGetPullMapsReviewFields(t *testing.T) {
 		t.Fatalf("GetPull() error = %v", err)
 	}
 	want := PullDetail{
-		PullRequest:  PullRequest{Number: 7, Title: "feat: x", HeadSHA: "headsha", BaseRef: "main", BaseSHA: "basesha", DefaultBranch: "main", Author: "someone"},
+		PullRequest:  PullRequest{Number: 7, Title: "feat: x", HeadSHA: "headsha", BaseRef: "main", BaseSHA: "basesha", DefaultBranch: "main", Author: "someone", UpdatedAt: wantUpdated},
 		Body:         "Claims byte-identical output.",
 		ChangedFiles: 3, Additions: 40, Deletions: 5,
 		State: "closed", Merged: true,

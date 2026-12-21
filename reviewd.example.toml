@@ -58,7 +58,8 @@ wait_for_checks_scope = "all"
 #                     check complete, falling back to `/reviewd` when no CI exists
 # external_pr_trigger = "comment"
 #
-# Who may trigger a gated PR with `/reviewd` (default: @owner, @member, @collaborator).
+# Who may trigger a gated PR or re-review an already-reviewed head with `/reviewd`
+# (default: @owner, @member, @collaborator).
 # trigger_authors = ["@owner", "@member", "@collaborator"]
 
 # Publish a GitHub commit status ("pending" while waiting/reviewing, "success"

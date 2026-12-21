@@ -56,7 +56,8 @@ func renderProof(in proofInput) string {
 		"Account for every requirement with one `proof` row: `satisfied` with the check or command and its result, " +
 		"`missing`, or `skipped` when the proof exists but did not run (a credential- or DSN-gated test that skipped counts as skipped, never as passed). " +
 		"Use `not_applicable` only with the reason the surface is not really touched. " +
-		"A required proof that is missing or skipped on a surface this change touches is a finding under the severity rules, and this review cannot be an all-clear while one is undischarged.\n")
+		"Report a missing or skipped requirement honestly in its `proof` row (this review cannot be an all-clear while one is undischarged); " +
+		"raise a blocking finding only for an actual code or test defect, not solely because CI is pending or this workspace could not run the proof.\n")
 	for _, r := range in.reqs {
 		fmt.Fprintf(&b, "\n## %s (%s)\n\n%s\n", r.ID, r.Tier, r.Why)
 		if origin := sourceLine(r.Source); origin != "" {

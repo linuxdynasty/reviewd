@@ -58,7 +58,8 @@ func TestMaintainerCommentRetriggersAlreadyReviewedHead(t *testing.T) {
 		Reviewer: rev,
 	}
 
-	// Cycle 1: UpdatedAt == ReviewedAt -> 0 ListIssueComments calls, skipped.
+	// Cycle 1: UpdatedAt before ReviewedAt -> 0 ListIssueComments calls, skipped.
+	lister.prs["o/r"][0].UpdatedAt = baseTime.Add(-10 * time.Second)
 	st := p.PollOnce(context.Background(), retriggerRepos("o/r"))
 	if st.AlreadyReviewed != 1 || st.Reviewed != 0 || comments.calls != 0 {
 		t.Fatalf("cycle 1 (quiet PR): stats=%+v comment_calls=%d, want AlreadyReviewed=1 calls=0", st, comments.calls)
@@ -302,6 +303,101 @@ func TestMaintainerRetriggerEdgeCases(t *testing.T) {
 		p.mu.Unlock()
 		if checkedLen != 0 || attemptLen != 0 {
 			t.Errorf("after PR close: lastRetriggerCheck=%d retriggerAttemptID=%d, want 0, 0", checkedLen, attemptLen)
+		}
+	})
+
+	t.Run("retrigger resets stale firstPending after timeout-bypassed initial review", func(t *testing.T) {
+		led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer led.Close()
+
+		now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+		lister := &fakeLister{prs: map[string][]github.PullRequest{
+			"o/r": {{Number: 14, HeadSHA: "eee55556666", UpdatedAt: now}},
+		}}
+		checks := &fakeChecks{runs: map[string][]github.CheckRun{
+			"eee55556666": {{Name: "go-core", Status: "in_progress"}},
+		}}
+		comments := &fakeComments{byPR: map[int][]github.IssueComment{}}
+		rev := &fakeReviewer{result: Result{ReviewID: "104"}}
+		p := &Poller{
+			Lister:               lister,
+			Checks:               checks,
+			Comments:             comments,
+			Triggers:             led,
+			Store:                led,
+			Reviewer:             rev,
+			WaitForChecks:        true,
+			WaitForChecksTimeout: 10 * time.Minute,
+			Now:                  func() time.Time { return now },
+		}
+
+		// Initial review waits, then times out and dispatches with go-core still pending.
+		if st := p.PollOnce(context.Background(), retriggerRepos("o/r")); st.WaitingForChecks != 1 {
+			t.Fatalf("t=0 stats = %+v, want WaitingForChecks=1", st)
+		}
+		now = now.Add(11 * time.Minute)
+		if st := p.PollOnce(context.Background(), retriggerRepos("o/r")); st.Reviewed != 1 {
+			t.Fatalf("t=11m timeout stats = %+v, want Reviewed=1", st)
+		}
+
+		// Maintainer comments /reviewd while go-core is still running -> must get a fresh wait window.
+		entry, err := led.Get(context.Background(), "o/r", 14, "eee55556666")
+		if err != nil {
+			t.Fatal(err)
+		}
+		commentAt := entry.ReviewedAt.Add(1 * time.Minute)
+		now = now.Add(1 * time.Minute)
+		lister.prs["o/r"][0].UpdatedAt = commentAt
+		comments.byPR[14] = []github.IssueComment{
+			{ID: 70, Author: "owner-user", AuthorAssociation: "OWNER", Body: "/reviewd", CreatedAt: commentAt},
+		}
+		if st := p.PollOnce(context.Background(), retriggerRepos("o/r")); st.WaitingForChecks != 1 || st.Reviewed != 0 {
+			t.Fatalf("retrigger while CI pending stats = %+v, want fresh wait (WaitingForChecks=1 Reviewed=0)", st)
+		}
+		if maxID, err := led.MaxTriggerCommentID(context.Background(), "o/r", 14); err != nil || maxID != 0 {
+			t.Fatalf("comment ID 70 must not be consumed while waiting: maxID=%d err=%v", maxID, err)
+		}
+
+		// Once go-core finishes, retrigger dispatches and consumes ID 70.
+		checks.runs["eee55556666"][0] = github.CheckRun{Name: "go-core", Status: "completed", Conclusion: "success"}
+		rev.result = Result{ReviewID: "204"}
+		if st := p.PollOnce(context.Background(), retriggerRepos("o/r")); st.Reviewed != 1 {
+			t.Fatalf("after CI green stats = %+v, want Reviewed=1", st)
+		}
+		if maxID, err := led.MaxTriggerCommentID(context.Background(), "o/r", 14); err != nil || maxID != 70 {
+			t.Fatalf("MaxTriggerCommentID = (%d, %v), want (70, nil)", maxID, err)
+		}
+	})
+
+	t.Run("same-second retrigger comment is not silently dropped", func(t *testing.T) {
+		led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer led.Close()
+
+		sameSec := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+		if err := led.Record(context.Background(), ledger.Entry{
+			Repo: "o/r", PR: 15, HeadSHA: "fff66667777", ReviewID: "105",
+			Engine: "muse", ReviewedAt: sameSec,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		lister := &fakeLister{prs: map[string][]github.PullRequest{
+			"o/r": {{Number: 15, HeadSHA: "fff66667777", UpdatedAt: sameSec}},
+		}}
+		comments := &fakeComments{byPR: map[int][]github.IssueComment{
+			15: {{ID: 80, Author: "owner-user", AuthorAssociation: "OWNER", Body: "/reviewd", CreatedAt: sameSec}},
+		}}
+		rev := &fakeReviewer{result: Result{ReviewID: "205"}}
+		p := &Poller{
+			Lister: lister, Comments: comments, Triggers: led, Store: led, Reviewer: rev,
+		}
+		if st := p.PollOnce(context.Background(), retriggerRepos("o/r")); st.Reviewed != 1 {
+			t.Fatalf("same-second comment stats = %+v, want Reviewed=1", st)
 		}
 	})
 }

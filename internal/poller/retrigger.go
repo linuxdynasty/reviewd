@@ -38,7 +38,7 @@ func (p *Poller) checkRetriggerComment(ctx context.Context, r targets.Resolved, 
 		}
 		return 0, false
 	}
-	if entry.ReviewedAt.IsZero() || !pr.UpdatedAt.After(entry.ReviewedAt) {
+	if entry.ReviewedAt.IsZero() || pr.UpdatedAt.Before(entry.ReviewedAt) {
 		return 0, false
 	}
 	if lastChecked, seen := p.retriggerCheckedAt(key); seen && !pr.UpdatedAt.After(lastChecked) {
@@ -64,7 +64,7 @@ func (p *Poller) checkRetriggerComment(ctx context.Context, r targets.Resolved, 
 	var matchAuthor string
 	for i := len(comments) - 1; i >= 0; i-- {
 		cm := comments[i]
-		if cm.ID <= maxUsed || !cm.CreatedAt.After(entry.ReviewedAt) {
+		if cm.ID <= maxUsed {
 			continue
 		}
 		if !authorMatches(cm.Author, cm.AuthorAssociation, r.TriggerAuthors) {
@@ -75,6 +75,12 @@ func (p *Poller) checkRetriggerComment(ctx context.Context, r targets.Resolved, 
 			continue
 		}
 		if shaPrefix != "" && !strings.HasPrefix(headLower, shaPrefix) {
+			continue
+		}
+		if cm.CreatedAt.Before(entry.ReviewedAt) {
+			p.log().Debug("ignoring pre-review /reviewd comment",
+				"repo", r.FullName, "pr", pr.Number, "sha", pr.HeadSHA,
+				"comment_id", cm.ID, "created_at", cm.CreatedAt, "reviewed_at", entry.ReviewedAt)
 			continue
 		}
 		if cm.ID > matchID {
@@ -129,8 +135,8 @@ func (p *Poller) markRetriggerChecked(key string, updatedAt time.Time) {
 	}
 }
 
-// noteRetriggerAttempt resets the failure budget when a newer maintainer
-// retrigger comment arrives after an earlier attempt gave up on this head.
+// noteRetriggerAttempt resets the failure budget and any stale CI wait start
+// time when a newer maintainer retrigger comment arrives for this head.
 func (p *Poller) noteRetriggerAttempt(key string, commentID int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -140,6 +146,7 @@ func (p *Poller) noteRetriggerAttempt(key string, commentID int64) {
 	if p.retriggerAttemptID[key] != commentID {
 		p.retriggerAttemptID[key] = commentID
 		delete(p.failures, key)
+		delete(p.firstPending, key)
 	}
 }
 

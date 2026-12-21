@@ -74,7 +74,6 @@ var proofGapClasses = map[string]bool{
 	"unrun-proof":           true,
 	"missing-live-proof":    true,
 	"missing-runtime-proof": true,
-	"untested-proof":        true,
 	"pending-ci":            true,
 	"pending-proof":         true,
 }

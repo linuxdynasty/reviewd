@@ -40,3 +40,15 @@ func MatchesAnyCheck(reqs []Requirement, checkName string) bool {
 	}
 	return false
 }
+
+// MatchesAnyCheckWord reports whether checkName names any requirement's
+// CheckPatterns as whole words (as in CIVerified), avoiding false positives
+// from unrelated substrings such as "test" inside "deploy-latest".
+func MatchesAnyCheckWord(reqs []Requirement, checkName string) bool {
+	for _, r := range reqs {
+		if namesPattern(checkName, r.CheckPatterns) {
+			return true
+		}
+	}
+	return false
+}

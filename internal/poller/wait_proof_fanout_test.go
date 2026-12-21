@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/linuxdynasty/reviewd/internal/github"
+	"github.com/linuxdynasty/reviewd/internal/proofreq"
 )
 
 func TestProofScopeWaitsForUpstreamPlannerBeforeProofChecksExist(t *testing.T) {
@@ -137,6 +138,10 @@ func TestIsPlannerCheckRequiresWholeWords(t *testing.T) {
 		"call-docker-publish-pr / changes",
 		"build_matrix",
 		"CI / setup",
+		"changed-files",
+		"Check changed files",
+		"change-detection",
+		"selective-checks",
 	} {
 		if !isPlannerCheck(wantMatch) {
 			t.Errorf("isPlannerCheck(%q) = false, want true", wantMatch)
@@ -153,4 +158,62 @@ func TestIsPlannerCheckRequiresWholeWords(t *testing.T) {
 			t.Errorf("isPlannerCheck(%q) = true, want false", wantNoMatch)
 		}
 	}
+}
+
+func TestProofScopePlannerWaitIgnoresSubstringCompletedCheckAndArtifactOnlyRule(t *testing.T) {
+	t.Run("completed deploy-latest does not falsely suppress pr-plan wait", func(t *testing.T) {
+		store := newStore()
+		lister := &fakeLister{prs: map[string][]github.PullRequest{
+			"o/r": {prWithBase(13, "sha-substr", "main", "base1", "main")},
+		}}
+		// "deploy-latest" contains "test" as a substring inside "latest", NOT as a whole word.
+		checks := &fakeChecks{runs: map[string][]github.CheckRun{
+			"sha-substr": {
+				{Name: "deploy-latest", Status: "completed", Conclusion: "success"},
+				{Name: "pr-plan", Status: "in_progress"},
+			},
+		}}
+		files := &fakeFiles{byPR: map[int][]github.File{
+			13: {{Filename: "internal/foo/bar.go", Status: "modified"}},
+		}}
+		p := newPoller(lister, store, &fakeReviewer{})
+		p.Checks = checks
+		p.Files = files
+		p.RepoProof = &fakeRepoFiles{}
+		p.WaitForChecks = true
+
+		st := p.PollOnce(context.Background(), proofRepos("o/r"))
+		if st.WaitingForChecks != 1 || st.Reviewed != 0 {
+			t.Fatalf("stats = %+v, want WaitingForChecks=1 (deploy-latest is not a whole-word test check)", st)
+		}
+	})
+
+	t.Run("artifact-only custom rule does not wait on planner job", func(t *testing.T) {
+		store := newStore()
+		lister := &fakeLister{prs: map[string][]github.PullRequest{
+			"o/r": {prWithBase(14, "sha-art", "main", "base1", "main")},
+		}}
+		checks := &fakeChecks{runs: map[string][]github.CheckRun{
+			"sha-art": {{Name: "pr-plan", Status: "in_progress"}},
+		}}
+		files := &fakeFiles{byPR: map[int][]github.File{
+			14: {{Filename: "docs/ui-note.md", Status: "modified"}},
+		}}
+		rev := &fakeReviewer{result: Result{ReviewID: "r14"}}
+		p := newPoller(lister, store, rev)
+		p.Checks = checks
+		p.Files = files
+		p.RepoProof = &fakeRepoFiles{}
+		p.WaitForChecks = true
+
+		rlist := proofRepos("o/r")
+		rlist[0].ProofRules = []proofreq.Rule{{
+			ID: "doc-screenshot", Tier: "e2e", Why: "Attach screenshot.",
+			Paths: []string{"docs/**"}, RequireArtifact: []string{"screenshot"},
+		}}
+		st := p.PollOnce(context.Background(), rlist)
+		if st.Reviewed != 1 || st.WaitingForChecks != 0 {
+			t.Fatalf("stats = %+v, want Reviewed=1 for artifact-only rule with no check_patterns", st)
+		}
+	})
 }

@@ -255,7 +255,7 @@ func (p *Poller) clearPending(key string) {
 
 func hasCheckEvidencedProof(reqs []proofreq.Requirement) bool {
 	for _, r := range reqs {
-		if len(r.CheckPatterns) > 0 || len(r.Artifacts) > 0 {
+		if len(r.CheckPatterns) > 0 {
 			return true
 		}
 	}
@@ -264,7 +264,7 @@ func hasCheckEvidencedProof(reqs []proofreq.Requirement) bool {
 
 func anyCheckMatchesProof(reqs []proofreq.Requirement, runs []github.CheckRun) bool {
 	for _, run := range runs {
-		if proofreq.MatchesAnyCheck(reqs, run.Name) {
+		if proofreq.MatchesAnyCheckWord(reqs, run.Name) {
 			return true
 		}
 	}
@@ -274,15 +274,19 @@ func anyCheckMatchesProof(reqs []proofreq.Requirement, runs []github.CheckRun) b
 // plannerCheckWords are whole-word tokens identifying upstream workflow
 // planner or change-detection jobs that fan out downstream proof checks.
 var plannerCheckWords = map[string]bool{
-	"plan":     true,
-	"changes":  true,
-	"detect":   true,
-	"filter":   true,
-	"matrix":   true,
-	"setup":    true,
-	"prepare":  true,
-	"fanout":   true,
-	"discover": true,
+	"plan":      true,
+	"change":    true,
+	"changed":   true,
+	"changes":   true,
+	"detect":    true,
+	"detection": true,
+	"filter":    true,
+	"matrix":    true,
+	"selective": true,
+	"setup":     true,
+	"prepare":   true,
+	"fanout":    true,
+	"discover":  true,
 }
 
 func isPlannerCheck(name string) bool {

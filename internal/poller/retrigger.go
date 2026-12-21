@@ -18,10 +18,11 @@ type ReviewMetaStore interface {
 }
 
 // checkRetriggerComment checks whether an authorized maintainer posted a new
-// `/reviewd` (or `/reviewd <sha-prefix>`) comment after the recorded review of
-// pr.HeadSHA. Quiet PRs whose UpdatedAt has not advanced make zero GitHub API
-// calls. The matching comment id is not consumed until the re-review posts
-// successfully, so transient failures retry on the next cycle.
+// `/reviewd` (or `/reviewd <sha-prefix>`) comment at or after the recorded
+// review of pr.HeadSHA. Quiet PRs whose UpdatedAt predates the review (or has
+// not advanced since the last check) make zero GitHub API calls. The matching
+// comment id is not consumed until the re-review posts successfully, so
+// transient failures retry on the next cycle.
 func (p *Poller) checkRetriggerComment(ctx context.Context, r targets.Resolved, pr github.PullRequest, key string, c *cycle) (int64, bool) {
 	if p.Comments == nil || len(r.TriggerAuthors) == 0 || pr.UpdatedAt.IsZero() {
 		return 0, false

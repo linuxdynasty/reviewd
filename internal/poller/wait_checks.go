@@ -62,12 +62,14 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, r targets.Resolved, pr gi
 		return true, 0
 	}
 	var pendingRuns []github.CheckRun
+	var completedRuns []github.CheckRun
 	for _, run := range runs {
 		if p.isIgnoredCheck(run.Name) {
 			continue
 		}
 		if strings.EqualFold(run.Status, "completed") {
 			completedNonIgnored++
+			completedRuns = append(completedRuns, run)
 			continue
 		}
 		pendingRuns = append(pendingRuns, run)
@@ -79,6 +81,7 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, r targets.Resolved, pr gi
 	activeScope := config.WaitForChecksScopeAll
 	waitRuns := pendingRuns
 	unscopedPending := 0
+	awaitingProofFanout := false
 	var proofIDs []string
 	if scope == config.WaitForChecksScopeProof {
 		if p.Files == nil {
@@ -102,14 +105,31 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, r targets.Resolved, pr gi
 				}
 			}
 			if len(waitRuns) == 0 {
-				p.clearPending(key)
-				p.log().Info("skipping unrelated pending CI checks in proof wait scope",
-					"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
-					"wait_scope", activeScope,
-					"proof_requirements", strings.Join(proofIDs, ","),
-					"unscoped_pending", unscopedPending,
-					"total_checks", len(runs))
-				return false, completedNonIgnored
+				if hasCheckEvidencedProof(reqs) && !anyCheckMatchesProof(reqs, completedRuns) {
+					// Upstream planner or change-detection jobs (for example
+					// pr-plan or Detect code changes) run before downstream
+					// proof jobs are created; wait for them to fan out rather
+					// than dispatching before proof checks exist.
+					for _, run := range pendingRuns {
+						if isPlannerCheck(run.Name) {
+							waitRuns = append(waitRuns, run)
+						}
+					}
+					if len(waitRuns) > 0 {
+						unscopedPending = len(pendingRuns) - len(waitRuns)
+						awaitingProofFanout = true
+					}
+				}
+				if len(waitRuns) == 0 {
+					p.clearPending(key)
+					p.log().Info("skipping unrelated pending CI checks in proof wait scope",
+						"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
+						"wait_scope", activeScope,
+						"proof_requirements", strings.Join(proofIDs, ","),
+						"unscoped_pending", unscopedPending,
+						"total_checks", len(runs))
+					return false, completedNonIgnored
+				}
 			}
 		}
 	}
@@ -152,6 +172,7 @@ func (p *Poller) inspectCheckRuns(ctx context.Context, r targets.Resolved, pr gi
 		p.log().Info("waiting for proof CI checks before review",
 			"repo", repo, "pr", pr.Number, "sha", pr.HeadSHA,
 			"wait_scope", activeScope,
+			"awaiting_proof_checks", awaitingProofFanout,
 			"proof_requirements", strings.Join(proofIDs, ","),
 			"pending_checks", pending, "unscoped_pending", unscopedPending,
 			"total_checks", len(runs), "pending_names", joinedPending,
@@ -230,4 +251,47 @@ func (p *Poller) clearPending(key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.firstPending, key)
+}
+
+func hasCheckEvidencedProof(reqs []proofreq.Requirement) bool {
+	for _, r := range reqs {
+		if len(r.CheckPatterns) > 0 || len(r.Artifacts) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func anyCheckMatchesProof(reqs []proofreq.Requirement, runs []github.CheckRun) bool {
+	for _, run := range runs {
+		if proofreq.MatchesAnyCheck(reqs, run.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// plannerCheckWords are whole-word tokens identifying upstream workflow
+// planner or change-detection jobs that fan out downstream proof checks.
+var plannerCheckWords = map[string]bool{
+	"plan":     true,
+	"changes":  true,
+	"detect":   true,
+	"filter":   true,
+	"matrix":   true,
+	"setup":    true,
+	"prepare":  true,
+	"fanout":   true,
+	"discover": true,
+}
+
+func isPlannerCheck(name string) bool {
+	for _, tok := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) {
+		if plannerCheckWords[tok] {
+			return true
+		}
+	}
+	return false
 }

@@ -123,11 +123,12 @@ func TestPaginationNeverSendsTheTokenToAnotherHost(t *testing.T) {
 }
 
 func TestListOpenPRsMapsFields(t *testing.T) {
+	wantUpdated := time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC)
 	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/eshu-hq/eshu/pulls" || r.URL.Query().Get("state") != "open" {
 			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `[{"number":8916,"title":"feat: x","draft":false,"head":{"sha":"abc123"},"base":{"ref":"main","sha":"base111","repo":{"default_branch":"main"}},"user":{"login":"someone"}},
+		fmt.Fprint(w, `[{"number":8916,"title":"feat: x","draft":false,"updated_at":"2026-12-21T13:00:00Z","head":{"sha":"abc123"},"base":{"ref":"main","sha":"base111","repo":{"default_branch":"main"}},"user":{"login":"someone"}},
 		                 {"number":8917,"title":"wip","draft":true,"head":{"sha":"def456"},"base":{"ref":"release","sha":"base222","repo":{"default_branch":"main"}},"user":{"login":"other"}}]`)
 	}))
 	prs, err := c.ListOpenPRs(context.Background(), "eshu-hq/eshu")
@@ -137,7 +138,7 @@ func TestListOpenPRsMapsFields(t *testing.T) {
 	if len(prs) != 2 {
 		t.Fatalf("len = %d, want 2", len(prs))
 	}
-	want := PullRequest{Number: 8916, Title: "feat: x", HeadSHA: "abc123", BaseRef: "main", BaseSHA: "base111", DefaultBranch: "main", Author: "someone"}
+	want := PullRequest{Number: 8916, Title: "feat: x", HeadSHA: "abc123", BaseRef: "main", BaseSHA: "base111", DefaultBranch: "main", Author: "someone", UpdatedAt: wantUpdated}
 	if prs[0] != want {
 		t.Errorf("prs[0] = %+v, want %+v", prs[0], want)
 	}

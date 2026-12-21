@@ -27,9 +27,10 @@
   "daemon/20-packet.md|never": 1,
   "daemon/20-packet.md|p1": 1,
   "daemon/80-findings.md|blocks": 2,
+  "daemon/80-findings.md|must": 1,
   "daemon/80-findings.md|never": 2,
-  "daemon/80-findings.md|p0": 3,
-  "daemon/80-findings.md|p1": 4,
+  "daemon/80-findings.md|p0": 4,
+  "daemon/80-findings.md|p1": 5,
   "daemon/80-findings.md|p2": 3,
   "daemon/80-findings.md|p3": 3,
   "daemon/90-output.md|must": 1

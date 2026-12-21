@@ -63,11 +63,20 @@ var proseClasses = map[string]bool{
 }
 
 // proofGapClasses are the classes of a finding that says only that proof was
-// not shown. Such a finding describes the evidence, not the code, so it never
-// blocks. The engine uses both names for it.
+// not shown or CI is still pending. Such a finding describes the evidence or
+// CI timing, not a defect in the code, so it never blocks. Code-defect classes
+// such as false-green-proof and evidence-overclaim keep their graded severity.
 var proofGapClasses = map[string]bool{
-	"runtime-proof-gap": true,
-	"missing-proof":     true,
+	"runtime-proof-gap":     true,
+	"missing-proof":         true,
+	"proof-gap":             true,
+	"unverified-proof":      true,
+	"unrun-proof":           true,
+	"missing-live-proof":    true,
+	"missing-runtime-proof": true,
+	"untested-proof":        true,
+	"pending-ci":            true,
+	"pending-proof":         true,
 }
 
 // capMarkdownProse downgrades a prose finding on a Markdown file to P3, and a

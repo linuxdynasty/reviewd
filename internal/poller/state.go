@@ -182,4 +182,14 @@ func (p *Poller) forgetUnseen(seen map[string]bool) {
 			delete(p.proofCache, k)
 		}
 	}
+	for k := range p.lastRetriggerCheck {
+		if !seen[k] && !p.isInFlightLocked(k) {
+			delete(p.lastRetriggerCheck, k)
+		}
+	}
+	for k := range p.retriggerAttemptID {
+		if !seen[k] && !p.isInFlightLocked(k) {
+			delete(p.retriggerAttemptID, k)
+		}
+	}
 }

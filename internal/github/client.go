@@ -45,6 +45,7 @@ type PullRequest struct {
 	DefaultBranch     string
 	Author            string
 	AuthorAssociation string
+	UpdatedAt         time.Time
 }
 
 // RateLimitError means GitHub asked the client to slow down.
@@ -199,7 +200,8 @@ type openPRJSON struct {
 	User struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	AuthorAssociation string `json:"author_association"`
+	AuthorAssociation string    `json:"author_association"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 func mapOpenPRs(raw []openPRJSON) []PullRequest {
@@ -213,7 +215,7 @@ func mapOpenPRs(raw []openPRJSON) []PullRequest {
 			Number: p.Number, Title: p.Title, Draft: p.Draft,
 			HeadSHA: p.Head.SHA, BaseRef: p.Base.Ref, BaseSHA: p.Base.SHA,
 			DefaultBranch: defaultBranch, Author: p.User.Login,
-			AuthorAssociation: p.AuthorAssociation,
+			AuthorAssociation: p.AuthorAssociation, UpdatedAt: p.UpdatedAt,
 		}
 	}
 	return prs

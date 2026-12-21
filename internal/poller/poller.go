@@ -54,6 +54,14 @@ type Job struct {
 	// Recorded is true when the ledger already has a row for this head, which
 	// only a re-review of a reviewed head can see.
 	Recorded bool
+	// Rereview is true when this job explicitly re-reviews an already-recorded
+	// head (via --rereview or a maintainer /reviewd comment), so Reviewer skips
+	// its SkipIfPosted short-circuit.
+	Rereview bool
+	// RetriggerCommentID is the maintainer /reviewd comment id that triggered a
+	// re-review of an already-recorded head, or 0 otherwise. It is recorded in
+	// trigger_approvals only after the re-review posts successfully.
+	RetriggerCommentID int64
 	// FinalAttempt is true when a failure on this attempt would reach
 	// Poller.MaxAttempts and stop retries for this head.
 	FinalAttempt bool
@@ -141,18 +149,20 @@ type Poller struct {
 	// Log receives one line per decision. Nil uses slog.Default.
 	Log *slog.Logger
 
-	mu               sync.Mutex
-	failures         map[string]int
-	firstPending     map[string]time.Time
-	readySince       map[string]readyState
-	lastStatus       map[string]string
-	inFlight         map[string]*inFlightReview
-	actionsWarned    map[string]bool
-	filesWarned      map[string]bool
-	proofCache       map[string]cachedProof
-	repoProofCache   map[string]cachedRepoRules
-	memApprovedHeads map[string]bool
-	memMaxTriggerID  map[string]int64
+	mu                 sync.Mutex
+	failures           map[string]int
+	firstPending       map[string]time.Time
+	readySince         map[string]readyState
+	lastStatus         map[string]string
+	inFlight           map[string]*inFlightReview
+	actionsWarned      map[string]bool
+	filesWarned        map[string]bool
+	proofCache         map[string]cachedProof
+	repoProofCache     map[string]cachedRepoRules
+	memApprovedHeads   map[string]bool
+	memMaxTriggerID    map[string]int64
+	lastRetriggerCheck map[string]time.Time
+	retriggerAttemptID map[string]int64
 }
 
 // Stats summarizes one polling cycle for the operator.
@@ -315,9 +325,14 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 		p.log().Error("ledger lookup failed", "repo", r.FullName, "pr", pr.Number, "error", err)
 		return
 	}
+	var retriggerCommentID int64
 	if done && !p.Rereview {
-		c.update(func(s *Stats) { s.AlreadyReviewed++ })
-		return
+		id, ok := p.checkRetriggerComment(ctx, r, pr, key, c)
+		if !ok {
+			c.update(func(s *Stats) { s.AlreadyReviewed++ })
+			return
+		}
+		retriggerCommentID = id
 	}
 	if n := p.failureCount(key); n >= p.maxAttempts() {
 		c.update(func(s *Stats) { s.GivenUp++ })
@@ -328,9 +343,12 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	if needWorkflowCheck && p.deferForWorkflowApproval(ctx, r.FullName, pr, key, c) {
 		return
 	}
-	deferredByGate, checksVerified := p.deferForExternalGate(ctx, r, pr, key, c)
-	if deferredByGate {
-		return
+	var deferredByGate, checksVerified bool
+	if retriggerCommentID == 0 {
+		deferredByGate, checksVerified = p.deferForExternalGate(ctx, r, pr, key, c)
+		if deferredByGate {
+			return
+		}
 	}
 	if !checksVerified && p.WaitForChecks && p.Checks != nil && p.deferForPendingChecks(ctx, r, pr, key, c) {
 		return
@@ -344,15 +362,17 @@ func (p *Poller) dispatch(ctx context.Context, r targets.Resolved, pr github.Pul
 	// The head is not in flight, so its failure count cannot change before the
 	// daemon starts it after the walk.
 	job := Job{
-		Repo:            r.FullName,
-		PR:              pr,
-		Repush:          repush,
-		Engine:          r.Engine,
-		Model:           r.Model,
-		ReasoningEffort: r.ReasoningEffort,
-		Recorded:        done,
-		FinalAttempt:    p.failureCount(key)+1 >= p.maxAttempts(),
-		ProofRules:      r.ProofRules,
+		Repo:               r.FullName,
+		PR:                 pr,
+		Repush:             repush,
+		Engine:             r.Engine,
+		Model:              r.Model,
+		ReasoningEffort:    r.ReasoningEffort,
+		Recorded:           done,
+		Rereview:           p.Rereview || retriggerCommentID > 0,
+		RetriggerCommentID: retriggerCommentID,
+		FinalAttempt:       p.failureCount(key)+1 >= p.maxAttempts(),
+		ProofRules:         r.ProofRules,
 	}
 	if ar != nil {
 		c.ready = append(c.ready, readyHead{key: key, job: job, since: p.markReady(key, p.now())})
@@ -412,6 +432,9 @@ func (p *Poller) review(parentCtx, reviewCtx context.Context, job Job, sink outc
 	// parentCtx so a late cancel on reviewCtx does not lose the ledger record.
 	p.publishReviewOutcome(parentCtx, job, res)
 	if job.Recorded {
+		if job.RetriggerCommentID > 0 && !p.recordRetriggerCompletion(parentCtx, job, key, sink) {
+			return false
+		}
 		// The head already has its row. Writing nothing keeps the first
 		// review as the record and the daemon's skip of this head intact. A head
 		// with no row falls through and gets one.

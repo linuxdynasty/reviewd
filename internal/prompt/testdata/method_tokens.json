@@ -33,5 +33,7 @@
   "daemon/80-findings.md|p1": 5,
   "daemon/80-findings.md|p2": 3,
   "daemon/80-findings.md|p3": 3,
-  "daemon/90-output.md|must": 1
+  "daemon/90-output.md|blocked": 1,
+  "daemon/90-output.md|must": 1,
+  "daemon/90-output.md|p2": 1
 }

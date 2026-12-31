@@ -113,7 +113,7 @@ func TestTheCouldNotDoListIsBoundedAndSaysWhatItLeftOut(t *testing.T) {
 	}
 }
 
-func TestASmallReviewRendersExactlyAsItAlwaysDid(t *testing.T) {
+func TestASmallReviewRendersHumanizedCollapsibleLayout(t *testing.T) {
 	rep := report()
 	rep.NotChecked = []string{"migration safety: needs a run"}
 	chk := findings.Checked{
@@ -121,13 +121,69 @@ func TestASmallReviewRendersExactlyAsItAlwaysDid(t *testing.T) {
 		Rejected: []findings.Rejection{{Finding: finding("P0", "x"), Reason: "quote not found"}},
 	}
 	got := renderBody(rep, chk.BodyOnly, chk)
-	want := "**Two risks found.**\n\n**P0** 0 · **P1** 1 · **P2** 0 · **P3** 1\n\nProof tier: unit\n\n- scope is clean\n" +
+	want := "**Two risks found.**\n\n**P0** 0 · **P1** 1 · **P2** 0 · **P3** 1\n\n- scope is clean\n" +
 		"\n### Findings without an inline comment\n\n" + renderFinding(chk.BodyOnly[0], true) + "\n" +
-		"\n### P3 (does not block)\n\n" + renderFinding(chk.BodyOnly[1], true) + "\n" +
-		"\n### NOT_CHECKED (could not do)\n\n- migration safety: needs a run\n" +
+		"\n<details>\n<summary>P3 (does not block) — 1 item</summary>\n\n" + renderFinding(chk.BodyOnly[1], true) + "\n\n</details>\n" +
+		"\n<details>\n<summary>Proof tier</summary>\n\nunit\n\n</details>\n" +
+		"\n<details>\n<summary>NOT_CHECKED (could not do) — 1 item</summary>\n\n- migration safety: needs a run\n\n</details>\n" +
 		"\n_1 finding was dropped because its evidence did not check out._ _One or more claimed P0 or P1, so treat this review as not an all-clear._\n"
 	if got != want {
-		t.Errorf("renderBody changed for a small review:\n got: %q\nwant: %q", got, want)
+		t.Errorf("renderBody mismatch:\n got: %q\nwant: %q", got, want)
+	}
+	if !strings.Contains(renderFinding(chk.BodyOnly[0], true), "**Suggested fix:** assert the value\n\n_Verified: read a_test.go_") {
+		t.Errorf("renderFinding did not place Suggested fix before Verified footer:\n%s", renderFinding(chk.BodyOnly[0], true))
+	}
+}
+
+func TestOverflowingP3FindingsAlwaysCloseDetailsTag(t *testing.T) {
+	// Place a few P2s plus enough P3s to overflow mid-way through the P3 section.
+	var loose []findings.Finding
+	for i := 0; i < 4; i++ {
+		loose = append(loose, bigFinding("P2", i))
+	}
+	for i := 0; i < 20; i++ {
+		loose = append(loose, bigFinding("P3", i))
+	}
+	rep := report()
+	rep.NotChecked = []string{"live cluster: unavailable"}
+	c := &fakeClient{}
+	post(t, c, rep, findings.Checked{BodyOnly: loose})
+	body := c.reviews[0].Body
+
+	if len(body) > MaxBodyChars {
+		t.Errorf("body = %d chars, want at most %d", len(body), MaxBodyChars)
+	}
+	opens := strings.Count(body, "<details>")
+	closes := strings.Count(body, "</details>")
+	if opens == 0 || opens != closes {
+		t.Errorf("unbalanced <details> tags: opens=%d closes=%d", opens, closes)
+	}
+	if !strings.Contains(body, "left out") {
+		t.Error("expected overflow note when P3 findings were trimmed")
+	}
+}
+
+func TestMissingProofStaysOutsideDetails(t *testing.T) {
+	rep := report()
+	rep.NotChecked = []string{"live cluster: unavailable"}
+	chk := findings.Checked{MissingProof: []string{"live-postgres: not run"}}
+	body := renderBody(rep, nil, chk)
+
+	missIdx := strings.Index(body, "Required proof not shown")
+	detIdx := strings.Index(body, "<details>")
+	if missIdx == -1 || detIdx == -1 || missIdx > detIdx {
+		t.Errorf("missing proof must render open before <details> blocks:\n%s", body)
+	}
+}
+
+func TestFitReservesRoomForSectionFooter(t *testing.T) {
+	blk := findingBlock{heading: "<details>\n", footer: "</details>\n", text: "body\n"}
+	exact := len(blk.heading) + len(blk.text) + len(blk.footer)
+	if got := fit([]findingBlock{blk}, exact-1); got != 0 {
+		t.Errorf("fit(budget=%d) = %d, want 0 (no room for closing footer)", exact-1, got)
+	}
+	if got := fit([]findingBlock{blk}, exact); got != 1 {
+		t.Errorf("fit(budget=%d) = %d, want 1", exact, got)
 	}
 }
 

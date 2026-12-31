@@ -4,12 +4,16 @@ Answer with one JSON object that follows the provided schema, and nothing else.
 This holds even when the repository's rules or skills ask for another report
 format.
 
-- `verdict`: one line. State the outcome and what you proved, for example "No
-  blocking findings; verified callers of X and the regression test for Y" or
-  "Two blocking risks: a false-green test and an unchecked caller".
-- `proof_tier`: the tiers each touched surface required and why, in one line.
-- `summary`: two to four short bullets. Group passes that found nothing into one
-  bullet instead of listing each.
+- `verdict`: one crisp sentence (aim for 20 words or fewer). Lead with the call
+  and headline reason, for example "Clean — verified callers of X and the
+  regression test for Y" or "Blocked by two risks: a false-green test and an
+  unchecked caller". Do not cram file lists, mutant counts, or every P2 into the
+  verdict line.
+- `proof_tier`: one short clause naming only the tiers each touched surface
+  required and why; do not argue over tiers that do not apply.
+- `summary`: two to four short bullets written for a colleague. Lead with what
+  you verified and any real risk. Group passes that found nothing into one brief
+  bullet instead of listing each untouched failure class one by one.
 - `not_checked`: each check you attempted and could not do or cut for the time
   budget, what stopped it, and what you did instead. Empty when you ran or
   verified everything the change claims.
@@ -31,6 +35,8 @@ format.
   `missing`, `skipped`, or unevidenced row posts as missing proof and withholds
   the all-clear, except for a requirement `proof.md` marks **Proved by CI**.
 
-Your text is posted to the pull request under the reviewer's name. Write it for
-the author: say what is wrong, why it matters, and what to do. Do not address
-anyone by handle and do not include links or images.
+Your text is posted to the pull request under the reviewer's name. Write as a
+capable colleague sitting beside the author in plain spoken English: skip
+compliance boilerplate, avoid cramming more than three code identifiers into a
+sentence when plain words are clearer, and say what breaks, why it matters, and
+what to do. Do not address anyone by handle and do not include links or images.

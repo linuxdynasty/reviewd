@@ -163,9 +163,10 @@ func renderFinding(f findings.Finding, withLocation bool) string {
 	if withLocation {
 		fmt.Fprintf(&b, " · `%s:%d`", clean(strings.NewReplacer("`", "'", "\n", " ", "\r", " ").Replace(f.File)), f.Line)
 	}
-	fmt.Fprintf(&b, "\n\n**%s**\n\n%s\n\n%s\n\nVerified: %s", clean(f.Title), clean(f.Contract), fence(redactSecrets(strings.Map(dropControl, f.Quote))), clean(f.Verification))
+	fmt.Fprintf(&b, "\n\n**%s**\n\n%s\n\n%s", clean(f.Title), clean(f.Contract), fence(redactSecrets(strings.Map(dropControl, f.Quote))))
 	if strings.TrimSpace(f.Fix) != "" {
-		fmt.Fprintf(&b, "\n\nFix: %s", clean(f.Fix))
+		fmt.Fprintf(&b, "\n\n**Suggested fix:** %s", clean(f.Fix))
 	}
+	fmt.Fprintf(&b, "\n\n_Verified: %s_", clean(f.Verification))
 	return b.String()
 }

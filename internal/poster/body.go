@@ -19,8 +19,9 @@ const (
 	maxNotChecked = 30
 	// maxNotCheckedBytes caps one could-not-do entry.
 	maxNotCheckedBytes = 600
-	// maxVerdictBytes and maxProofTierBytes cap the one-line header fields.
-	maxVerdictBytes   = 2000
+	// maxVerdictBytes caps the verdict line in the header.
+	maxVerdictBytes = 2000
+	// maxProofTierBytes caps the proof-tier line in the tail.
 	maxProofTierBytes = 500
 	// maxSummaryBytes caps all summary lines together.
 	maxSummaryBytes = 8000
@@ -42,16 +43,21 @@ func truncateBytes(s string, max int) string {
 	return s[:cut] + ellipsis
 }
 
-// renderHead renders the verdict, the four severity counts, and the proof tier.
+// itemCount formats n as "1 item" or "N items".
+func itemCount(n int) string {
+	if n == 1 {
+		return "1 item"
+	}
+	return fmt.Sprintf("%d items", n)
+}
+
+// renderHead renders the verdict and the four severity counts.
 // Every review states all four counts, zeros included: a missing line would read
 // as "not counted" and not as "none found".
 func renderHead(rep findings.Report, n findings.Counts) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s**\n", truncateBytes(clean(rep.Verdict), maxVerdictBytes))
 	fmt.Fprintf(&b, "\n**P0** %d · **P1** %d · **P2** %d · **P3** %d\n", n.P0, n.P1, n.P2, n.P3)
-	if rep.ProofTier != "" {
-		fmt.Fprintf(&b, "\nProof tier: %s\n", truncateBytes(clean(rep.ProofTier), maxProofTierBytes))
-	}
 	return b.String()
 }
 
@@ -76,10 +82,12 @@ func renderSummary(lines []string) string {
 	return b.String()
 }
 
-// renderTail renders the could-not-do list and the dropped-finding note. Its
-// size has a hard ceiling (maxNotChecked entries of maxNotCheckedBytes each, and
-// one short note), so the body can reserve it before it places any finding.
-func renderTail(notChecked []string, chk findings.Checked) string {
+// renderTail renders missing proof (always open), collapsible proof-tier and
+// could-not-do blocks, and the dropped-finding warning (always open). Its size
+// has a hard ceiling (maxProofTierBytes, maxNotChecked entries of
+// maxNotCheckedBytes each, and one short note), so the body can reserve it
+// before placing any findings.
+func renderTail(proofTier string, notChecked []string, chk findings.Checked) string {
 	var b strings.Builder
 	if len(chk.MissingProof) > 0 {
 		b.WriteString("\n### Required proof not shown (does not block, not an all-clear)\n\n")
@@ -87,8 +95,12 @@ func renderTail(notChecked []string, chk findings.Checked) string {
 			fmt.Fprintf(&b, "- %s\n", truncateBytes(clean(s), maxNotCheckedBytes))
 		}
 	}
+	if proofTier != "" {
+		fmt.Fprintf(&b, "\n<details>\n<summary>Proof tier</summary>\n\n%s\n\n</details>\n",
+			truncateBytes(clean(proofTier), maxProofTierBytes))
+	}
 	if len(notChecked) > 0 {
-		b.WriteString("\n### NOT_CHECKED (could not do)\n\n")
+		fmt.Fprintf(&b, "\n<details>\n<summary>NOT_CHECKED (could not do) — %s</summary>\n\n", itemCount(len(notChecked)))
 		for i, s := range notChecked {
 			if i == maxNotChecked {
 				fmt.Fprintf(&b, "- _%d more not shown_\n", len(notChecked)-maxNotChecked)
@@ -98,6 +110,7 @@ func renderTail(notChecked []string, chk findings.Checked) string {
 			// no longer matches a secret shape.
 			fmt.Fprintf(&b, "- %s\n", truncateBytes(clean(s), maxNotCheckedBytes))
 		}
+		b.WriteString("\n</details>\n")
 	}
 	if n := len(chk.Rejected); n > 0 {
 		noun, verb := "finding was", "its"
@@ -113,9 +126,10 @@ func renderTail(notChecked []string, chk findings.Checked) string {
 	return b.String()
 }
 
-// findingBlock is one rendered finding and the section heading it sits under.
+// findingBlock is one rendered finding and the section wrapper it sits under.
 type findingBlock struct {
 	heading string // written before the first block of a section
+	footer  string // written after the last block of a section (e.g. closing </details>)
 	text    string
 }
 
@@ -132,23 +146,24 @@ func renderFindings(loose []findings.Finding, budget int) string {
 			graded = append(graded, f)
 		}
 	}
-	blocks := func(heading string, fs []findings.Finding) []findingBlock {
+	blocks := func(heading, footer string, fs []findings.Finding) []findingBlock {
 		out := make([]findingBlock, len(fs))
 		for i, f := range fs {
-			out[i] = findingBlock{heading: heading, text: "\n" + renderFinding(f, true) + "\n"}
+			out[i] = findingBlock{heading: heading, footer: footer, text: "\n" + renderFinding(f, true) + "\n"}
 		}
 		return out
 	}
 	const gradedHeading = "\n### Findings without an inline comment\n"
-	const minorHeading = "\n### P3 (does not block)\n"
+	minorHeading := fmt.Sprintf("\n<details>\n<summary>P3 (does not block) — %s</summary>\n", itemCount(len(minor)))
+	const minorFooter = "\n</details>\n"
 
-	all := append(blocks(gradedHeading, graded), blocks(minorHeading, minor)...)
+	all := append(blocks(gradedHeading, "", graded), blocks(minorHeading, minorFooter, minor)...)
 	if fit(all, budget) == len(all) {
 		return join(all)
 	}
 	// Overflow: the severe findings keep their place.
 	sort.SliceStable(graded, func(i, j int) bool { return graded[i].Severity < graded[j].Severity })
-	all = append(blocks(gradedHeading, graded), blocks(minorHeading, minor)...)
+	all = append(blocks(gradedHeading, "", graded), blocks(minorHeading, minorFooter, minor)...)
 
 	kept := fit(all, budget-omittedNoteReserve)
 	left := len(all) - kept
@@ -159,35 +174,38 @@ func renderFindings(loose []findings.Finding, budget int) string {
 	return join(all[:kept]) + fmt.Sprintf("\n_%d %s left out to keep this review under GitHub's size limit; the counts above still include them._\n", left, noun)
 }
 
-// fit returns how many leading blocks join renders in at most budget bytes.
+// fit returns how many leading blocks join renders in at most budget bytes,
+// always reserving space to close the active section's footer.
 func fit(blocks []findingBlock, budget int) int {
-	used, last := 0, ""
+	used, lastHead, lastFoot := 0, "", ""
 	for i, blk := range blocks {
-		cost := len(blk.text)
-		if blk.heading != last {
-			cost += len(blk.heading)
+		extra := len(blk.text)
+		if blk.heading != lastHead {
+			extra += len(lastFoot) + len(blk.heading)
 		}
-		if used+cost > budget {
+		if used+extra+len(blk.footer) > budget {
 			return i
 		}
-		used += cost
-		last = blk.heading
+		used += extra
+		lastHead, lastFoot = blk.heading, blk.footer
 	}
 	return len(blocks)
 }
 
 // join concatenates blocks, writing each section heading once before its first
-// block.
+// block and its footer once after its last block.
 func join(blocks []findingBlock) string {
 	var b strings.Builder
-	last := ""
+	lastHead, lastFoot := "", ""
 	for _, blk := range blocks {
-		if blk.heading != last {
+		if blk.heading != lastHead {
+			b.WriteString(lastFoot)
 			b.WriteString(blk.heading)
-			last = blk.heading
+			lastHead, lastFoot = blk.heading, blk.footer
 		}
 		b.WriteString(blk.text)
 	}
+	b.WriteString(lastFoot)
 	return b.String()
 }
 
@@ -195,12 +213,13 @@ func join(blocks []findingBlock) string {
 // comment: those outside the diff, plus inline ones when GitHub refused the
 // line numbers.
 //
-// The body is laid out as header, summary, findings, could-not-do list, and
-// dropped-finding note. The header and tail are bounded and reserved first;
-// only the findings list gives way when the body would pass the size limit.
+// The body is laid out as header, summary, findings, missing proof, collapsible
+// proof-tier and could-not-do blocks, and dropped-finding note. The header and
+// tail are bounded and reserved first; only the findings list gives way when
+// the body would pass the size limit.
 func renderBody(rep findings.Report, loose []findings.Finding, chk findings.Checked) string {
 	head := renderHead(rep, chk.Counts()) + renderSummary(rep.Summary)
-	tail := renderTail(rep.NotChecked, chk)
+	tail := renderTail(rep.ProofTier, rep.NotChecked, chk)
 	budget := MaxBodyChars - markerReserve - len(head) - len(tail)
 	return capBody(head + renderFindings(loose, budget) + tail)
 }

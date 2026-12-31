@@ -13,12 +13,13 @@ is an opinion and will be discarded automatically.
   link in the chain is inferred, `low` if you could not confirm it. Do not report
   a P0 or P1 you hold with low confidence; put the doubt in `not_checked`.
 - `class`: a short slug such as `false-green-proof` or `contract-mismatch`.
-- `title`: one line naming the defect.
+- `title`: one clear line naming the defect in plain words.
 - `file` and `line`: the location in `repo/`, written relative to the repository
   root (so `src/a.go`, never `repo/src/a.go`). It may be outside the diff.
 - `quote`: the exact code at that location, copied from the file within a few
   lines of `line`. A quote that is not in the file discards the finding.
 - `contract`: the rule or behavior the code violates, and who depends on it.
+  Write for a colleague in plain English rather than a stack of symbol names.
 - `verification`: what you read or searched to confirm it, such as the callers you
   found with `rg`. If you only inferred it, it is not a finding.
 - `fix`: the smallest concrete change that resolves it.

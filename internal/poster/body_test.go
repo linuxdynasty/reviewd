@@ -188,7 +188,11 @@ func TestFitReservesRoomForSectionFooter(t *testing.T) {
 
 	next := findingBlock{heading: "### Next\n", text: "item\n"}
 	two := []findingBlock{blk, next}
-	twoExact := len(join(two))
+	wantJoined := blk.heading + blk.text + blk.footer + next.heading + next.text
+	if got := join(two); got != wantJoined {
+		t.Errorf("join(two sections) = %q, want %q", got, wantJoined)
+	}
+	twoExact := len(wantJoined)
 	if got := fit(two, twoExact-1); got != 1 {
 		t.Errorf("fit(two sections, budget=%d) = %d, want 1 (no room for outgoing footer + next heading)", twoExact-1, got)
 	}

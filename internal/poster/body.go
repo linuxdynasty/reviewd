@@ -19,8 +19,9 @@ const (
 	maxNotChecked = 30
 	// maxNotCheckedBytes caps one could-not-do entry.
 	maxNotCheckedBytes = 600
-	// maxVerdictBytes and maxProofTierBytes cap the one-line header fields.
-	maxVerdictBytes   = 2000
+	// maxVerdictBytes caps the verdict line in the header.
+	maxVerdictBytes = 2000
+	// maxProofTierBytes caps the proof-tier line in the tail.
 	maxProofTierBytes = 500
 	// maxSummaryBytes caps all summary lines together.
 	maxSummaryBytes = 8000

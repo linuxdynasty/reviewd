@@ -185,6 +185,16 @@ func TestFitReservesRoomForSectionFooter(t *testing.T) {
 	if got := fit([]findingBlock{blk}, exact); got != 1 {
 		t.Errorf("fit(budget=%d) = %d, want 1", exact, got)
 	}
+
+	next := findingBlock{heading: "### Next\n", text: "item\n"}
+	two := []findingBlock{blk, next}
+	twoExact := len(join(two))
+	if got := fit(two, twoExact-1); got != 1 {
+		t.Errorf("fit(two sections, budget=%d) = %d, want 1 (no room for outgoing footer + next heading)", twoExact-1, got)
+	}
+	if got := fit(two, twoExact); got != 2 {
+		t.Errorf("fit(two sections, budget=%d) = %d, want 2", twoExact, got)
+	}
 }
 
 func TestAHugeVerdictSummaryAndFullCouldNotDoListStillLeaveRoomForEverything(t *testing.T) {

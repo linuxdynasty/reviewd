@@ -65,8 +65,9 @@ type Defaults struct {
 	// Model is the engine-specific model id. Empty means the engine default.
 	Model string `toml:"model"`
 	// ReasoningEffort selects the reasoning effort level passed to engines with
-	// a standalone effort flag (muse, codex, claude, pi). Empty means the engine
-	// default ("high").
+	// a standalone effort flag (muse, codex, claude, pi, agy). Empty means the
+	// engine default ("high"; omitted for agy so model slugs encoding effort do
+	// not conflict).
 	ReasoningEffort string `toml:"reasoning_effort"`
 	// SkipDrafts leaves draft pull requests unreviewed.
 	SkipDrafts bool `toml:"skip_drafts"`
@@ -116,10 +117,11 @@ type Defaults struct {
 	// RunChecks lets the engine run a pull request's own tests and build. That
 	// executes code the author wrote, and how it is confined depends on the
 	// engine. muse's sandbox blocks writes outside the workspace and /tmp and
-	// closes the network; codex runs in its read-only sandbox; cursor is
-	// started with its sandbox enabled, but reviewd sets no network policy for
-	// it. claude, opencode and pi are not sandboxed by reviewd: the code runs
-	// with the daemon user's files and network, and the prompt's limits are only
+	// closes the network; codex runs in its read-only sandbox; agy runs in its
+	// OS terminal sandbox with outbound URLs denied; cursor is started with its
+	// sandbox enabled, but reviewd sets no network policy for it. claude,
+	// opencode and pi are not sandboxed by reviewd: the code runs with the
+	// daemon user's files and network, and the prompt's limits are only
 	// instructions. Even sandboxed code can read files, so it is off unless you
 	// choose it for repositories whose authors you trust.
 	RunChecks bool `toml:"run_checks"`

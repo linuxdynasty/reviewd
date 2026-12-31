@@ -22,6 +22,7 @@ func fakeCLI(t *testing.T, name, body string) (bin, logFile string) {
 		"  printf 'OPENAI_API_KEY=%s\\n' \"$OPENAI_API_KEY\"\n" +
 		"  printf 'ANTHROPIC_API_KEY=%s\\n' \"$ANTHROPIC_API_KEY\"\n" +
 		"  printf 'CURSOR_API_KEY=%s\\n' \"$CURSOR_API_KEY\"\n" +
+		"  printf 'OPENDESIGN_API_KEY=%s\\n' \"$OPENDESIGN_API_KEY\"\n" +
 		"  printf 'OPENCODE_CONFIG=%s\\n' \"$OPENCODE_CONFIG\"\n" +
 		"  if [ -n \"$OPENCODE_CONFIG\" ] && [ -f \"$OPENCODE_CONFIG\" ]; then printf 'OPENCODE_CFG_BODY: %s\\n' \"$(cat \"$OPENCODE_CONFIG\")\"; fi\n" +
 		"} > " + logFile + "\n" +
@@ -197,5 +198,39 @@ func TestOpenCodeCursorAndPiAdapters(t *testing.T) {
 	var te *TransientError
 	if !errors.As(err, &te) {
 		t.Fatalf("Pi rate limit error = %v, want *TransientError", err)
+	}
+}
+
+func TestOpenCodeForwardsOpenDesignProviderPrefixOnly(t *testing.T) {
+	t.Setenv("GH_TOKEN", "secret-gh-token")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-other")
+	t.Setenv("OPENAI_API_KEY", "sk-openai-other")
+	t.Setenv("OPENDESIGN_API_KEY", "sk-od-secret")
+	ws := t.TempDir()
+	const report = `{"verdict":"clean","proof_tier":"unit","summary":[],"not_checked":[],"findings":[],"proof":[]}`
+	ocStream, _ := json.Marshal(map[string]any{"type": "text", "part": map[string]any{"type": "text", "text": report}})
+	bin, logFile := fakeCLI(t, "opencode", "cat >/dev/null; printf '%s\\n' '"+string(ocStream)+"'")
+	out, err := OpenCode{Bin: bin}.Review(context.Background(), Request{
+		Workspace: ws,
+		Prompt:    "check PR",
+		Model:     "opendesign/deepseek-v4.1-flash",
+	})
+	if err != nil || string(out) != report {
+		t.Fatalf("OpenCode.Review() = %q, %v; want %q, nil", out, err, report)
+	}
+	got, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"-m opendesign/deepseek-v4.1-flash",
+		"OPENDESIGN_API_KEY=sk-od-secret\n",
+		"GH_TOKEN=\n",
+		"ANTHROPIC_API_KEY=\n",
+		"OPENAI_API_KEY=\n",
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("opencode log missing %q:\n%s", want, got)
+		}
 	}
 }

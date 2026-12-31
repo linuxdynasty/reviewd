@@ -20,7 +20,7 @@ Most automated PR reviewers fail in predictable ways: they skim a raw diff witho
 - **Blocking signal without nitpick noise.** Every review reports exact counts for `P0` through `P3`. `P0`–`P2` findings post as inline threads; `P3` notes stay in the review body so non-blocking suggestions never trip `required_review_thread_resolution`.
 - **Dedicated GitHub bot, zero inbound ports.** Run it on a laptop, a Mac mini, a home server, or a cloud VM. Authenticate with a fine-grained PAT to start fast, or register a self-hosted GitHub App for a `<slug>[bot]` identity, 1-hour owner-scoped tokens, and ruleset `integration_id` pinning.
 - **Credit protection for public repositories.** Keep `reviewd` as a required check on every PR while holding outside contributors at `pending` until a maintainer approves GitHub Actions workflows or comments `/reviewd`.
-- **Bring your own engine.** Run `muse`, `codex`, `claude`, `opencode`, `cursor`, or `pi` (plus built-in `echo` for testing) with per-repository overrides, and install the exact same review method locally as an interactive `hostile-review` skill.
+- **Bring your own engine.** Run `muse`, `codex`, `claude`, `opencode`, `cursor`, `pi`, or `agy` (plus built-in `echo` for testing) with per-repository overrides, and install the exact same review method locally as an interactive `hostile-review` skill.
 
 ---
 
@@ -215,7 +215,7 @@ For each requirement that expects an artifact, `proof.md` says whether a CI chec
 
 ## Supported engines
 
-Set `engine` (and optional `model` and `reasoning_effort`, empty by default and mapped to `high` by engines with a standalone effort flag such as `muse`, `codex`, `claude`, and `pi`) under `[defaults]` or override them per `[[targets]]`:
+Set `engine` (and optional `model` and `reasoning_effort`, empty by default and mapped to `high` by engines with a standalone effort flag such as `muse`, `codex`, `claude`, and `pi`; omitted when empty for `agy` so effort-suffixed model slugs do not conflict) under `[defaults]` or override them per `[[targets]]`:
 
 | Engine | CLI | Read-only & sandbox posture | Structured output |
 |---|---|---|---|
@@ -225,9 +225,10 @@ Set `engine` (and optional `model` and `reasoning_effort`, empty by default and 
 | `opencode` | `opencode run` | `--standalone` with generated read-only `OPENCODE_CONFIG` (shell denied unless `run_checks = true` on a non-fork PR) | JSON stream + `reviewd` validator |
 | `cursor` | `cursor-agent` (or `agent`) | `--mode plan --sandbox enabled` | `--output-format json` + `reviewd` validator |
 | `pi` | `pi -p` | `--no-session --tools read,grep,find,ls` (adds `bash` only when `run_checks = true` on a non-fork PR) | `reviewd` validator |
+| `agy` | `agy --no-server` | `--sandbox` with session `--settings` (`proceed-in-sandbox`, write/web/MCP denied; shell denied unless `run_checks = true` on a non-fork PR) | `--json-schema` + `--output-format stream-json` |
 | `echo` | built-in | No subprocess; emits a placeholder report for setup testing | built-in |
 
-Every external engine runs in its own process group (killed on timeout), caps stdout at 1 MiB (for `opencode`, tool events don't count toward it, and one event line may be up to 8 MiB), receives prompts via stdin or a `0600` temp file (never in command-line arguments), and inherits only POSIX/XDG variables plus its own CLI/provider prefix. For multi-provider CLIs (`opencode` and `pi`), only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed.
+Every external engine runs in its own process group (killed on timeout), caps stdout at 1 MiB (for `opencode` and `agy`, intermediate tool events don't count toward it, and one event line may be up to 8 MiB), receives prompts via stdin or a `0600` temp file (never in command-line arguments), and inherits only POSIX/XDG variables plus its own CLI/provider prefix. For multi-provider CLIs (`opencode` and `pi`), only the single provider matching `provider/model` is forwarded; `GH_TOKEN`, `GITHUB_TOKEN`, AWS keys, and unrelated provider keys are never passed.
 
 The prompt tells the engine its time budget, taken from `review_timeout_minutes`, and to report by three quarters of it, because a run that reaches the limit posts nothing. When checks run, it also tells the engine to stop starting checks at half the budget, wrap each command in `timeout`, test only the changed code, write and install only under the review's scratch directory, and list what it cut as not checked. With checks on, reviewd sets `GOMAXPROCS` for the engine to the CPU count divided by the number of reviews currently in flight (at least 2), so a solo review can use the whole host while concurrent reviews share it. That bounds Go's build and test parallelism per command, not other toolchains or the number of commands at once. For Go repositories, reviewd also warms a per-repository read-only `GOMODCACHE` and a copy-on-write `GOCACHE` (cloned into each review's scratch directory) from the trusted default base branch, degrading cleanly to cold caches on any failure or timeout. The `go` found on `PATH` is resolved to its toolchain under the daemon's own `HOME`, so a version manager's shim works. Disk use is bounded per repository: one module snapshot (an older one is removed once no review uses it), per-review copies that are removed with the checkout, and a shared build cache that is rebuilt once it passes 15 GiB. If a cold module download cannot finish within the warm limit (3 minutes), set `GOPROXY=file:///path/to/your/go/pkg/mod/cache/download,https://proxy.golang.org` in the daemon's environment to take what you already have from disk.
 

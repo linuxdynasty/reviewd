@@ -44,9 +44,9 @@ type Request struct {
 	// workspace root. Set it only when everything at that root came from the
 	// base branch; never for a root the pull request could have written to.
 	TrustWorkspace bool
-	// RunChecks allows engines with tool-level shell controls (claude, opencode,
-	// pi) to keep shell execution enabled for running tests and build checks.
-	// When false, those engines disable shell execution completely.
+	// RunChecks allows engines with tool-level shell controls (agy, claude,
+	// opencode, pi) to keep shell execution enabled for running tests and build
+	// checks. When false, those engines disable shell execution completely.
 	RunChecks bool
 	// MaxProcs, when positive, is set as GOMAXPROCS in the engine's
 	// environment, so the Go builds and tests its shell starts share the host
@@ -96,7 +96,7 @@ type Repairer interface {
 
 // Names lists the supported engine names.
 func Names() []string {
-	return []string{"muse", "codex", "claude", "opencode", "cursor", "pi", "echo"}
+	return []string{"muse", "codex", "claude", "opencode", "cursor", "pi", "agy", "echo"}
 }
 
 // Binaries returns the candidate CLI executable names for engine name, in
@@ -115,6 +115,8 @@ func Binaries(name string) []string {
 		return []string{"cursor-agent", "agent"}
 	case "pi":
 		return []string{"pi"}
+	case "agy":
+		return []string{"agy"}
 	default:
 		return nil
 	}
@@ -122,11 +124,12 @@ func Binaries(name string) []string {
 
 // ShellSandboxed reports whether reviewd starts the shell of the engine called
 // name in a sandbox with the network closed: muse with its restricted sandbox
-// network and codex in its read-only sandbox, both as their vendors document.
-// Every other name is false. Cursor is started with its sandbox enabled, but
-// reviewd sets no network policy for it, so it is not counted.
+// network, codex in its read-only sandbox, and agy with its OS terminal sandbox
+// and read_url(*) denied, as their vendors document. Every other name is false.
+// Cursor is started with its sandbox enabled, but reviewd sets no network
+// policy for it, so it is not counted.
 func ShellSandboxed(name string) bool {
-	return name == "muse" || name == "codex"
+	return name == "muse" || name == "codex" || name == "agy"
 }
 
 // New returns the engine called name. bin is the path to its executable and
@@ -145,6 +148,8 @@ func New(name, bin string) (Engine, error) {
 		return Cursor{Bin: bin}, nil
 	case "pi":
 		return Pi{Bin: bin}, nil
+	case "agy":
+		return Agy{Bin: bin}, nil
 	case "echo":
 		return Echo{}, nil
 	}

@@ -150,6 +150,8 @@ func modelProviderPrefix(model string) string {
 		return "GEMINI_"
 	case "openrouter":
 		return "OPENROUTER_"
+	case "opendesign":
+		return "OPENDESIGN_"
 	case "xai":
 		return "XAI_"
 	case "groq":

@@ -24,12 +24,20 @@ func (b *limitedBuffer) overflowed() bool { return b.overflow }
 // can hold the report or explain a failure, so tool output does not count
 // against the report limit. Lines that are not events are kept unchanged.
 type eventFilter struct {
-	kept limitedBuffer
-	line []byte
+	kept    limitedBuffer
+	line    []byte
+	discard func([]byte) bool
 }
 
 func newEventFilter() *eventFilter {
-	return &eventFilter{kept: limitedBuffer{limit: MaxOutputBytes}}
+	return newEventFilterWith(discardable)
+}
+
+func newEventFilterWith(discard func([]byte) bool) *eventFilter {
+	return &eventFilter{
+		kept:    limitedBuffer{limit: MaxOutputBytes},
+		discard: discard,
+	}
 }
 
 // Write implements io.Writer.
@@ -64,7 +72,7 @@ func (f *eventFilter) overflowed() bool { return f.kept.overflow }
 func (f *eventFilter) flush(end string) error {
 	line := f.line
 	f.line = f.line[:0]
-	if len(line) == 0 && end == "" || discardable(line) {
+	if len(line) == 0 && end == "" || f.discard(line) {
 		return nil
 	}
 	_, err := f.kept.Write(append(line, end...))

@@ -100,7 +100,7 @@ func TestEveryAdapterPassesTheProcessorCapToItsSubprocess(t *testing.T) {
 // TestShellSandboxedOnlyForEnginesStartedWithTheNetworkClosed keeps unknown
 // and unconfined engines on the cautious prompt.
 func TestShellSandboxedOnlyForEnginesStartedWithTheNetworkClosed(t *testing.T) {
-	want := map[string]bool{"muse": true, "codex": true}
+	want := map[string]bool{"muse": true, "codex": true, "agy": true}
 	for _, name := range append(Names(), "", "bogus") {
 		if got := ShellSandboxed(name); got != want[name] {
 			t.Errorf("ShellSandboxed(%q) = %v, want %v", name, got, want[name])
